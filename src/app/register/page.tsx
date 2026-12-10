@@ -135,12 +135,14 @@ export default function RegisterPage() {
     setLoading(true);
 
     try {
+      const normalizedEmail = formData.email.trim().toLowerCase();
       const payload = {
         name: `${formData.prenom.trim()} ${formData.nom.trim()}`,
-        email: formData.email.trim().toLowerCase(),
+        email: normalizedEmail,
         password: formData.password,
         company: {
           name: formData.companyName.trim(),
+          email: normalizedEmail,
           ifu: formData.ifu.trim(),
           rccm: formData.rccm.trim() || undefined,
           type: formData.companyType,
@@ -160,9 +162,9 @@ export default function RegisterPage() {
       const result = await response.json();
 
       if (!response.ok || !result.success) {
-        if (result.errors && Array.isArray(result.errors)) {
+        if (result.errors && Array.isArray(result.errors) && result.errors.length > 0) {
           result.errors.forEach((err: { field?: string; message: string }) => {
-            toast.error(err.message || "Erreur de validation.");
+            toast.error(err.message || "Erreur de validation. Vérifiez vos informations.");
           });
         } else {
           toast.error(result.error || "Une erreur est survenue lors de la création de votre compte.");

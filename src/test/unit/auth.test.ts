@@ -27,6 +27,22 @@ export function testAuthConfiguration() {
   const parsedValid = RegisterSchema.safeParse(validRegisterData);
   console.assert(parsedValid.success === true, "Données d'inscription valides rejetées");
 
+  // Valide si company.email est omis (reprend l'email utilisateur côté API)
+  const validWithoutCompanyEmail = {
+    ...validRegisterData,
+    company: {
+      name: validRegisterData.company.name,
+      ifu: validRegisterData.company.ifu,
+      type: validRegisterData.company.type,
+      sector: validRegisterData.company.sector,
+    },
+  };
+  const parsedWithoutCompanyEmail = RegisterSchema.safeParse(validWithoutCompanyEmail);
+  console.assert(
+    parsedWithoutCompanyEmail.success === true,
+    "Données d'inscription sans company.email rejetées"
+  );
+
   // Invalide si IFU != 13 chiffres
   const invalidIfu = { ...validRegisterData, company: { ...validRegisterData.company, ifu: "1234" } };
   const parsedInvalidIfu = RegisterSchema.safeParse(invalidIfu);

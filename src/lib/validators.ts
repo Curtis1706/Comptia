@@ -9,7 +9,7 @@ const positiveInt = z.number().int().positive();
 
 // IFU validation (Benin - 13 digits)
 const ifuSchema = z
-  .string()
+  .string({ required_error: "L'IFU est obligatoire" })
   .min(1, "IFU obligatoire")
   .regex(/^\d{13}$/, "L'IFU doit contenir exactement 13 chiffres");
 
@@ -19,7 +19,7 @@ const rccmSchema = z.string().optional();
 // ─── Company ──────────────────────────────────────────────────────────────────
 
 export const CreateCompanySchema = z.object({
-  name: z.string().min(1, "Nom obligatoire"),
+  name: z.string({ required_error: "Le nom de l'entreprise est obligatoire" }).min(1, "Nom obligatoire"),
   ifu: ifuSchema,
   rccm: rccmSchema,
   type: z
@@ -49,7 +49,7 @@ export const CreateCompanySchema = z.object({
   city: z.string().default(""),
   country: z.string().default("Bénin"),
   phone: optionalString,
-  email: z.string().email("Email invalide"),
+  email: z.string({ required_error: "L'email de l'entreprise est obligatoire" }).email("Email invalide"),
   website: optionalString,
   accounting_start_date: z.coerce.date().optional(),
   fiscal_year_end: z
@@ -63,14 +63,16 @@ export const UpdateCompanySchema = CreateCompanySchema.partial();
 // ─── Auth ─────────────────────────────────────────────────────────────────────
 
 export const RegisterSchema = z.object({
-  email: z.string().email(),
+  email: z.string({ required_error: "L'adresse email est obligatoire" }).email("Adresse email invalide"),
   password: z
-    .string()
+    .string({ required_error: "Le mot de passe est obligatoire" })
     .min(8, "Mot de passe : 8 caractères minimum")
     .regex(/[A-Z]/, "Au moins une majuscule")
     .regex(/[0-9]/, "Au moins un chiffre"),
-  name: z.string().min(1),
-  company: CreateCompanySchema,
+  name: z.string({ required_error: "Le nom complet est obligatoire" }).min(1, "Le nom complet est obligatoire"),
+  company: CreateCompanySchema.extend({
+    email: z.string().email("Email entreprise invalide").optional(),
+  }),
 });
 
 export const LoginSchema = z.object({

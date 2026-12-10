@@ -26,6 +26,7 @@ export async function POST(req: NextRequest) {
 
     const { email, password, name, company: companyData } = parsed.data;
     const normalizedEmail = email.toLowerCase().trim();
+    const companyEmail = (companyData.email ?? normalizedEmail).toLowerCase().trim();
 
     // Check for duplicate email (case-insensitive)
     const existingUser = await prisma.user.findFirst({
@@ -51,7 +52,21 @@ export async function POST(req: NextRequest) {
     const result = await prisma.$transaction(async (tx) => {
       const company = await tx.company.create({
         data: {
-          ...companyData,
+          name: companyData.name,
+          ifu: companyData.ifu,
+          rccm: companyData.rccm,
+          type: companyData.type,
+          tax_regime: companyData.tax_regime,
+          sector: companyData.sector,
+          address: companyData.address,
+          postal_code: companyData.postal_code,
+          city: companyData.city,
+          country: companyData.country,
+          phone: companyData.phone,
+          email: companyEmail,
+          website: companyData.website,
+          accounting_start_date: companyData.accounting_start_date,
+          fiscal_year_end: companyData.fiscal_year_end,
         },
       });
 

@@ -2,6 +2,59 @@
 
 Ce document trace l'historique continu des actions, décisions techniques et orientations du projet Ceilow (SaaS comptable, fiscal et social Bénin / SYSCOHADA).
 
+### 2026-12-10 : Résolution des Écarts `/speckit-analyze` sur `002-public-api-v1`
+
+- **Constat** : L'analyse croisée `/speckit-analyze` a relevé 0 anomalie critique, 2 points HIGH (`C1`, `I3`), 4 points MEDIUM (`C2`, `I1`, `I2`, `A1`) et 2 points LOW (`L1`, `L2`).
+- **Correctifs appliqués** :
+  - `C1` : Ajout des routes BFF de clôture/réouverture des périodes fiscales `/api/settings/fiscal-periods/*` (`owner`/`admin` + `AuditLog`) dans [internal-settings-ui.md](file:///e:/Comptia/specs/002-public-api-v1/contracts/internal-settings-ui.md), [plan.md](file:///e:/Comptia/specs/002-public-api-v1/plan.md) et [tasks.md](file:///e:/Comptia/specs/002-public-api-v1/tasks.md) (`T055`, `T065`).
+  - `I3` : Extension de la caractérisation (`T002`, `T003`) et du rebranchement services (`T024`) aux routes `/api/invoices/[id]/validate`, `/api/invoices/[id]/retry-mecef`, `/api/accounting/entries/[id]/{validate,reverse}` et `/api/third-parties/[id]`.
+  - `C2` : Modélisation de `PartnerAuthCode` (usage unique, TTL 5 min) dans [data-model.md](file:///e:/Comptia/specs/002-public-api-v1/data-model.md), `T007`, `T069`, `T078`, `T079`.
+  - `I1` & `I2` : Protection de session `/oauth/authorize` dans `src/middleware.ts` (`T018`, [plan.md](file:///e:/Comptia/specs/002-public-api-v1/plan.md)) et ajout du CLI opérateur `scripts/manage-partner-app.ts` (`T086`) en remplacement du back-office `/admin` absent du dépôt.
+  - `A1`, `L1` & `L2` : Couverture de test explicite de `PLATFORM_MAINTENANCE_MODE`, `is_suspended`, `ip_allowlist`, fallback fail-open Redis et purges cron dans `T026`/`T027`/`T066`, correction du décompte modèles dans `plan.md` (11 nouveaux / 6 modifiés) et ajout de `(tsconfig.json, package.json)` dans `T091`.
+- **Résultat** : **92 tâches** (`T001` à `T092`), 0 écart bloquant, prêt pour `/speckit-implement`.
+
+### 2026-12-10 : Découpage des Tâches `/speckit-tasks` pour `002-public-api-v1`
+
+- **Action réalisée** : Génération de [specs/002-public-api-v1/tasks.md](file:///e:/Comptia/specs/002-public-api-v1/tasks.md) comportant **90 tâches** ordonnées par dépendances (`T001` à `T090`) sur 8 phases (Setup & Caractérisation : 6 ; Foundational : 18 ; US1 MVP : 18 ; US2 : 12 ; US3 : 10 ; US4 : 12 ; US5 : 8 ; Polish & Audit sécurité : 6).
+- **Périmètre MVP recommandé** : Phases 1 + 2 + 3 (`T001` à `T042`, 42 tâches) couvrant l'intégralité du cas pilote Kilimandjaro (tiers, proformas, conversion, factures, avoirs plafonnés, certification e-MECeF, paiements Mobile Money dès soumission, PDF/QR, idempotence, séquences atomiques et bootstrap CLI `scripts/create-api-key.ts`).
+- **Prochaine étape** : Exécuter `/speckit-analyze` (vérification croisée `spec.md` / `plan.md` / `tasks.md`) ou démarrer l'exécution via `/speckit-implement`.
+
+### 2026-12-10 : Planification Technique `/speckit-plan` de l'API Publique Ceilow (`v1`)
+
+- **Origine** : Exécution de la Phase 0 et Phase 1 Speckit sur `002-public-api-v1` à partir de [specs/002-public-api-v1/spec.md](file:///e:/Comptia/specs/002-public-api-v1/spec.md) et de l'audit réel du dépôt `e:\Comptia`.
+- **Écarts dépôt pris en compte** :
+  - Modules absents à créer de manière autonome : `src/lib/company-suspension.ts`, `src/lib/observability/logger.ts`, `src/lib/crypto.ts`, adaptateur Redis avec fallback mémoire fail-open, générateur OpenAPI depuis Zod.
+  - Suppression de toute dépendance à `/admin`, `Subscription` ou `brightbook-studio` ; bootstrap pilote assuré via `scripts/create-api-key.ts` et `/parametres?tab=integrations`.
+  - Intégration des dettes réelles constatées (`validation.error` dans `entries/route.ts`, `paymentMap` Mobile Money dans `mecef.ts`, `nextEntryReference` non atomique, `Company.ifu` unique global).
+- **Livrables générés (`specs/002-public-api-v1/`)** :
+  - [plan.md](file:///e:/Comptia/specs/002-public-api-v1/plan.md) : Contexte technique, Constitution Check pré/post-design validé, structure source réelle, feuille de route en 6 phases et Complexity Tracking.
+  - [research.md](file:///e:/Comptia/specs/002-public-api-v1/research.md) : 12 décisions d'architecture consolidées intégrant les 5 clarifications (Sandbox API-only, paiement dès soumission / écriture vente à confirmation, RBAC `owner`/`admin`, comptabilisation SYSCOHADA toujours auto en v1, rotation multi-clés sans expiration par défaut).
+  - [data-model.md](file:///e:/Comptia/specs/002-public-api-v1/data-model.md) : 3 enums, 10 nouveaux modèles Prisma, évolutions de 5 modèles existants, transitions `MecefLifecycleState` et règles de rétention.
+  - [contracts/api-v1-endpoints.md](file:///e:/Comptia/specs/002-public-api-v1/contracts/api-v1-endpoints.md), [contracts/webhooks-and-events.md](file:///e:/Comptia/specs/002-public-api-v1/contracts/webhooks-and-events.md), [contracts/internal-settings-ui.md](file:///e:/Comptia/specs/002-public-api-v1/contracts/internal-settings-ui.md).
+  - [quickstart.md](file:///e:/Comptia/specs/002-public-api-v1/quickstart.md) : 6 scénarios de validation exécutables.
+- **Prochaine étape** : Passer à `/speckit-tasks` pour générer `specs/002-public-api-v1/tasks.md`.
+
+### 2026-12-10 : Session `/speckit-clarify` sur `002-public-api-v1`
+
+- **Objet** : Levée des 5 ambiguïtés fonctionnelles et de gouvernance identifiées sur [specs/002-public-api-v1/spec.md](file:///e:/Comptia/specs/002-public-api-v1/spec.md) avant la phase de conception (`/speckit-plan`).
+- **Décisions validées et intégrées (5/5)** :
+  1. **Sandbox API-only en v1** : données Sandbox consultées uniquement via l'API ; le tableau de bord web reste exclusivement dédié aux données réelles, Paramètres > Intégrations exposant les journaux d'appels et la réinitialisation Sandbox.
+  2. **Paiement dès soumission / écriture vente à confirmation DGI** : l'encaissement est autorisé même en attente de confirmation DGI (pour ne pas bloquer les caisses POS), tandis que l'écriture comptable de vente définitive attend la confirmation DGI.
+  3. **RBAC strict sur la gestion API/DGI** : seuls les rôles `Dirigeant` et `Administrateur` ont accès à la configuration/test e-MECeF, aux clés API, aux Webhooks, au Sandbox et aux autorisations Partenaires SaaS.
+  4. **Comptabilisation SYSCOHADA toujours automatique** : chaque facture, avoir ou paiement confirmé génère systématiquement son écriture comptable en v1 (non désactivable), les ajustements passant par le journal `OD`.
+  5. **Politique d'expiration et rotation des clés** : aucune expiration par défaut (date optionnelle à la création) et coexistence simultanée de plusieurs clés actives par environnement pour permettre la rotation sans coupure.
+- **Validation** : Re-validation de [specs/002-public-api-v1/checklists/requirements.md](file:///e:/Comptia/specs/002-public-api-v1/checklists/requirements.md) (`16/16` critères validés, zéro régression).
+- **Prochaine étape** : Passer à `/speckit-plan`.
+
+### 2026-12-10 : Spécification `/speckit-specify` de l'API Publique Ceilow (`v1`)
+
+- **Origine** : Lancement du pipeline Speckit à partir du plan consolidé [api_v1_implementation_plan.md](file:///e:/Comptia/api_v1_implementation_plan.md) (Version 2).
+- **Décisions & Actions réalisées** :
+  - Sélection séquentielle du numéro de fonctionnalité `002-public-api-v1` (après `001-dashboard-page`) et mise à jour de [.specify/feature.json](file:///e:/Comptia/.specify/feature.json).
+  - Rédaction de [specs/002-public-api-v1/spec.md](file:///e:/Comptia/specs/002-public-api-v1/spec.md) : 5 User Stories priorisées (P1 Facturation e-MECeF/Proformas/Avoirs/PDF/QR pour pilote Kilimandjaro ; P2 Environnement Sandbox fantôme isolé et gestion libre-service des clés/credentials DGI ; P3 Moteur comptable SYSCOHADA et reporting ; P4 Webhooks sécurisés et portail développeurs ; P5 Mode Partenaire SaaS par consentement délégué), 11 cas limites, 20 exigences fonctionnelles (`FR-001` à `FR-020`), entités métier, 10 critères de succès mesurables (`SC-001` à `SC-010`) et hypothèses de cadrage, sans détails d'implémentation.
+  - Validation qualité via [specs/002-public-api-v1/checklists/requirements.md](file:///e:/Comptia/specs/002-public-api-v1/checklists/requirements.md) (16/16 critères validés, aucun `[NEEDS CLARIFICATION]`).
+- **Prochaine étape** : Passer à `/speckit-plan` (ou `/speckit-clarify` si besoin de préciser certains paramètres avant conception technique).
+
 ### 2026-11-26 : Optimisations On-Page « Quick Wins » Search Console (Phase 2)
 
 - **Actions Réalisées sur les Pages Existantes** :

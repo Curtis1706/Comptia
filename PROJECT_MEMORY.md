@@ -2,6 +2,11 @@
 
 Ce document trace l'historique continu des actions, décisions techniques et orientations du projet Ceilow (SaaS comptable, fiscal et social Bénin / SYSCOHADA).
 
+### 2026-12-10 : Suppression de `vercel.json` (Cron géré exclusivement par Uptime Kuma sur Coolify)
+- **Ce qui a été fait** : Suppression du fichier `vercel.json` qui contenait uniquement la règle cron `/api/cron/api-worker`.
+- **Pourquoi / Décision** : L'utilisateur est sur le plan Vercel gratuit (Hobby) et déclenche désormais `GET https://ceilow.com/api/cron/api-worker` toutes les 60 secondes directement via Uptime Kuma (auto-hébergé sur Coolify) avec `Authorization: Bearer <CRON_SECRET>`, évitant toute consommation de quota cron Vercel.
+- **Reste à faire côté utilisateur** : Sauvegarder/vérifier la sonde Uptime Kuma (puis régénérer `CRON_SECRET` après exposition en capture d'écran) + appliquer `migration.sql` sur Neon + renseigner les secrets `.env`/Vercel.
+
 ### 2026-12-10 : Clôture de livraison `002-public-api-v1` (Phases 4 à 8, `T043`–`T092`)
 - **Ce qui a été fait** :
   - **Phase 4 (`T043`–`T054`)** : BFF `/api/settings/{mecef,mecef/test,api-keys,api-keys/[id],sandbox/reset,api-logs}` avec garde RBAC stricte `owner`/`admin` (`src/lib/require-settings-admin.ts`), refonte de `src/components/settings/MecefDiagnostic.tsx` et création de `ApiKeysManager.tsx`, `ApiCallLogsTable.tsx`, `SandboxStatusCard.tsx` (adaptés des sélections MCP `21st.dev` aux tokens sémantiques Ceilow) dans `src/views/Parametres.tsx`.

@@ -4,11 +4,11 @@ import {
   successJson,
   errorResponse,
   zodErrorResponse,
-  handlePrismaError,
+  handleServiceError,
 } from "@/lib/api-response";
 import { UpdateThirdPartySchema } from "@/lib/validators";
 import { logAction } from "@/lib/audit";
-import { calculateThirdPartyBalance } from "@/lib/accounting";
+import { ThirdPartyService } from "@/lib/services/third-party.service";
 
 /** GET /api/third-parties/[id] — Detail + computed balance */
 export async function GET(req: Request, context: { params: Promise<{ id: string }> }) {
@@ -18,29 +18,10 @@ export async function GET(req: Request, context: { params: Promise<{ id: string 
   const { id } = await context.params;
 
   try {
-    const tp = await prisma.thirdParty.findFirst({
-      where: { id, company_id: user.company_id },
-    });
-
-    if (!tp) return errorResponse("Tiers introuvable", 404);
-
-    // Compute outstanding balance from journal lines
-    const accountCode = tp.type === "client" ? "411" : "401";
-    const lines = await prisma.journalLine.findMany({
-      where: {
-        company_id: user.company_id,
-        account_code: { startsWith: accountCode },
-        third_party: tp.name,
-        entry: { status: "validated" },
-      },
-      select: { debit: true, credit: true },
-    });
-
-    const balance = calculateThirdPartyBalance(lines);
-
-    return successJson({ ...tp, balance });
+    const tp = await ThirdPartyService.getById(user.company_id, id);
+    return successJson(tp);
   } catch (err) {
-    return handlePrismaError(err);
+    return handleServiceError(err);
   }
 }
 
@@ -56,31 +37,19 @@ export async function PUT(req: Request, context: { params: Promise<{ id: string 
     const parsed = UpdateThirdPartySchema.safeParse(body);
     if (!parsed.success) return zodErrorResponse(parsed.error);
 
-    const old = await prisma.thirdParty.findFirst({
-      where: { id, company_id: user.company_id },
-    });
-    if (!old) return errorResponse("Tiers introuvable", 404);
-
-    const updated = await prisma.thirdParty.update({
-      where: { id },
-      data: parsed.data,
-    });
-
-    await logAction({
-      company_id: user.company_id,
-      user_id: user.id,
-      action: "UPDATE",
-      entity: "ThirdParty",
-      entity_id: id,
-      details: {
-        old_data: old,
-        new_data: parsed.data,
+    const updated = await ThirdPartyService.update(
+      {
+        companyId: user.company_id,
+        actorType: "user",
+        userId: user.id,
       },
-    });
+      id,
+      parsed.data
+    );
 
     return successJson(updated, "Tiers mis à jour");
   } catch (err) {
-    return handlePrismaError(err);
+    return handleServiceError(err);
   }
 }
 
@@ -97,7 +66,6 @@ export async function DELETE(req: Request, context: { params: Promise<{ id: stri
     });
     if (!tp) return errorResponse("Tiers introuvable", 404);
 
-    // Vérifier si des opérations comptables ou factures existent pour ce tiers
     const invoicesCount = await prisma.invoice.count({
       where: { client_id: id },
     });
@@ -105,7 +73,10 @@ export async function DELETE(req: Request, context: { params: Promise<{ id: stri
     const linesCount = await prisma.journalLine.count({
       where: {
         company_id: user.company_id,
-        third_party: { equals: tp.name, mode: "insensitive" },
+        OR: [
+          { third_party: tp.id },
+          { third_party: { equals: tp.name, mode: "insensitive" } },
+        ],
       },
     });
 
@@ -131,6 +102,6 @@ export async function DELETE(req: Request, context: { params: Promise<{ id: stri
 
     return successJson(null, "Tiers archivé");
   } catch (err) {
-    return handlePrismaError(err);
+    return handleServiceError(err);
   }
 }

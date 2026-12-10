@@ -4,7 +4,7 @@ import { successJson, errorResponse, zodErrorResponse, handlePrismaError } from 
 import { RegisterSchema } from "@/lib/validators";
 import { logAction } from "@/lib/audit";
 import { rateLimit, RATE_LIMITS, getClientIp } from "@/lib/rate-limit";
-import { seedAccountsForCompany } from "../../../../../prisma/seed";
+import { seedAccountsForCompany } from "@/lib/syscohada-seed";
 import bcrypt from "bcryptjs";
 
 /**
@@ -38,9 +38,9 @@ export async function POST(req: NextRequest) {
       return errorResponse("Cet email est déjà utilisé", 409);
     }
 
-    // Check for duplicate IFU
-    const existingCompany = await prisma.company.findUnique({
-      where: { ifu: companyData.ifu },
+    // Check for duplicate IFU (live companies only)
+    const existingCompany = await prisma.company.findFirst({
+      where: { ifu: companyData.ifu, is_sandbox_tenant: false },
     });
     if (existingCompany) {
       return errorResponse("Cet IFU est déjà enregistré", 409);

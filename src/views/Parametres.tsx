@@ -38,6 +38,11 @@ import { signOut } from "next-auth/react";
 
 import { MecefDiagnostic } from "@/components/settings/MecefDiagnostic";
 import { PermissionsMatrix } from "@/components/settings/PermissionsMatrix";
+import { ApiKeysManager } from "@/components/features/api/ApiKeysManager";
+import { ApiCallLogsTable } from "@/components/features/api/ApiCallLogsTable";
+import { SandboxStatusCard } from "@/components/features/api/SandboxStatusCard";
+import { WebhooksManager } from "@/components/features/api/WebhooksManager";
+import { PartnerLinksManager } from "@/components/features/api/PartnerLinksManager";
 import { usePermissions } from "@/hooks/usePermissions";
 import type { Module, Permission } from "@/lib/permissions";
 import { InviteUserModal, ManageUserModal, UserRoleBadge } from "@/components/settings/UserModals";
@@ -89,7 +94,12 @@ export const Parametres = () => {
     queryFn: () => fetcher("/api/auth/me"),
   });
 
+  const isOwnerOrAdmin = currentUser?.role === "owner" || currentUser?.role === "admin";
+
   const accessibleSections = allSections.filter((s) => {
+    if (s.id === "integrations" || s.id === "mecef") {
+      return isOwnerOrAdmin;
+    }
     return s.level === "write" ? canWrite(s.module) : canRead(s.module);
   });
 
@@ -206,11 +216,11 @@ export const Parametres = () => {
             </div>
           )}
           {sec === "mecef" && (
-            <div className="p-6">
-              <MecefDiagnostic />
+            <div className="p-4 sm:p-6">
+              <MecefDiagnostic canManage={isOwnerOrAdmin} />
             </div>
           )}
-          {sec === "integrations" && <Integrations />}
+          {sec === "integrations" && <Integrations canManage={isOwnerOrAdmin} />}
           {sec === "security" && <Audit />}
           {sec === "billing" && <Billing />}
         </div>
@@ -1078,108 +1088,41 @@ const UsersTable = () => {
 };
 
 // =============================================================================
-// ONGLET 6 : INTÉGRATIONS
+// ONGLET 6 : INTÉGRATIONS & API PUBLIQUE
 // =============================================================================
-const Integrations = () => {
+const Integrations = ({ canManage }: { canManage: boolean }) => {
   return (
-    <div className="flex flex-col p-6 gap-6">
-      <div>
-        <h2 className="text-base font-semibold text-ink">Intégrations & API</h2>
-        <p className="text-xs text-muted mt-0.5">Connectez Studio à vos outils favoris.</p>
+    <div className="flex flex-col p-4 sm:p-6 gap-6 font-sans tabular-nums">
+      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 pb-4 border-b border-border">
+        <div>
+          <h2 className="text-base font-semibold text-ink">Integrations et API Publique Ceilow (v1)</h2>
+          <p className="text-xs text-muted mt-0.5">
+            Gerez vos cles d&apos;acces ERP/POS, votre environnement Sandbox isole et vos journaux d&apos;appels.
+          </p>
+        </div>
+        <a
+          href="/developers"
+          target="_blank"
+          rel="noopener noreferrer"
+          className="min-h-[44px] px-3 inline-flex items-center justify-center rounded border border-border bg-background text-xs font-semibold text-ink hover:bg-background-secondary transition-colors"
+        >
+          Documentation /developers
+        </a>
       </div>
 
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-        {/* Carte 1 */}
-        <div className="p-5 bg-background border border-border rounded flex flex-col justify-between h-full gap-4">
-          <div className="flex items-start gap-3">
-            <div className="w-10 h-10 rounded bg-background-secondary border border-border flex items-center justify-center text-ink shrink-0">
-              <Building2 className="h-5 w-5" />
-            </div>
-            <div className="flex flex-col">
-              <span className="text-xs font-semibold text-ink">Connexion bancaire</span>
-              <span className="text-xs text-muted">Synchronisez vos comptes via DSP2</span>
-              <span className="text-[11px] text-muted mt-1">2 comptes synchronisés (BOA, Ecobank)</span>
-            </div>
-          </div>
-          <div className="flex items-center justify-between pt-3 border-t border-border mt-auto">
-            <span className="px-2.5 py-1 rounded bg-[#DCFCE7] text-[#166534] border border-[#86EFAC] text-xs font-semibold uppercase">
-              CONNECTÉ
-            </span>
-            <button className="text-ink text-xs font-semibold hover:underline cursor-pointer" type="button">
-              Gérer
-            </button>
-          </div>
+      {!canManage ? (
+        <div className="rounded border border-warning/40 bg-warning/10 p-4 text-xs text-ink">
+          Acces restreint : seuls les roles Dirigeant (owner) et Administrateur (admin) peuvent gerer les cles API, les webhooks et les partenaires SaaS.
         </div>
-
-        {/* Carte 2 */}
-        <div className="p-5 bg-background border border-border rounded flex flex-col justify-between h-full gap-4">
-          <div className="flex items-start gap-3">
-            <div className="w-10 h-10 rounded bg-background-secondary border border-border flex items-center justify-center text-ink shrink-0">
-              <ShoppingCart className="h-5 w-5" />
-            </div>
-            <div className="flex flex-col">
-              <span className="text-xs font-semibold text-ink">Shopify / WooCommerce</span>
-              <span className="text-xs text-muted">Importez vos ventes e-commerce</span>
-              <span className="text-[11px] text-muted mt-1">Passerelle Webhook disponible</span>
-            </div>
-          </div>
-          <div className="flex items-center justify-between pt-3 border-t border-border mt-auto">
-            <span className="px-2.5 py-1 rounded bg-background-secondary text-muted border border-border text-xs font-semibold uppercase">
-              Désactivé
-            </span>
-            <button
-              className="h-8 px-3 bg-background border border-border text-ink hover:bg-background-secondary rounded text-xs font-semibold transition-colors cursor-pointer"
-              type="button"
-            >
-              Connecter
-            </button>
-          </div>
+      ) : (
+        <div className="space-y-8">
+          <SandboxStatusCard />
+          <ApiKeysManager />
+          <WebhooksManager />
+          <PartnerLinksManager />
+          <ApiCallLogsTable />
         </div>
-
-        {/* Carte 3 */}
-        <div className="p-5 bg-background border border-border rounded flex flex-col justify-between h-full gap-4">
-          <div className="flex items-start gap-3">
-            <div className="w-10 h-10 rounded bg-background-secondary border border-border flex items-center justify-center text-ink shrink-0">
-              <CreditCard className="h-5 w-5" />
-            </div>
-            <div className="flex flex-col">
-              <span className="text-xs font-semibold text-ink">Stripe / PayPal</span>
-              <span className="text-xs text-muted">Encaissez vos factures en ligne</span>
-              <span className="text-[11px] text-muted mt-1">Rapprochement automatique actif</span>
-            </div>
-          </div>
-          <div className="flex items-center justify-between pt-3 border-t border-border mt-auto">
-            <span className="px-2.5 py-1 rounded bg-[#DCFCE7] text-[#166534] border border-[#86EFAC] text-xs font-semibold uppercase">
-              CONNECTÉ
-            </span>
-            <button className="text-ink text-xs font-semibold hover:underline cursor-pointer" type="button">
-              Gérer
-            </button>
-          </div>
-        </div>
-
-        {/* Carte 4 */}
-        <div className="p-5 bg-background border border-border rounded flex flex-col justify-between h-full gap-4">
-          <div className="flex items-start gap-3">
-            <div className="w-10 h-10 rounded bg-background-secondary border border-border flex items-center justify-center text-ink shrink-0">
-              <ScanLine className="h-5 w-5" />
-            </div>
-            <div className="flex flex-col">
-              <span className="text-xs font-semibold text-ink">OCR Avancé</span>
-              <span className="text-xs text-muted">Extraction par IA générative</span>
-              <span className="text-[11px] text-muted mt-1">Précision de scan : 99.4%</span>
-            </div>
-          </div>
-          <div className="flex items-center justify-between pt-3 border-t border-border mt-auto">
-            <span className="px-2.5 py-1 rounded bg-[#DCFCE7] text-[#166534] border border-[#86EFAC] text-xs font-semibold uppercase">
-              CONNECTÉ
-            </span>
-            <button className="text-ink text-xs font-semibold hover:underline cursor-pointer" type="button">
-              Gérer
-            </button>
-          </div>
-        </div>
-      </div>
+      )}
     </div>
   );
 };

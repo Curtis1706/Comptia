@@ -1,0 +1,1131 @@
+import QRCode from "qrcode";
+import type { ApiEnvironment, InvoiceStatus, InvoiceType, MecefAibRate, MecefTaxGroup, PaymentMethod, Prisma } from "@prisma/client";
+import { prisma } from "@/lib/prisma";
+import { toNumber } from "@/lib/accounting";
+import { nextFormattedReference } from "@/lib/sequence";
+import { logAction } from "@/lib/audit";
+import { ApiV1DomainError } from "@/lib/api-v1-auth";
+import { distributedRateLimit, RATE_LIMITS } from "@/lib/rate-limit";
+import { AccountingService } from "@/lib/services/accounting.service";
+import { MecefStateMachineService } from "@/lib/services/mecef-state-machine.service";
+import { enqueueWebhookEvent } from "@/lib/services/webhook-outbox.service";
+import { redactSecrets } from "@/lib/crypto";
+
+export interface InvoiceActorContext {
+  companyId: string;
+  environment: ApiEnvironment;
+  actorType: "user" | "api_key" | "partner" | "system";
+  userId?: string | null;
+  apiKeyId?: string | null;
+  partnerAppId?: string | null;
+  requestId?: string | null;
+}
+
+export interface CreateInvoiceLineInput {
+  description: string;
+  quantity: number;
+  unit_price: number;
+  vat_rate?: number;
+  tax_group?: MecefTaxGroup;
+  tax_specific?: number;
+  accounting_account?: string;
+}
+
+export interface CreateInvoiceInput {
+  type: InvoiceType;
+  external_ref?: string;
+  client_id?: string;
+  client?: {
+    external_ref?: string;
+    name: string;
+    ifu?: string;
+    rccm?: string;
+    address?: string;
+    city?: string;
+    country?: string;
+    email: string;
+    phone?: string;
+  };
+  reference_invoice_id?: string;
+  issue_date: Date;
+  due_date: Date;
+  lines: CreateInvoiceLineInput[];
+  payment_method?: PaymentMethod;
+  aib_rate?: MecefAibRate;
+  aib_amount?: number;
+  tourist_tax_amount?: number;
+  notes?: string;
+  additional_description?: string;
+  commercial_message?: string;
+  auto_normalize?: boolean;
+  normalization_mode?: "sync" | "async";
+  mecef_dgi_code?: string;
+  mecef_nim?: string;
+  mecef_status?: "draft" | "awaiting_manual_normalization" | "normalized" | "verification_failed";
+  mecef_uid?: string;
+  mecef_original_ref?: string;
+}
+
+function getDefaultVatRateForGroup(group: MecefTaxGroup): number {
+  return group === "B" || group === "D" ? 18 : 0;
+}
+
+function computeInvoiceTotals(
+  lines: CreateInvoiceLineInput[],
+  isTps: boolean,
+  aibRate: MecefAibRate = "none",
+  explicitAibAmount?: number,
+  touristTaxAmount = 0
+) {
+  const processedLines = lines.map((line) => {
+    const taxGroup: MecefTaxGroup = isTps
+      ? "E"
+      : line.tax_group || (line.vat_rate === 0 ? "A" : "B");
+    const vatRate =
+      isTps
+        ? 0
+        : line.vat_rate !== undefined
+        ? line.vat_rate
+        : getDefaultVatRateForGroup(taxGroup);
+
+    const amountHt = Math.round(line.quantity * line.unit_price);
+    const vatAmount = Math.round(amountHt * (vatRate / 100));
+    const taxSpecific = line.tax_specific ? Math.round(line.tax_specific) : null;
+
+    return {
+      description: line.description,
+      quantity: line.quantity,
+      unit_price: line.unit_price,
+      vat_rate: vatRate,
+      amount: amountHt,
+      vat: vatAmount,
+      tax_group: taxGroup,
+      tax_specific: taxSpecific,
+      accounting_account: line.accounting_account ?? null,
+    };
+  });
+
+  const subtotal_ht = Math.round(processedLines.reduce((s, l) => s + l.amount, 0));
+  const vat_amount = Math.round(processedLines.reduce((s, l) => s + l.vat, 0));
+  const aib_amount =
+    explicitAibAmount !== undefined
+      ? Math.round(explicitAibAmount)
+      : aibRate === "rate_1"
+      ? Math.round(subtotal_ht * 0.01)
+      : aibRate === "rate_5"
+      ? Math.round(subtotal_ht * 0.05)
+      : 0;
+  const total_ttc = Math.round(subtotal_ht + vat_amount + (touristTaxAmount || 0));
+
+  return {
+    processedLines,
+    subtotal_ht,
+    vat_amount,
+    aib_amount,
+    total_ttc,
+  };
+}
+
+export function serializeInvoiceV1(invoice: any) {
+  const payments = invoice.payments || [];
+  const paidAmount = Math.round(
+    payments.reduce((s: number, p: any) => s + toNumber(p.amount), 0)
+  );
+  const totalTtc = Math.round(toNumber(invoice.total_ttc));
+  const isSandbox = Boolean(invoice.company?.is_sandbox_tenant);
+
+  return {
+    id: invoice.id,
+    reference: invoice.reference,
+    external_ref: invoice.external_ref ?? null,
+    type: invoice.type,
+    status: invoice.status,
+    source_quote_id: invoice.source_quote_id ?? null,
+    reference_invoice_id: invoice.reference_invoice_id ?? null,
+    client_id: invoice.client_id,
+    client: invoice.client
+      ? {
+          id: invoice.client.id,
+          name: invoice.client.name,
+          ifu: invoice.client.ifu,
+          email: invoice.client.email,
+          external_ref: invoice.client.external_ref ?? null,
+        }
+      : undefined,
+    issue_date: invoice.issue_date,
+    due_date: invoice.due_date,
+    currency: "XOF",
+    subtotal_ht: Math.round(toNumber(invoice.subtotal_ht)),
+    vat_amount: Math.round(toNumber(invoice.vat_amount)),
+    aib_rate: invoice.aib_rate,
+    aib_amount: Math.round(toNumber(invoice.aib_amount)),
+    tourist_tax_amount: Math.round(toNumber(invoice.tourist_tax_amount)),
+    total_ttc: totalTtc,
+    amount_paid: paidAmount,
+    amount_due: Math.max(0, totalTtc - paidAmount),
+    payment_method: invoice.payment_method ?? null,
+    notes: invoice.notes ?? null,
+    is_sandbox: isSandbox,
+    mecef: {
+      state: invoice.mecef_state,
+      status: invoice.mecef_status,
+      uid: invoice.mecef_uid ?? null,
+      dgi_code: invoice.mecef_dgi_code ?? null,
+      nim: invoice.mecef_nim ?? null,
+      counters: invoice.mecef_counters ?? null,
+      datetime: invoice.mecef_datetime ?? null,
+      qr_code_data_url: invoice.mecef_qr_code ?? null,
+      original_ref: invoice.mecef_original_ref ?? null,
+      last_error: invoice.mecef_last_error ?? null,
+      is_sandbox: isSandbox,
+    },
+    pdf_url: `/api/v1/invoices/${invoice.id}/pdf`,
+    qrcode_url: `/api/v1/invoices/${invoice.id}/qrcode`,
+    lines: (invoice.lines || []).map((l: any) => ({
+      id: l.id,
+      description: l.description,
+      quantity: toNumber(l.quantity),
+      unit_price: toNumber(l.unit_price),
+      vat_rate: toNumber(l.vat_rate),
+      amount: Math.round(toNumber(l.amount)),
+      tax_group: l.tax_group,
+      tax_specific: l.tax_specific ? Math.round(toNumber(l.tax_specific)) : null,
+      accounting_account: l.accounting_account ?? null,
+    })),
+    created_at: invoice.created_at,
+    updated_at: invoice.updated_at,
+  };
+}
+
+export class InvoiceService {
+  static async list(params: {
+    companyId: string;
+    page?: number;
+    limit?: number;
+    type?: InvoiceType;
+    status?: InvoiceStatus;
+    mecefState?: string;
+    clientId?: string;
+    externalRef?: string;
+    search?: string;
+    from?: Date;
+    to?: Date;
+  }) {
+    const page = Math.max(1, params.page ?? 1);
+    const limit = Math.min(100, Math.max(1, params.limit ?? 25));
+
+    const where: Prisma.InvoiceWhereInput = {
+      company_id: params.companyId,
+      ...(params.type ? { type: params.type } : {}),
+      ...(params.status ? { status: params.status } : {}),
+      ...(params.mecefState ? { mecef_state: params.mecefState as any } : {}),
+      ...(params.clientId ? { client_id: params.clientId } : {}),
+      ...(params.externalRef ? { external_ref: params.externalRef } : {}),
+      ...((params.from || params.to)
+        ? {
+            issue_date: {
+              ...(params.from ? { gte: params.from } : {}),
+              ...(params.to ? { lte: params.to } : {}),
+            },
+          }
+        : {}),
+      ...(params.search
+        ? {
+            OR: [
+              { reference: { contains: params.search, mode: "insensitive" } },
+              { external_ref: { contains: params.search, mode: "insensitive" } },
+              { client: { name: { contains: params.search, mode: "insensitive" } } },
+            ],
+          }
+        : {}),
+    };
+
+    const [items, total] = await Promise.all([
+      prisma.invoice.findMany({
+        where,
+        include: {
+          lines: true,
+          client: true,
+          payments: true,
+          company: { select: { is_sandbox_tenant: true } },
+        },
+        orderBy: { created_at: "desc" },
+        skip: (page - 1) * limit,
+        take: limit,
+      }),
+      prisma.invoice.count({ where }),
+    ]);
+
+    return { items, total, page, limit };
+  }
+
+  static async getById(companyId: string, invoiceId: string) {
+    const invoice = await prisma.invoice.findFirst({
+      where: { id: invoiceId, company_id: companyId },
+      include: {
+        lines: true,
+        client: true,
+        payments: { orderBy: { payment_date: "desc" } },
+        company: { select: { is_sandbox_tenant: true } },
+      },
+    });
+    if (!invoice) {
+      throw new ApiV1DomainError("Facture introuvable", "RESOURCE_NOT_FOUND", 404);
+    }
+    return invoice;
+  }
+
+  private static async resolveOrCreateClient(
+    tx: Prisma.TransactionClient,
+    companyId: string,
+    input: CreateInvoiceInput
+  ) {
+    if (input.client_id) {
+      const existing = await tx.thirdParty.findFirst({
+        where: { id: input.client_id, company_id: companyId },
+      });
+      if (!existing) {
+        throw new ApiV1DomainError("Client introuvable", "RESOURCE_NOT_FOUND", 404);
+      }
+      return existing;
+    }
+
+    if (!input.client) {
+      throw new ApiV1DomainError("client_id ou client inline requis", "VALIDATION_ERROR", 422);
+    }
+
+    if (input.client.external_ref) {
+      const byRef = await tx.thirdParty.findUnique({
+        where: {
+          company_id_external_ref: {
+            company_id: companyId,
+            external_ref: input.client.external_ref,
+          },
+        },
+      });
+      if (byRef) return byRef;
+    }
+
+    if (input.client.ifu) {
+      const byIfu = await tx.thirdParty.findFirst({
+        where: { company_id: companyId, ifu: input.client.ifu },
+      });
+      if (byIfu) return byIfu;
+    }
+
+    return tx.thirdParty.create({
+      data: {
+        company_id: companyId,
+        external_ref: input.client.external_ref ?? null,
+        name: input.client.name,
+        type: "client",
+        ifu: input.client.ifu ?? null,
+        rccm: input.client.rccm ?? null,
+        address: input.client.address ?? "",
+        city: input.client.city ?? "",
+        country: input.client.country ?? "Bénin",
+        email: input.client.email,
+        phone: input.client.phone ?? null,
+      },
+    });
+  }
+
+  static async create(
+    ctx: InvoiceActorContext,
+    input: CreateInvoiceInput,
+    options?: {
+      createDraftAccountingEntryImmediately?: boolean;
+      requireCompanyMecefTokenInLive?: boolean;
+    }
+  ) {
+    // Quota journalier Sandbox (500 factures/jour)
+    if (ctx.environment === "test") {
+      const rlQuota = await distributedRateLimit(
+        `sandbox:daily_invoices:${ctx.companyId}`,
+        RATE_LIMITS.v1SandboxDailyInvoices
+      );
+      if (!rlQuota.success) {
+        throw new ApiV1DomainError(
+          "Quota journalier Sandbox depasse (500 factures par jour). Reinitialisez le Sandbox ou reessayez demain.",
+          "SANDBOX_DAILY_QUOTA_EXCEEDED",
+          429
+        );
+      }
+    }
+
+    const company = await prisma.company.findUnique({
+      where: { id: ctx.companyId },
+    });
+    if (!company) {
+      throw new ApiV1DomainError("Entreprise introuvable", "RESOURCE_NOT_FOUND", 404);
+    }
+
+    const isTps = company.tax_regime === "tps";
+    const { processedLines, subtotal_ht, vat_amount, aib_amount, total_ttc } =
+      computeInvoiceTotals(
+        input.lines,
+        isTps,
+        input.aib_rate || "none",
+        input.aib_amount,
+        input.tourist_tax_amount || 0
+      );
+
+    const createdInvoice = await prisma.$transaction(async (tx) => {
+      if (input.external_ref) {
+        const dup = await tx.invoice.findUnique({
+          where: {
+            company_id_external_ref: {
+              company_id: ctx.companyId,
+              external_ref: input.external_ref,
+            },
+          },
+        });
+        if (dup) {
+          throw new ApiV1DomainError(
+            `Une facture existe deja avec external_ref '${input.external_ref}'`,
+            "DUPLICATE_EXTERNAL_REF",
+            409
+          );
+        }
+      }
+
+      const client = await this.resolveOrCreateClient(tx, ctx.companyId, input);
+
+      let resolvedOriginalRef = input.mecef_original_ref ?? null;
+      if (input.type === "credit_note" && input.reference_invoice_id) {
+        const orig = await tx.invoice.findFirst({
+          where: { id: input.reference_invoice_id, company_id: ctx.companyId },
+        });
+        if (!orig) {
+          throw new ApiV1DomainError(
+            "Facture d'origine introuvable pour cet avoir",
+            "RESOURCE_NOT_FOUND",
+            404
+          );
+        }
+        if (orig.mecef_state !== "confirmed" && orig.mecef_status !== "normalized") {
+          throw new ApiV1DomainError(
+            "L'avoir ne peut porter que sur une facture deja certifiee e-MECeF",
+            "VALIDATION_ERROR",
+            422
+          );
+        }
+
+        const existingCredits = await tx.invoice.aggregate({
+          where: {
+            company_id: ctx.companyId,
+            type: "credit_note",
+            reference_invoice_id: orig.id,
+            status: { not: "cancelled" },
+          },
+          _sum: { total_ttc: true },
+        });
+        const cumulativeCredits =
+          toNumber(existingCredits._sum.total_ttc) + total_ttc;
+        if (cumulativeCredits > toNumber(orig.total_ttc) + 0.01) {
+          throw new ApiV1DomainError(
+            `Le cumul des avoirs (${Math.round(cumulativeCredits)} FCFA) depasse le montant TTC de la facture d'origine (${Math.round(toNumber(orig.total_ttc))} FCFA)`,
+            "CREDIT_NOTE_EXCEEDS_ORIGINAL",
+            422
+          );
+        }
+
+        resolvedOriginalRef = orig.mecef_dgi_code || resolvedOriginalRef;
+      }
+
+      const prefix =
+        input.type === "invoice" ? "FAC" : input.type === "quote" ? "DEV" : "AVO";
+      const reference = await nextFormattedReference(
+        tx,
+        ctx.companyId,
+        prefix,
+        input.issue_date
+      );
+
+      const invoice = await tx.invoice.create({
+        data: {
+          company_id: ctx.companyId,
+          external_ref: input.external_ref ?? null,
+          reference_invoice_id: input.reference_invoice_id ?? null,
+          type: input.type,
+          reference,
+          client_id: client.id,
+          created_by: ctx.userId ?? null,
+          api_key_id: ctx.apiKeyId ?? null,
+          partner_app_id: ctx.partnerAppId ?? null,
+          subtotal_ht,
+          vat_amount,
+          total_ttc,
+          issue_date: input.issue_date,
+          due_date: input.due_date,
+          notes: input.notes ?? null,
+          payment_method: input.payment_method ?? null,
+          tax_regime: company.tax_regime,
+          tax_rate: isTps ? 0 : 18,
+          vat_exemption_reason: isTps
+            ? "Entreprise au regime TPS - TVA non applicable"
+            : null,
+          mecef_dgi_code: input.mecef_dgi_code ?? null,
+          mecef_nim: input.mecef_nim ?? null,
+          mecef_status: input.mecef_status ?? "draft",
+          mecef_state:
+            input.type === "quote"
+              ? "not_required"
+              : input.mecef_status === "normalized"
+              ? "confirmed"
+              : "draft",
+          mecef_uid: input.mecef_uid ?? null,
+          mecef_original_ref: resolvedOriginalRef,
+          aib_rate: input.aib_rate || "none",
+          aib_amount,
+          tourist_tax_amount: input.tourist_tax_amount || 0,
+          additional_description: input.additional_description ?? null,
+          commercial_message: input.commercial_message ?? null,
+          lines: {
+            create: processedLines.map((l) => ({
+              description: l.description,
+              quantity: l.quantity,
+              unit_price: l.unit_price,
+              vat_rate: l.vat_rate,
+              amount: l.amount,
+              tax_group: l.tax_group,
+              tax_specific: l.tax_specific,
+              accounting_account: l.accounting_account,
+            })),
+          },
+        },
+        include: {
+          lines: true,
+          client: true,
+          payments: true,
+          company: { select: { is_sandbox_tenant: true } },
+        },
+      });
+
+      if (
+        options?.createDraftAccountingEntryImmediately &&
+        (invoice.type === "invoice" || invoice.type === "credit_note")
+      ) {
+        await AccountingService.createJournalEntry(
+          {
+            companyId: ctx.companyId,
+            environment: ctx.environment,
+            actorType: ctx.actorType,
+            userId: ctx.userId,
+            apiKeyId: ctx.apiKeyId,
+            partnerAppId: ctx.partnerAppId,
+            requestId: ctx.requestId,
+          },
+          {
+            date: invoice.issue_date,
+            journal: "sales",
+            reference: `${invoice.type === "invoice" ? "VTE" : "AVO"}-${invoice.reference}`,
+            description: `${invoice.type === "invoice" ? "Vente" : "Avoir"} - ${invoice.reference} - ${client.name}`,
+            lines: [
+              ...(invoice.type === "invoice"
+                ? [
+                    { account_code: "411", debit: total_ttc + aib_amount, credit: 0, third_party: client.id, description: "Créance client" },
+                    { account_code: processedLines[0]?.accounting_account || "706", debit: 0, credit: subtotal_ht, description: "Chiffre d'affaires" },
+                    ...(vat_amount > 0 ? [{ account_code: "4431", debit: 0, credit: vat_amount, description: "TVA facturée sur ventes" }] : []),
+                    ...(aib_amount > 0 ? [{ account_code: "4471", debit: 0, credit: aib_amount, description: "AIB collecté à reverser" }] : []),
+                  ]
+                : [
+                    { account_code: "411", debit: 0, credit: total_ttc + aib_amount, third_party: client.id, description: "Avoir client" },
+                    { account_code: processedLines[0]?.accounting_account || "706", debit: subtotal_ht, credit: 0, description: "Réduction CA" },
+                    ...(vat_amount > 0 ? [{ account_code: "4431", debit: vat_amount, credit: 0, description: "Régularisation TVA" }] : []),
+                    ...(aib_amount > 0 ? [{ account_code: "4471", debit: aib_amount, credit: 0, description: "Régularisation AIB" }] : []),
+                  ]),
+            ],
+            auto_validate: false,
+          },
+          tx
+        );
+      }
+
+      return invoice;
+    });
+
+    await logAction({
+      company_id: ctx.companyId,
+      actor_type: ctx.actorType,
+      user_id: ctx.userId,
+      api_key_id: ctx.apiKeyId,
+      partner_app_id: ctx.partnerAppId,
+      request_id: ctx.requestId,
+      action: "CREATE",
+      resource: "Invoice",
+      resource_id: createdInvoice.id,
+      new_data: {
+        reference: createdInvoice.reference,
+        type: createdInvoice.type,
+        total_ttc: Math.round(toNumber(createdInvoice.total_ttc)),
+      },
+    });
+
+    if (
+      input.auto_normalize &&
+      (createdInvoice.type === "invoice" || createdInvoice.type === "credit_note")
+    ) {
+      const outcome = await MecefStateMachineService.normalizeInvoiceWithStateMachine({
+        companyId: ctx.companyId,
+        invoiceId: createdInvoice.id,
+        environment: ctx.environment,
+        mode: input.normalization_mode || "sync",
+        requireCompanyTokenInLive: options?.requireCompanyMecefTokenInLive,
+      });
+
+      return {
+        invoice: outcome.invoice,
+        acceptedAsync: outcome.timedOutOrAsync,
+      };
+    }
+
+    return {
+      invoice: createdInvoice,
+      acceptedAsync: false,
+    };
+  }
+
+  static async updateDraft(
+    ctx: InvoiceActorContext,
+    invoiceId: string,
+    patch: Partial<CreateInvoiceInput>
+  ) {
+    const existing = await this.getById(ctx.companyId, invoiceId);
+    if (existing.status !== "draft" || (existing.mecef_state !== "draft" && existing.mecef_state !== "not_required")) {
+      throw new ApiV1DomainError(
+        "Facture figee : seules les factures en brouillon non soumises a la DGI peuvent etre modifiees",
+        "INVOICE_IMMUTABLE",
+        422
+      );
+    }
+
+    const company = await prisma.company.findUnique({ where: { id: ctx.companyId } });
+    const isTps = company?.tax_regime === "tps";
+
+    const updated = await prisma.$transaction(async (tx) => {
+      let subtotal_ht = toNumber(existing.subtotal_ht);
+      let vat_amount = toNumber(existing.vat_amount);
+      let aib_amount = toNumber(existing.aib_amount);
+      let total_ttc = toNumber(existing.total_ttc);
+
+      if (patch.lines) {
+        const totals = computeInvoiceTotals(
+          patch.lines,
+          Boolean(isTps),
+          patch.aib_rate || existing.aib_rate,
+          patch.aib_amount,
+          toNumber(existing.tourist_tax_amount)
+        );
+        subtotal_ht = totals.subtotal_ht;
+        vat_amount = totals.vat_amount;
+        aib_amount = totals.aib_amount;
+        total_ttc = totals.total_ttc;
+
+        await tx.invoiceLine.deleteMany({ where: { invoice_id: existing.id } });
+        await tx.invoiceLine.createMany({
+          data: totals.processedLines.map((l) => ({
+            invoice_id: existing.id,
+            description: l.description,
+            quantity: l.quantity,
+            unit_price: l.unit_price,
+            vat_rate: l.vat_rate,
+            amount: l.amount,
+            tax_group: l.tax_group,
+            tax_specific: l.tax_specific,
+            accounting_account: l.accounting_account,
+          })),
+        });
+      }
+
+      return tx.invoice.update({
+        where: { id: existing.id },
+        data: {
+          ...(patch.client_id ? { client_id: patch.client_id } : {}),
+          ...(patch.issue_date ? { issue_date: patch.issue_date } : {}),
+          ...(patch.due_date ? { due_date: patch.due_date } : {}),
+          ...(patch.payment_method !== undefined ? { payment_method: patch.payment_method } : {}),
+          ...(patch.aib_rate ? { aib_rate: patch.aib_rate } : {}),
+          ...(patch.notes !== undefined ? { notes: patch.notes } : {}),
+          ...(patch.additional_description !== undefined
+            ? { additional_description: patch.additional_description }
+            : {}),
+          ...(patch.commercial_message !== undefined
+            ? { commercial_message: patch.commercial_message }
+            : {}),
+          subtotal_ht,
+          vat_amount,
+          aib_amount,
+          total_ttc,
+        },
+        include: {
+          lines: true,
+          client: true,
+          payments: true,
+          company: { select: { is_sandbox_tenant: true } },
+        },
+      });
+    });
+
+    await logAction({
+      company_id: ctx.companyId,
+      actor_type: ctx.actorType,
+      user_id: ctx.userId,
+      api_key_id: ctx.apiKeyId,
+      partner_app_id: ctx.partnerAppId,
+      request_id: ctx.requestId,
+      action: "UPDATE",
+      resource: "Invoice",
+      resource_id: updated.id,
+      old_data: { reference: existing.reference, total_ttc: toNumber(existing.total_ttc) },
+      new_data: { total_ttc: toNumber(updated.total_ttc) },
+    });
+
+    return updated;
+  }
+
+  static async deleteDraft(ctx: InvoiceActorContext, invoiceId: string) {
+    const existing = await this.getById(ctx.companyId, invoiceId);
+    if (
+      existing.status !== "draft" ||
+      (existing.mecef_state !== "draft" && existing.mecef_state !== "not_required")
+    ) {
+      throw new ApiV1DomainError(
+        "Suppression interdite : une facture soumise ou certifiee ne peut jamais etre supprimee (emettez un avoir).",
+        "INVOICE_IMMUTABLE",
+        422
+      );
+    }
+
+    await prisma.invoice.delete({ where: { id: existing.id } });
+
+    await logAction({
+      company_id: ctx.companyId,
+      actor_type: ctx.actorType,
+      user_id: ctx.userId,
+      api_key_id: ctx.apiKeyId,
+      partner_app_id: ctx.partnerAppId,
+      request_id: ctx.requestId,
+      action: "DELETE",
+      resource: "Invoice",
+      resource_id: existing.id,
+      old_data: { reference: existing.reference },
+    });
+
+    return { deleted: true, id: existing.id };
+  }
+
+  static async convertQuoteToInvoice(
+    ctx: InvoiceActorContext,
+    quoteId: string,
+    options?: {
+      auto_normalize?: boolean;
+      normalization_mode?: "sync" | "async";
+      issue_date?: Date;
+      due_date?: Date;
+      requireCompanyMecefTokenInLive?: boolean;
+    }
+  ) {
+    const quote = await prisma.invoice.findFirst({
+      where: { id: quoteId, company_id: ctx.companyId, type: "quote" },
+      include: { lines: true, client: true, company: true },
+    });
+    if (!quote) {
+      throw new ApiV1DomainError("Proforma (devis) introuvable", "RESOURCE_NOT_FOUND", 404);
+    }
+    if (quote.status === "cancelled") {
+      throw new ApiV1DomainError("Cette proforma est annulee", "VALIDATION_ERROR", 422);
+    }
+
+    const issueDate = options?.issue_date ?? new Date();
+    const dueDate =
+      options?.due_date ?? new Date(issueDate.getTime() + 30 * 24 * 60 * 60 * 1000);
+    const isTps = quote.company.tax_regime === "tps";
+
+    const totals = computeInvoiceTotals(
+      quote.lines.map((l) => ({
+        description: l.description,
+        quantity: toNumber(l.quantity),
+        unit_price: toNumber(l.unit_price),
+        vat_rate: toNumber(l.vat_rate),
+        tax_group: l.tax_group,
+        tax_specific: l.tax_specific ? toNumber(l.tax_specific) : undefined,
+        accounting_account: l.accounting_account ?? undefined,
+      })),
+      isTps,
+      quote.aib_rate,
+      toNumber(quote.aib_amount),
+      toNumber(quote.tourist_tax_amount)
+    );
+
+    const converted = await prisma.$transaction(async (tx) => {
+      const reference = await nextFormattedReference(tx, ctx.companyId, "FAC", issueDate);
+
+      const newInv = await tx.invoice.create({
+        data: {
+          company_id: ctx.companyId,
+          type: "invoice",
+          source_quote_id: quote.id,
+          reference,
+          client_id: quote.client_id,
+          created_by: ctx.userId ?? null,
+          api_key_id: ctx.apiKeyId ?? null,
+          partner_app_id: ctx.partnerAppId ?? null,
+          subtotal_ht: totals.subtotal_ht,
+          vat_amount: totals.vat_amount,
+          total_ttc: totals.total_ttc,
+          issue_date: issueDate,
+          due_date: dueDate,
+          notes: quote.notes,
+          payment_method: quote.payment_method,
+          tax_regime: quote.company.tax_regime,
+          tax_rate: isTps ? 0 : 18,
+          vat_exemption_reason: isTps ? "Regime TPS - TVA non applicable" : null,
+          aib_rate: quote.aib_rate,
+          aib_amount: totals.aib_amount,
+          tourist_tax_amount: toNumber(quote.tourist_tax_amount),
+          additional_description: quote.additional_description,
+          commercial_message: quote.commercial_message,
+          lines: {
+            create: totals.processedLines.map((l) => ({
+              description: l.description,
+              quantity: l.quantity,
+              unit_price: l.unit_price,
+              vat_rate: l.vat_rate,
+              amount: l.amount,
+              tax_group: l.tax_group,
+              tax_specific: l.tax_specific,
+              accounting_account: l.accounting_account,
+            })),
+          },
+        },
+        include: {
+          lines: true,
+          client: true,
+          payments: true,
+          company: { select: { is_sandbox_tenant: true } },
+        },
+      });
+
+      await tx.invoice.update({
+        where: { id: quote.id },
+        data: { status: "sent" },
+      });
+
+      await enqueueWebhookEvent(tx, {
+        companyId: ctx.companyId,
+        environment: ctx.environment,
+        event: "invoice.converted",
+        data: {
+          quote_id: quote.id,
+          quote_reference: quote.reference,
+          invoice_id: newInv.id,
+          invoice_reference: newInv.reference,
+          total_ttc: totals.total_ttc,
+          currency: "XOF",
+        },
+      });
+
+      return newInv;
+    });
+
+    await logAction({
+      company_id: ctx.companyId,
+      actor_type: ctx.actorType,
+      user_id: ctx.userId,
+      api_key_id: ctx.apiKeyId,
+      partner_app_id: ctx.partnerAppId,
+      request_id: ctx.requestId,
+      action: "CREATE",
+      resource: "Invoice",
+      resource_id: converted.id,
+      new_data: {
+        reference: converted.reference,
+        converted_from_quote_id: quote.id,
+        total_ttc: totals.total_ttc,
+      },
+    });
+
+    if (options?.auto_normalize) {
+      const outcome = await MecefStateMachineService.normalizeInvoiceWithStateMachine({
+        companyId: ctx.companyId,
+        invoiceId: converted.id,
+        environment: ctx.environment,
+        mode: options.normalization_mode || "sync",
+        requireCompanyTokenInLive: options.requireCompanyMecefTokenInLive,
+      });
+      return { invoice: outcome.invoice, acceptedAsync: outcome.timedOutOrAsync };
+    }
+
+    return { invoice: converted, acceptedAsync: false };
+  }
+
+  static async validateAndNormalize(
+    ctx: InvoiceActorContext,
+    invoiceId: string,
+    options?: { mode?: "sync" | "async"; requireCompanyTokenInLive?: boolean }
+  ) {
+    const invoice = await this.getById(ctx.companyId, invoiceId);
+    if (invoice.type === "quote") {
+      throw new ApiV1DomainError(
+        "Une proforma ne peut pas etre validee fiscalement (convertissez-la d'abord en facture)",
+        "VALIDATION_ERROR",
+        422
+      );
+    }
+    if (invoice.status === "cancelled") {
+      throw new ApiV1DomainError("Cette facture est annulee", "INVOICE_IMMUTABLE", 422);
+    }
+
+    const outcome = await MecefStateMachineService.normalizeInvoiceWithStateMachine({
+      companyId: ctx.companyId,
+      invoiceId: invoice.id,
+      environment: ctx.environment,
+      mode: options?.mode || "sync",
+      requireCompanyTokenInLive: options?.requireCompanyTokenInLive,
+    });
+
+    await logAction({
+      company_id: ctx.companyId,
+      actor_type: ctx.actorType,
+      user_id: ctx.userId,
+      api_key_id: ctx.apiKeyId,
+      partner_app_id: ctx.partnerAppId,
+      request_id: ctx.requestId,
+      action: "VALIDATE",
+      resource: "Invoice",
+      resource_id: invoice.id,
+      new_data: { mecef_state: outcome.state },
+    });
+
+    return outcome;
+  }
+
+  static async recordPayment(
+    ctx: InvoiceActorContext,
+    invoiceId: string,
+    input: {
+      external_ref?: string;
+      amount: number;
+      payment_date: Date;
+      payment_method: string;
+      reference?: string;
+    }
+  ) {
+    const invoice = await this.getById(ctx.companyId, invoiceId);
+    if (invoice.status === "cancelled") {
+      throw new ApiV1DomainError("Impossible d'encaisser une facture annulee", "VALIDATION_ERROR", 422);
+    }
+    if (invoice.status === "paid") {
+      throw new ApiV1DomainError("Cette facture est deja entierement payee", "VALIDATION_ERROR", 422);
+    }
+    if (invoice.type === "quote") {
+      throw new ApiV1DomainError("Impossible d'encaisser un devis", "VALIDATION_ERROR", 422);
+    }
+
+    // Clarification Q2 : autorise sur facture soumise (submitted / unknown) ou confirmee (confirmed),
+    // mais si encore strictement draft (jamais soumise) ou definitivement rejetee, on bloque sur API v1?
+    // Non : pour compatibilite web si sent, on autorise des que non draft OU si sent.
+    if (invoice.status === "draft" && invoice.mecef_state === "draft") {
+      throw new ApiV1DomainError(
+        "Validez ou soumettez la facture avant d'enregistrer un reglement",
+        "VALIDATION_ERROR",
+        422
+      );
+    }
+
+    const totalPaid = invoice.payments.reduce((s, p) => s + toNumber(p.amount), 0);
+    const totalTtc = toNumber(invoice.total_ttc);
+    const remaining = Math.round((totalTtc - totalPaid) * 100) / 100;
+
+    if (input.amount > remaining + 0.01) {
+      throw new ApiV1DomainError(
+        `Le montant (${input.amount} FCFA) depasse le solde restant du (${remaining} FCFA)`,
+        "VALIDATION_ERROR",
+        422
+      );
+    }
+
+    const payment = await prisma.$transaction(async (tx) => {
+      if (input.external_ref) {
+        const dup = await tx.invoicePayment.findUnique({
+          where: {
+            company_id_external_ref: {
+              company_id: ctx.companyId,
+              external_ref: input.external_ref,
+            },
+          },
+        });
+        if (dup) {
+          throw new ApiV1DomainError(
+            `Un paiement existe deja avec external_ref '${input.external_ref}'`,
+            "DUPLICATE_EXTERNAL_REF",
+            409
+          );
+        }
+      }
+
+      const createdPayment = await tx.invoicePayment.create({
+        data: {
+          invoice_id: invoice.id,
+          company_id: ctx.companyId,
+          external_ref: input.external_ref ?? null,
+          amount: input.amount,
+          payment_date: input.payment_date,
+          payment_method: input.payment_method,
+          reference: input.reference ?? null,
+          api_key_id: ctx.apiKeyId ?? null,
+          partner_app_id: ctx.partnerAppId ?? null,
+        },
+      });
+
+      const isFullyPaid = Math.abs(remaining - input.amount) < 0.01 || totalPaid + input.amount >= totalTtc - 0.01;
+      await tx.invoice.update({
+        where: { id: invoice.id },
+        data: { status: isFullyPaid ? "paid" : "sent" },
+      });
+
+      await AccountingService.recordPaymentEntry(tx, {
+        companyId: ctx.companyId,
+        invoiceReference: invoice.reference,
+        clientId: invoice.client_id,
+        amount: input.amount,
+        paymentDate: input.payment_date,
+        paymentMethod: input.payment_method,
+        userId: ctx.userId,
+        apiKeyId: ctx.apiKeyId,
+        partnerAppId: ctx.partnerAppId,
+      });
+
+      await enqueueWebhookEvent(tx, {
+        companyId: ctx.companyId,
+        environment: ctx.environment,
+        event: "invoice.paid",
+        data: {
+          invoice_id: invoice.id,
+          reference: invoice.reference,
+          payment_id: createdPayment.id,
+          amount: input.amount,
+          payment_method: input.payment_method,
+          is_fully_paid: isFullyPaid,
+          currency: "XOF",
+        },
+      });
+
+      return createdPayment;
+    });
+
+    await logAction({
+      company_id: ctx.companyId,
+      actor_type: ctx.actorType,
+      user_id: ctx.userId,
+      api_key_id: ctx.apiKeyId,
+      partner_app_id: ctx.partnerAppId,
+      request_id: ctx.requestId,
+      action: "CREATE",
+      resource: "InvoicePayment",
+      resource_id: payment.id,
+      new_data: {
+        invoice_id: invoice.id,
+        amount: input.amount,
+        payment_method: input.payment_method,
+      },
+    });
+
+    return payment;
+  }
+
+  static async listPayments(companyId: string, invoiceId: string) {
+    const invoice = await this.getById(companyId, invoiceId);
+    const totalPaid = Math.round(
+      invoice.payments.reduce((s, p) => s + toNumber(p.amount), 0)
+    );
+    const totalTtc = Math.round(toNumber(invoice.total_ttc));
+
+    return {
+      invoice_id: invoice.id,
+      reference: invoice.reference,
+      currency: "XOF",
+      total_ttc: totalTtc,
+      amount_paid: totalPaid,
+      amount_due: Math.max(0, totalTtc - totalPaid),
+      payments: invoice.payments.map((p) => ({
+        id: p.id,
+        external_ref: p.external_ref ?? null,
+        amount: Math.round(toNumber(p.amount)),
+        payment_date: p.payment_date,
+        payment_method: p.payment_method,
+        reference: p.reference ?? null,
+        created_at: p.created_at,
+      })),
+    };
+  }
+
+  static async listMecefLogs(companyId: string, invoiceId: string) {
+    await this.getById(companyId, invoiceId);
+    const logs = await prisma.mecefLog.findMany({
+      where: { company_id: companyId, invoice_id: invoiceId },
+      orderBy: { created_at: "desc" },
+      take: 50,
+    });
+
+    return logs.map((l) => ({
+      id: l.id,
+      mode: l.mode,
+      method: l.method,
+      endpoint: l.endpoint,
+      http_status: l.http_status,
+      error_code: l.error_code,
+      error_desc: l.error_desc,
+      duration_ms: l.duration_ms,
+      request_body: redactSecrets(l.request_body),
+      response_body: redactSecrets(l.response_body),
+      created_at: l.created_at,
+    }));
+  }
+
+  static async getQrCodePayload(companyId: string, invoiceId: string) {
+    const invoice = await this.getById(companyId, invoiceId);
+    if (!invoice.mecef_dgi_code) {
+      throw new ApiV1DomainError(
+        "Aucun code MECeF/DGI n'est encore genere pour cette facture",
+        "VALIDATION_ERROR",
+        422
+      );
+    }
+
+    const isSandbox = Boolean(invoice.company?.is_sandbox_tenant);
+    const baseVerify = isSandbox
+      ? "https://developper.impots.bj/sygmef-test/verification"
+      : "https://mecef.impots.bj/verify";
+    const verificationUrl = `${baseVerify}?code=${encodeURIComponent(
+      invoice.mecef_dgi_code
+    )}&nim=${encodeURIComponent(invoice.mecef_nim || "")}`;
+
+    const qrDataUrl =
+      invoice.mecef_qr_code ||
+      (await QRCode.toDataURL(verificationUrl, {
+        margin: 1,
+        width: 220,
+        errorCorrectionLevel: "M",
+      }));
+    const qrSvg = await QRCode.toString(verificationUrl, {
+      type: "svg",
+      margin: 1,
+      width: 220,
+    });
+
+    return {
+      invoice_id: invoice.id,
+      reference: invoice.reference,
+      qr_code_data_url: qrDataUrl,
+      qr_code_svg: qrSvg,
+      verification_url: verificationUrl,
+      dgi_code: invoice.mecef_dgi_code,
+      nim: invoice.mecef_nim,
+      counters: invoice.mecef_counters,
+      datetime: invoice.mecef_datetime,
+      is_sandbox: isSandbox,
+    };
+  }
+}

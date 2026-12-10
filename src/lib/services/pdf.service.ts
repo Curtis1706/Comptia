@@ -1,0 +1,99 @@
+import React from "react";
+import { renderToBuffer } from "@react-pdf/renderer";
+import { prisma } from "@/lib/prisma";
+import { storage } from "@/lib/storage";
+import { sha256Hex } from "@/lib/crypto";
+import { logger } from "@/lib/observability/logger";
+import { ApiV1DomainError } from "@/lib/api-v1-auth";
+
+export class PdfService {
+  /**
+   * Retourne le Buffer PDF d'une facture ou proforma.
+   * Si la facture est confirmee par la DGI (mecef_state === "confirmed"),
+   * le PDF est genere une seule fois, hache (SHA-256) et archive de maniere immuable sur S3/R2.
+   */
+  static async getOrGenerateInvoicePdf(
+    companyId: string,
+    invoiceId: string
+  ): Promise<{ buffer: Buffer; sha256: string; filename: string; immutable: boolean }> {
+    const invoice = await prisma.invoice.findFirst({
+      where: { id: invoiceId, company_id: companyId },
+      include: {
+        lines: true,
+        client: true,
+        company: true,
+        created_by_user: { select: { name: true } },
+      },
+    });
+
+    if (!invoice) {
+      throw new ApiV1DomainError("Facture introuvable", "RESOURCE_NOT_FOUND", 404);
+    }
+
+    const isSandbox = Boolean(invoice.company?.is_sandbox_tenant);
+    const filename = `${invoice.reference}.pdf`;
+    const isConfirmed =
+      invoice.mecef_state === "confirmed" || invoice.mecef_status === "normalized";
+
+    if (isConfirmed && invoice.pdf_storage_key && invoice.pdf_sha256) {
+      try {
+        const cached = await storage.getFileBuffer(invoice.pdf_storage_key);
+        if (cached && cached.length > 0) {
+          return {
+            buffer: cached,
+            sha256: invoice.pdf_sha256,
+            filename,
+            immutable: true,
+          };
+        }
+      } catch (err) {
+        logger.warn("pdf.storage_read_fallback", {
+          invoice_id: invoice.id,
+          reason: err instanceof Error ? err.message : String(err),
+        });
+      }
+    }
+
+    const { InvoicePDF } = await import("@/lib/pdf-templates/InvoicePDF");
+    const element = React.createElement(InvoicePDF, {
+      invoice,
+      company: invoice.company,
+      isSandbox,
+    });
+    const rawBuffer = await renderToBuffer(element as React.ReactElement<any>);
+    const buffer = Buffer.isBuffer(rawBuffer) ? rawBuffer : Buffer.from(rawBuffer);
+    const sha256 = sha256Hex(buffer);
+
+    if (isConfirmed && !invoice.pdf_storage_key) {
+      try {
+        const storageUrl = await storage.uploadFile(
+          buffer,
+          `${invoice.id}.pdf`,
+          `invoices/${companyId}`,
+          "application/pdf"
+        );
+        await prisma.invoice.update({
+          where: { id: invoice.id },
+          data: {
+            pdf_storage_key: storageUrl,
+            pdf_sha256: sha256,
+            pdf_generated_at: new Date(),
+          },
+        });
+      } catch (err) {
+        logger.warn("pdf.archive_failed", {
+          invoice_id: invoice.id,
+          company_id: companyId,
+          reason: err instanceof Error ? err.message : String(err),
+        });
+      }
+    }
+
+    return {
+      buffer,
+      sha256,
+      filename,
+      immutable: isConfirmed,
+    };
+  }
+}

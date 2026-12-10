@@ -60,6 +60,7 @@ export const authConfig: NextAuthConfig = {
           const user = await prisma.user.findFirst({
             where: {
               email: { equals: email, mode: "insensitive" },
+              company: { is_sandbox_tenant: false },
             },
             select: {
               id: true,

@@ -18,6 +18,14 @@ export async function GET(req: Request) {
   const { user, matrix } = permCheck;
   const companyId = user.company_id;
 
+  const targetCompany = await prisma.company.findUnique({
+    where: { id: companyId },
+    select: { is_sandbox_tenant: true },
+  });
+  if (targetCompany?.is_sandbox_tenant) {
+    return successJson({ available: ["dashboard"], kpis: {}, monthlyRevenue: [], expenseBreakdown: [], invoices: [] });
+  }
+
   try {
     const { searchParams } = new URL(req.url);
     const dateParam = searchParams.get("date");

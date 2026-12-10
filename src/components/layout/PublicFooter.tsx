@@ -152,6 +152,11 @@ export function PublicFooter({ className = "" }: PublicFooterProps) {
                 </Link>
               </li>
               <li>
+                <Link href="/developers" className="hover:text-primary transition-colors inline-block leading-snug">
+                  Développeurs &amp; API v1
+                </Link>
+              </li>
+              <li>
                 <Link href="/accompagnement" className="hover:text-primary transition-colors inline-block leading-snug">
                   Accompagnement à Cotonou
                 </Link>

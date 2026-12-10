@@ -116,3 +116,18 @@ export function handlePrismaError(error: unknown): NextResponse {
   console.error("[Prisma Error]", error);
   return errorResponse("Erreur interne du serveur", 500);
 }
+
+export function handleServiceError(error: unknown): NextResponse {
+  if (
+    typeof error === "object" &&
+    error !== null &&
+    "name" in error &&
+    (error as { name?: string }).name === "ApiV1DomainError" &&
+    "status" in error &&
+    "message" in error
+  ) {
+    const e = error as { status: number; message: string };
+    return errorResponse(e.message, e.status);
+  }
+  return handlePrismaError(error);
+}

@@ -31,6 +31,24 @@ const styles = StyleSheet.create({
     letterSpacing: 2,
     marginTop: 10,
   },
+  sandboxWatermarkContainer: {
+    position: "absolute",
+    top: 320,
+    left: 40,
+    right: 40,
+    alignItems: "center",
+    justifyContent: "center",
+    zIndex: 0,
+  },
+  sandboxWatermarkText: {
+    fontSize: 28,
+    fontWeight: "bold",
+    color: "#dc2626",
+    opacity: 0.14,
+    transform: "rotate(-32deg)",
+    letterSpacing: 2,
+    textAlign: "center",
+  },
   header: {
     flexDirection: "row",
     justifyContent: "space-between",
@@ -252,9 +270,18 @@ const styles = StyleSheet.create({
   },
 });
 
-export const InvoicePDF = ({ invoice, company }: { invoice: any; company: any }) => {
+export const InvoicePDF = ({
+  invoice,
+  company,
+  isSandbox,
+}: {
+  invoice: any;
+  company: any;
+  isSandbox?: boolean;
+}) => {
   const mode = (process.env.MECEF_MODE || "sandbox").toLowerCase();
-  const isProduction = mode === "production";
+  const sandboxMode = Boolean(isSandbox ?? company?.is_sandbox_tenant ?? mode !== "production");
+  const isProduction = !sandboxMode;
   const isQuote = invoice.type === "quote";
 
   // Document Title selon nomenclature DGI
@@ -340,8 +367,15 @@ export const InvoicePDF = ({ invoice, company }: { invoice: any; company: any })
   return (
     <Document>
       <Page size="A4" style={styles.page}>
+        {sandboxMode && (
+          <View style={styles.sandboxWatermarkContainer} fixed>
+            <Text style={styles.sandboxWatermarkText}>
+              SIMULATION — SANS VALEUR FISCALE
+            </Text>
+          </View>
+        )}
         {/* BANDEAU TEST DGI SI SANDBOX */}
-        {!isProduction && <Text style={styles.testBanner}>----- TEST FACTURE !!!! -----</Text>}
+        {!isProduction && <Text style={styles.testBanner}>SIMULATION — SANS VALEUR FISCALE</Text>}
 
         {/* HEADER / ÉMETTEUR & DOCUMENT */}
         <View style={styles.header}>
@@ -560,7 +594,7 @@ export const InvoicePDF = ({ invoice, company }: { invoice: any; company: any })
 
         {/* BANDEAU TEST DGI BAS SI SANDBOX */}
         {!isProduction && (
-          <Text style={styles.testBannerBottom}>----- TEST FACTURE !!!! -----</Text>
+          <Text style={styles.testBannerBottom}>SIMULATION — SANS VALEUR FISCALE</Text>
         )}
       </Page>
     </Document>

@@ -73,6 +73,7 @@ enum JournalType {
   bank
   cash
   payroll
+  od
 }
 
 enum EntryStatus {
@@ -188,6 +189,35 @@ enum AuditAction {
   EXPORT
   LOGIN
   LOGOUT
+  REVERSE
+}
+
+enum ApiEnvironment {
+  test
+  live
+}
+
+enum IdempotencyStatus {
+  processing
+  completed
+  failed
+}
+
+enum MecefLifecycleState {
+  not_required
+  draft
+  submitting
+  submitted
+  confirmed
+  failed
+  unknown
+}
+
+enum WebhookDeliveryStatus {
+  pending
+  delivered
+  failed
+  dead_letter
 }
 
 enum ReconciliationStatus {
@@ -203,7 +233,7 @@ enum ReconciliationStatus {
 model Company {
   id                   String      @id @default(cuid())
   name                 String
-  ifu                  String      @unique
+  ifu                  String
   rccm                 String?
   type                 CompanyType    @default(SARL)
   tax_regime           TaxRegime      @default(reel)
@@ -220,25 +250,50 @@ model Company {
   accounting_start_date DateTime   @default(now())
   fiscal_year_end      String      @default("12-31")
   initial_treasury_balance Decimal @db.Decimal(15, 2) @default(0)
+  is_suspended         Boolean     @default(false)
+  suspended_at         DateTime?
+  suspended_reason     String?
+  is_sandbox_tenant    Boolean     @default(false)
+  parent_company_id    String?     @unique
+  mecef_token_encrypted String?
+  mecef_token_last4    String?
+  mecef_nim_configured String?
+  mecef_verified_at    DateTime?
+  mecef_mode_override  String?
+  api_plan             String      @default("launch_free")
   created_at           DateTime    @default(now())
   updated_at           DateTime    @updatedAt
 
   // Relations
-  users          User[]
-  accounts       Account[]
-  journal_entries JournalEntry[]
-  third_parties  ThirdParty[]
-  invoices       Invoice[]
-  vat_declarations VatDeclaration[]
-  documents      Document[]
-  employees      Employee[]
-  payrolls       Payroll[]
-  audit_logs     AuditLog[]
-  bank_statements BankStatement[]
-  notifications  Notification[]
-  mecef_logs     MecefLog[]
+  parent_company            Company?                 @relation("CompanySandbox", fields: [parent_company_id], references: [id], onDelete: Cascade)
+  sandbox_company           Company?                 @relation("CompanySandbox")
+  users                     User[]
+  accounts                  Account[]
+  journal_entries           JournalEntry[]
+  third_parties             ThirdParty[]
+  invoices                  Invoice[]
+  vat_declarations          VatDeclaration[]
+  documents                 Document[]
+  employees                 Employee[]
+  payrolls                  Payroll[]
+  audit_logs                AuditLog[]
+  bank_statements           BankStatement[]
+  notifications             Notification[]
+  mecef_logs                MecefLog[]
   role_permission_overrides RolePermissionOverride[]
+  api_keys_owned            ApiKey[]                 @relation("ApiKeyOwnerCompany")
+  api_keys_target           ApiKey[]                 @relation("ApiKeyTargetCompany")
+  sequence_counters         SequenceCounter[]
+  fiscal_periods            FiscalPeriod[]
+  webhook_endpoints         WebhookEndpoint[]
+  webhook_deliveries        WebhookDelivery[]
+  partner_links             PartnerCompanyLink[]
+  partner_auth_codes        PartnerAuthCode[]
+  partner_access_tokens     PartnerAccessToken[]
+  idempotency_records       IdempotencyRecord[]
+  api_call_logs             ApiCallLog[]
 
+  @@unique([ifu, is_sandbox_tenant])
   @@index([ifu])
 }
 
@@ -258,12 +313,13 @@ model User {
   created_at DateTime @default(now())
   updated_at DateTime @updatedAt
 
-  company       Company        @relation(fields: [company_id], references: [id], onDelete: Cascade)
-  journal_entries JournalEntry[]
-  invoices      Invoice[]
-  documents     Document[]
-  audit_logs    AuditLog[]
-  notifications Notification[]
+  company          Company        @relation(fields: [company_id], references: [id], onDelete: Cascade)
+  journal_entries  JournalEntry[]
+  invoices         Invoice[]
+  documents        Document[]
+  audit_logs       AuditLog[]
+  notifications    Notification[]
+  api_keys_created ApiKey[]       @relation("ApiKeyCreator")
 
   @@index([company_id])
   @@index([email])
@@ -300,22 +356,25 @@ model Account {
 // ============================================================
 
 model JournalEntry {
-  id          String      @id @default(cuid())
-  date        DateTime
-  reference   String
-  description String
-  journal     JournalType
-  status      EntryStatus @default(draft)
-  document_id String?
-  company_id  String
-  created_by  String
-  created_at  DateTime    @default(now())
-  updated_at  DateTime    @updatedAt
+  id             String      @id @default(cuid())
+  date           DateTime
+  reference      String
+  description    String
+  journal        JournalType
+  status         EntryStatus @default(draft)
+  document_id    String?
+  external_ref   String?
+  api_key_id     String?
+  partner_app_id String?
+  company_id     String
+  created_by     String?
+  created_at     DateTime    @default(now())
+  updated_at     DateTime    @updatedAt
 
-  company     Company       @relation(fields: [company_id], references: [id], onDelete: Cascade)
-  created_by_user User      @relation(fields: [created_by], references: [id])
-  lines       JournalLine[]
-  document    Document?     @relation(fields: [document_id], references: [id])
+  company         Company       @relation(fields: [company_id], references: [id], onDelete: Cascade)
+  created_by_user User?         @relation(fields: [created_by], references: [id], onDelete: SetNull)
+  lines           JournalLine[]
+  document        Document?     @relation(fields: [document_id], references: [id])
 
   @@index([company_id])
   @@index([company_id, status])
@@ -323,6 +382,7 @@ model JournalEntry {
   @@index([company_id, date])
   @@index([company_id, reference])
   @@unique([company_id, reference])
+  @@unique([company_id, external_ref])
 }
 
 // ============================================================
@@ -362,6 +422,7 @@ model JournalLine {
 model ThirdParty {
   id            String         @id @default(cuid())
   company_id    String
+  external_ref  String?
   name          String
   type          ThirdPartyType
   ifu           String?
@@ -383,6 +444,7 @@ model ThirdParty {
   @@index([company_id])
   @@index([company_id, type])
   @@index([company_id, is_active])
+  @@unique([company_id, external_ref])
 }
 
 // ============================================================
@@ -390,23 +452,27 @@ model ThirdParty {
 // ============================================================
 
 model Invoice {
-  id                     String         @id @default(cuid())
+  id                     String              @id @default(cuid())
   company_id             String
+  external_ref           String?
+  source_quote_id        String?
+  reference_invoice_id   String?
   reference              String
   type                   InvoiceType
   client_id              String
   issue_date             DateTime
   due_date               DateTime
-  subtotal_ht            Decimal        @db.Decimal(15, 2) @default(0)
-  vat_amount             Decimal        @db.Decimal(15, 2) @default(0)
-  total_ttc              Decimal        @db.Decimal(15, 2) @default(0)
-  tax_regime             String         @default("reel")
-  tax_rate               Decimal        @db.Decimal(5, 2) @default(18)
+  subtotal_ht            Decimal             @db.Decimal(15, 2) @default(0)
+  vat_amount             Decimal             @db.Decimal(15, 2) @default(0)
+  total_ttc              Decimal             @db.Decimal(15, 2) @default(0)
+  tax_regime             String              @default("reel")
+  tax_rate               Decimal             @db.Decimal(5, 2) @default(18)
   vat_exemption_reason   String?
-  statistical_tax_amount Decimal        @db.Decimal(15, 2) @default(0)
-  community_levy_amount  Decimal        @db.Decimal(15, 2) @default(0)
-  status                 InvoiceStatus  @default(draft)
-  mecef_status           MecefStatus    @default(draft)
+  statistical_tax_amount Decimal             @db.Decimal(15, 2) @default(0)
+  community_levy_amount  Decimal             @db.Decimal(15, 2) @default(0)
+  status                 InvoiceStatus       @default(draft)
+  mecef_status           MecefStatus         @default(draft)
+  mecef_state            MecefLifecycleState @default(draft)
   mecef_dgi_code         String?
   mecef_nim              String?
   mecef_qr_code          String?
@@ -414,22 +480,31 @@ model Invoice {
   mecef_counters         String?
   mecef_datetime         DateTime?
   mecef_original_ref     String?
-  mecef_total_ttc        Decimal?       @db.Decimal(15, 2)
-  aib_rate               MecefAibRate   @default(none)
-  aib_amount             Decimal        @db.Decimal(15, 2) @default(0)
-  tourist_tax_amount     Decimal        @db.Decimal(15, 2) @default(0)
+  mecef_total_ttc        Decimal?            @db.Decimal(15, 2)
+  mecef_last_error       String?
+  mecef_submitted_at     DateTime?
+  mecef_confirmed_at     DateTime?
+  mecef_attempts         Int                 @default(0)
+  pdf_storage_key        String?
+  pdf_sha256             String?
+  pdf_generated_at       DateTime?
+  aib_rate               MecefAibRate        @default(none)
+  aib_amount             Decimal             @db.Decimal(15, 2) @default(0)
+  tourist_tax_amount     Decimal             @db.Decimal(15, 2) @default(0)
   additional_description String?
   commercial_message     String?
   notes                  String?
   payment_method         PaymentMethod?
   document_id            String?
-  created_by             String
-  created_at             DateTime       @default(now())
-  updated_at             DateTime       @updatedAt
+  api_key_id             String?
+  partner_app_id         String?
+  created_by             String?
+  created_at             DateTime            @default(now())
+  updated_at             DateTime            @updatedAt
 
   company         Company          @relation(fields: [company_id], references: [id], onDelete: Cascade)
   client          ThirdParty       @relation(fields: [client_id], references: [id])
-  created_by_user User             @relation(fields: [created_by], references: [id])
+  created_by_user User?            @relation(fields: [created_by], references: [id], onDelete: SetNull)
   lines           InvoiceLine[]
   payments        InvoicePayment[]
   mecef_logs      MecefLog[]
@@ -439,7 +514,10 @@ model Invoice {
   @@index([company_id, type])
   @@index([company_id, client_id])
   @@index([company_id, due_date])
+  @@index([company_id, mecef_state])
+  @@index([reference_invoice_id])
   @@unique([reference, company_id])
+  @@unique([company_id, external_ref])
 }
 
 // ============================================================
@@ -472,16 +550,20 @@ model InvoicePayment {
   id             String    @id @default(cuid())
   invoice_id     String
   company_id     String
+  external_ref   String?
   amount         Decimal   @db.Decimal(15, 2)
   payment_date   DateTime
   payment_method String
   reference      String?
+  api_key_id     String?
+  partner_app_id String?
   created_at     DateTime  @default(now())
 
   invoice Invoice @relation(fields: [invoice_id], references: [id], onDelete: Cascade)
 
   @@index([invoice_id])
   @@index([company_id])
+  @@unique([company_id, external_ref])
 }
 
 // ============================================================
@@ -529,12 +611,14 @@ model Document {
   extracted_data    Json?
   status            DocumentStatus @default(uploaded)
   journal_entry_id  String?
-  uploaded_by       String
+  uploaded_by       String?
+  api_key_id        String?
+  partner_app_id    String?
   created_at        DateTime       @default(now())
   updated_at        DateTime       @updatedAt
 
-  company         Company        @relation(fields: [company_id], references: [id], onDelete: Cascade)
-  uploaded_by_user User          @relation(fields: [uploaded_by], references: [id])
+  company          Company        @relation(fields: [company_id], references: [id], onDelete: Cascade)
+  uploaded_by_user User?          @relation(fields: [uploaded_by], references: [id], onDelete: SetNull)
   journal_entries  JournalEntry[]
 
   @@index([company_id])
@@ -631,20 +715,24 @@ model PayrollLine {
 // ============================================================
 
 model AuditLog {
-  id          String      @id @default(cuid())
-  company_id  String
-  user_id     String
-  action      AuditAction
-  resource    String
-  resource_id String
-  old_data    Json?
-  new_data    Json?
-  ip_address  String?
-  user_agent  String?
-  created_at  DateTime    @default(now())
+  id             String      @id @default(cuid())
+  company_id     String
+  user_id        String?
+  actor_type     String      @default("user")
+  api_key_id     String?
+  partner_app_id String?
+  request_id     String?
+  action         AuditAction
+  resource       String
+  resource_id    String
+  old_data       Json?
+  new_data       Json?
+  ip_address     String?
+  user_agent     String?
+  created_at     DateTime    @default(now())
 
   company Company @relation(fields: [company_id], references: [id], onDelete: Cascade)
-  user    User    @relation(fields: [user_id], references: [id])
+  user    User?   @relation(fields: [user_id], references: [id], onDelete: SetNull)
 
   @@index([company_id])
   @@index([company_id, resource])
@@ -762,5 +850,226 @@ model RolePermissionOverride {
 
   @@unique([company_id, role, module])
   @@index([company_id])
+}
+
+// ============================================================
+// API PUBLIQUE CEILOW v1 — CLÉS, COMPTEURS, IDEMPOTENCE, WEBHOOKS & OAUTH
+// ============================================================
+
+model ApiKey {
+  id                 String         @id @default(cuid())
+  company_id         String
+  target_company_id  String
+  created_by_user_id String?
+  name               String
+  prefix             String
+  key_hash           String         @unique
+  environment        ApiEnvironment @default(test)
+  preset             String         @default("custom")
+  scopes             String[]
+  ip_allowlist       String[]       @default([])
+  rate_limit_rpm     Int            @default(120)
+  last_used_at       DateTime?
+  expires_at         DateTime?
+  revoked_at         DateTime?
+  created_at         DateTime       @default(now())
+  updated_at         DateTime       @updatedAt
+
+  company         Company @relation("ApiKeyOwnerCompany", fields: [company_id], references: [id], onDelete: Cascade)
+  target_company  Company @relation("ApiKeyTargetCompany", fields: [target_company_id], references: [id], onDelete: Cascade)
+  created_by_user User?   @relation("ApiKeyCreator", fields: [created_by_user_id], references: [id], onDelete: SetNull)
+
+  @@index([company_id, revoked_at])
+  @@index([target_company_id])
+  @@index([prefix])
+}
+
+model SequenceCounter {
+  id            String   @id @default(cuid())
+  company_id    String
+  prefix        String
+  year          Int
+  current_value Int      @default(0)
+  updated_at    DateTime @updatedAt
+
+  company Company @relation(fields: [company_id], references: [id], onDelete: Cascade)
+
+  @@unique([company_id, prefix, year])
+}
+
+model FiscalPeriod {
+  id           String    @id @default(cuid())
+  company_id   String
+  year         Int
+  month        Int
+  is_closed    Boolean   @default(false)
+  closed_at    DateTime?
+  closed_by_id String?
+  reopen_reason String?
+  created_at   DateTime  @default(now())
+  updated_at   DateTime  @updatedAt
+
+  company Company @relation(fields: [company_id], references: [id], onDelete: Cascade)
+
+  @@unique([company_id, year, month])
+  @@index([company_id, is_closed])
+}
+
+model PartnerApp {
+  id                 String   @id @default(cuid())
+  name               String
+  slug               String   @unique
+  owner_email        String
+  client_id          String   @unique
+  client_secret_hash String
+  redirect_uris      String[]
+  default_scopes     String[]
+  is_active          Boolean  @default(true)
+  is_verified        Boolean  @default(false)
+  created_at         DateTime @default(now())
+  updated_at         DateTime @updatedAt
+
+  links         PartnerCompanyLink[]
+  auth_codes    PartnerAuthCode[]
+  access_tokens PartnerAccessToken[]
+}
+
+model PartnerCompanyLink {
+  id             String         @id @default(cuid())
+  partner_app_id String
+  company_id     String
+  scopes         String[]
+  environment    ApiEnvironment @default(live)
+  status         String         @default("active")
+  granted_by_id  String?
+  created_at     DateTime       @default(now())
+  revoked_at     DateTime?
+
+  partner_app PartnerApp @relation(fields: [partner_app_id], references: [id], onDelete: Cascade)
+  company     Company    @relation(fields: [company_id], references: [id], onDelete: Cascade)
+
+  @@unique([partner_app_id, company_id])
+  @@index([company_id, status])
+}
+
+model PartnerAuthCode {
+  id             String         @id @default(cuid())
+  partner_app_id String
+  company_id     String
+  code_hash      String         @unique
+  redirect_uri   String
+  scopes         String[]
+  environment    ApiEnvironment @default(live)
+  code_challenge String?
+  expires_at     DateTime
+  used_at        DateTime?
+  created_at     DateTime       @default(now())
+
+  partner_app PartnerApp @relation(fields: [partner_app_id], references: [id], onDelete: Cascade)
+  company     Company    @relation(fields: [company_id], references: [id], onDelete: Cascade)
+
+  @@index([expires_at])
+}
+
+model PartnerAccessToken {
+  id             String         @id @default(cuid())
+  partner_app_id String
+  company_id     String
+  token_hash     String         @unique
+  refresh_hash   String?        @unique
+  scopes         String[]
+  environment    ApiEnvironment @default(live)
+  expires_at     DateTime
+  revoked_at     DateTime?
+  created_at     DateTime       @default(now())
+
+  partner_app PartnerApp @relation(fields: [partner_app_id], references: [id], onDelete: Cascade)
+  company     Company    @relation(fields: [company_id], references: [id], onDelete: Cascade)
+
+  @@index([company_id])
+  @@index([expires_at])
+}
+
+model IdempotencyRecord {
+  id              String            @id @default(cuid())
+  company_id      String
+  actor_key       String
+  idempotency_key String
+  method          String
+  path            String
+  request_hash    String
+  status          IdempotencyStatus @default(processing)
+  status_code     Int?
+  response_body   Json?
+  expires_at      DateTime
+  created_at      DateTime          @default(now())
+  updated_at      DateTime          @updatedAt
+
+  company Company @relation(fields: [company_id], references: [id], onDelete: Cascade)
+
+  @@unique([company_id, actor_key, idempotency_key, method, path])
+  @@index([expires_at])
+}
+
+model WebhookEndpoint {
+  id               String         @id @default(cuid())
+  company_id       String
+  environment      ApiEnvironment @default(live)
+  url              String
+  secret_encrypted String
+  events           String[]
+  is_active        Boolean        @default(true)
+  description      String?
+  created_at       DateTime       @default(now())
+  updated_at       DateTime       @updatedAt
+
+  company    Company           @relation(fields: [company_id], references: [id], onDelete: Cascade)
+  deliveries WebhookDelivery[]
+
+  @@index([company_id, environment, is_active])
+}
+
+model WebhookDelivery {
+  id            String                @id @default(cuid())
+  endpoint_id   String
+  company_id    String
+  event         String
+  payload       Json
+  http_status   Int?
+  response_body String?               @db.Text
+  attempts      Int                   @default(0)
+  status        WebhookDeliveryStatus @default(pending)
+  next_retry_at DateTime?
+  delivered_at  DateTime?
+  last_error    String?
+  created_at    DateTime              @default(now())
+
+  endpoint WebhookEndpoint @relation(fields: [endpoint_id], references: [id], onDelete: Cascade)
+  company  Company         @relation(fields: [company_id], references: [id], onDelete: Cascade)
+
+  @@index([status, next_retry_at])
+  @@index([company_id, created_at])
+}
+
+model ApiCallLog {
+  id             String         @id @default(cuid())
+  company_id     String
+  api_key_id     String?
+  partner_app_id String?
+  environment    ApiEnvironment @default(test)
+  method         String
+  route          String
+  status_code    Int
+  duration_ms    Int
+  ip_address     String?
+  request_id     String
+  error_code     String?
+  created_at     DateTime       @default(now())
+
+  company Company @relation(fields: [company_id], references: [id], onDelete: Cascade)
+
+  @@index([company_id, created_at])
+  @@index([api_key_id, created_at])
+  @@index([created_at])
 }
 

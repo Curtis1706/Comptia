@@ -4,6 +4,7 @@
  */
 
 import type { JournalLine, Invoice, InvoicePayment } from "@prisma/client";
+import { nextFormattedReference } from "@/lib/sequence";
 import {
   CNSS_CEILING_MONTHLY,
   CNSS_EMPLOYEE_RATE,
@@ -80,9 +81,11 @@ export async function nextEntryReference(
   prefix: string,
   date: Date = new Date()
 ): Promise<string> {
+  if (typeof tx?.$queryRaw === "function") {
+    return nextFormattedReference(tx, companyId, prefix, date);
+  }
   const year = date.getFullYear();
   const pattern = `${prefix}-${year}-`;
-
   const last = await tx.journalEntry.findFirst({
     where: {
       company_id: companyId,
@@ -91,11 +94,7 @@ export async function nextEntryReference(
     orderBy: { reference: "desc" },
     select: { reference: true },
   });
-
-  const lastNumber = last
-    ? parseInt(last.reference.slice(pattern.length), 10) || 0
-    : 0;
-
+  const lastNumber = last ? parseInt(last.reference.slice(pattern.length), 10) || 0 : 0;
   return `${pattern}${String(lastNumber + 1).padStart(5, "0")}`;
 }
 

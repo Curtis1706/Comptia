@@ -215,9 +215,9 @@ const InvoiceLineSchema = z.object({
   accounting_account: optionalString,
 });
 
-const BaseInvoiceSchema = z.object({
+export const BaseInvoiceSchema = z.object({
   type: z.enum(["invoice", "quote", "credit_note"]).default("invoice"),
-  client_id: cuid,
+  client_id: z.string().min(1, "Client requis"),
   issue_date: z.coerce.date(),
   due_date: z.coerce.date(),
   lines: z.array(InvoiceLineSchema).min(1, "Au moins une ligne requise"),

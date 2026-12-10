@@ -1,47 +1,49 @@
 /**
- * Module d'intégration API e-MECeF (Machine Électronique Certifiée de Facturation)
- * Direction Générale des Impôts (DGI) — République du Bénin.
- * Conforme au SDK officiel, au Manuel d'utilisation v1.0 et au formulaire d'auto-déclaration SFE.
+ * Module d'integration API e-MECeF (Machine Electronique Certifiee de Facturation)
+ * Direction Generale des Impots (DGI) - Republique du Benin.
  */
 
-import { prisma } from "./prisma";
-import { toMecefPrice, deriveTaxGroup, deriveAibRate, TAX_GROUP_LABELS } from "./mecef-mapping";
 import QRCode from "qrcode";
+import { prisma } from "./prisma";
+import { decryptSecret, redactSecrets } from "./crypto";
+import { toMecefPrice, deriveTaxGroup, deriveAibRate, TAX_GROUP_LABELS } from "./mecef-mapping";
+import { logger } from "./observability/logger";
+import { withDgiConcurrencySlot } from "./rate-limit";
 
 export type MecefMode = "simulation" | "sandbox" | "production";
 export type MecefInvoiceType = "FV" | "FA" | "EV" | "EA";
 export type MecefTaxGroup = "A" | "B" | "C" | "D" | "E" | "F";
-export type MecefAibRate = "A" | "B"; // A = 1%, B = 5% (nomenclature DGI)
+export type MecefAibRate = "A" | "B";
 
 export { toMecefPrice, deriveTaxGroup, deriveAibRate, TAX_GROUP_LABELS };
 
 export interface MecefItem {
   name: string;
-  price: number; // Prix unitaire TTC au franc CFA entier
-  quantity: number; // Quantité (décimales acceptées ex: 2.5, 3.250)
+  price: number;
+  quantity: number;
   taxGroup: MecefTaxGroup;
-  taxSpecific?: number; // Montant TOTAL pour la quantité entière
+  taxSpecific?: number;
   originalPrice?: number;
   priceModification?: string;
 }
 
 export interface MecefClient {
-  ifu?: string; // Validé par le serveur DGI
+  ifu?: string;
   name?: string;
   address?: string;
   contact?: string;
 }
 
 export interface MecefInvoiceRequest {
-  ifu: string; // IFU de l'émetteur (le NIM est déduit du jeton)
+  ifu: string;
   type: MecefInvoiceType;
   items: MecefItem[];
   client?: MecefClient;
   operator: { id?: string; name: string };
-  reference?: string; // Code MECeF/DGI de la facture d'origine (obligatoire pour FA / EA, 24 car.)
-  aib?: "A" | "B"; // A = 1%, B = 5%
+  reference?: string;
+  aib?: "A" | "B";
   payment?: Array<{ name: string; amount: number }>;
-  additionalDescription?: string[]; // 3 lignes maximum
+  additionalDescription?: string[];
   commercialMessage?: string;
 }
 
@@ -69,10 +71,10 @@ export interface MecefPostResponse {
 }
 
 export interface MecefSecurityElements {
-  codeMECeFDGI: string; // 24 caractères, 6 groupes de 4 (ex: TEST-E64H-2J6I-LT3E-B5TH-DUMA)
+  codeMECeFDGI: string;
   qrCode: string;
   nim: string;
-  counters: string; // ex: "1/2 FV"
+  counters: string;
   dateTime: string;
   uid?: string;
   totalTTC?: number;
@@ -82,16 +84,19 @@ export interface MecefSecurityElements {
   ts?: number;
 }
 
-/**
- * Récupère la configuration e-MECeF active.
- */
-export function getMecefConfig() {
-  const mode = (process.env.MECEF_MODE || "sandbox").toLowerCase() as MecefMode;
-  const nim = process.env.MECEF_NIM || "";
-  const ifu = process.env.MECEF_IFU || "";
-  const token = process.env.MECEF_TOKEN || "";
+export interface ResolvedMecefConfig {
+  mode: MecefMode;
+  nim: string;
+  ifu: string;
+  token: string;
+  baseUrl: string;
+  verificationUrl: string;
+  isSandboxTenant: boolean;
+}
 
-  const sandboxUrl = process.env.MECEF_SANDBOX_URL || "https://developper.impots.bj/sygmef-emcf/api";
+function getUrlsForMode(mode: MecefMode): { baseUrl: string; verificationUrl: string } {
+  const sandboxUrl =
+    process.env.MECEF_SANDBOX_URL || "https://developper.impots.bj/sygmef-emcf/api";
   const productionUrl = process.env.MECEF_PRODUCTION_URL || "https://sygmef.impots.bj/emcf";
   const verificationUrl =
     process.env.MECEF_VERIFICATION_URL ||
@@ -99,36 +104,145 @@ export function getMecefConfig() {
       ? "https://mecef.impots.bj/verify"
       : "https://developper.impots.bj/sygmef-test/verification");
 
-  const baseUrl = mode === "production" ? productionUrl : sandboxUrl;
-
-  if (mode !== "simulation" && (!token || !nim || !ifu)) {
-    const missing = [!token && "MECEF_TOKEN", !nim && "MECEF_NIM", !ifu && "MECEF_IFU"]
-      .filter(Boolean)
-      .join(", ");
-    throw new Error(`Configuration e-MECeF incomplète : variable(s) [${missing}] manquante(s) dans le fichier .env.`);
-  }
-
   return {
-    mode,
-    nim,
-    ifu,
-    token,
-    baseUrl,
+    baseUrl: mode === "production" ? productionUrl : sandboxUrl,
     verificationUrl,
   };
 }
 
 /**
- * Journalise chaque appel e-MECeF dans le modèle MecefLog.
+ * Configuration synchrone de repli (variables d'environnement) pour compatibilite tests/legacy.
  */
+export function getMecefConfig(): ResolvedMecefConfig {
+  const mode = (process.env.MECEF_MODE || "sandbox").toLowerCase() as MecefMode;
+  const nim = process.env.MECEF_NIM || "";
+  const ifu = process.env.MECEF_IFU || "";
+  const token = process.env.MECEF_TOKEN || "";
+  const { baseUrl, verificationUrl } = getUrlsForMode(mode);
+
+  if (mode !== "simulation" && (!token || !nim || !ifu)) {
+    const missing = [!token && "MECEF_TOKEN", !nim && "MECEF_NIM", !ifu && "MECEF_IFU"]
+      .filter(Boolean)
+      .join(", ");
+    throw new Error(
+      `Configuration e-MECeF incomplete : variable(s) [${missing}] manquante(s).`
+    );
+  }
+
+  return { mode, nim, ifu, token, baseUrl, verificationUrl, isSandboxTenant: mode !== "production" };
+}
+
+/**
+ * Resout la configuration e-MECeF specifique a une entreprise depuis la base de donnees
+ * (jeton chiffre AES-256-GCM par company_id) ou en mode Sandbox simulation isole.
+ */
+export async function resolveCompanyMecefConfig(
+  companyId?: string,
+  options?: { requireCompanyToken?: boolean }
+): Promise<ResolvedMecefConfig> {
+  if (!companyId) {
+    return getMecefConfig();
+  }
+
+  const company = await prisma.company.findUnique({
+    where: { id: companyId },
+    select: {
+      id: true,
+      ifu: true,
+      is_sandbox_tenant: true,
+      parent_company_id: true,
+      mecef_token_encrypted: true,
+      mecef_nim_configured: true,
+      mecef_mode_override: true,
+      parent_company: {
+        select: {
+          id: true,
+          ifu: true,
+          mecef_token_encrypted: true,
+          mecef_nim_configured: true,
+          mecef_mode_override: true,
+        },
+      },
+    },
+  });
+
+  if (!company) {
+    return getMecefConfig();
+  }
+
+  // En environnement Sandbox API, utiliser le simulateur deterministe si aucun jeton DGI Sandbox
+  // explicite n'est fourni, ou le jeton DGI Sandbox si present.
+  if (company.is_sandbox_tenant) {
+    const envToken = process.env.MECEF_TOKEN || "";
+    const envMode = (process.env.MECEF_MODE || "").toLowerCase();
+    const useLiveDgiSandbox =
+      !options?.requireCompanyToken && Boolean(envToken) && envMode === "sandbox";
+
+    if (useLiveDgiSandbox) {
+      const urls = getUrlsForMode("sandbox");
+      return {
+        mode: "sandbox",
+        nim: company.mecef_nim_configured || process.env.MECEF_NIM || "TS01000001",
+        ifu: company.ifu,
+        token: envToken,
+        ...urls,
+        isSandboxTenant: true,
+      };
+    }
+
+    const urls = getUrlsForMode("sandbox");
+    return {
+      mode: "simulation",
+      nim: company.mecef_nim_configured || process.env.MECEF_NIM || "TS01000001",
+      ifu: company.ifu,
+      token: "",
+      ...urls,
+      isSandboxTenant: true,
+    };
+  }
+
+  // Entreprise Live : priorite absolue au jeton chiffre propre a l'entreprise
+  if (company.mecef_token_encrypted) {
+    const decryptedToken = decryptSecret(company.mecef_token_encrypted, company.id, "mecef");
+    const mode = ((company.mecef_mode_override || process.env.MECEF_MODE || "production").toLowerCase()) as MecefMode;
+    const effectiveMode: MecefMode = mode === "simulation" ? "sandbox" : mode;
+    const urls = getUrlsForMode(effectiveMode);
+    return {
+      mode: effectiveMode,
+      nim: company.mecef_nim_configured || process.env.MECEF_NIM || "",
+      ifu: company.ifu,
+      token: decryptedToken,
+      ...urls,
+      isSandboxTenant: false,
+    };
+  }
+
+  if (options?.requireCompanyToken) {
+    const err: any = new Error(
+      "Aucun jeton e-MECeF DGI n'est configure pour cette entreprise. Configurez-le dans Parametres > e-MECeF."
+    );
+    err.code = "MECEF_NOT_CONFIGURED";
+    throw err;
+  }
+
+  // Fallback legacy/simulation pour tests unitaires ou routes web sans jeton entreprise
+  const envFallback = getMecefConfig();
+  return {
+    ...envFallback,
+    ifu: company.ifu || envFallback.ifu,
+    nim: company.mecef_nim_configured || envFallback.nim,
+    isSandboxTenant: false,
+  };
+}
+
 async function logMecefCall(params: {
   company_id?: string;
   invoice_id?: string;
   mode: string;
   method: string;
   endpoint: string;
-  request_body?: any;
-  response_body?: any;
+  request_body?: unknown;
+  response_body?: unknown;
   http_status?: number;
   error_code?: string;
   error_desc?: string;
@@ -136,6 +250,13 @@ async function logMecefCall(params: {
 }) {
   try {
     if (!params.company_id) return;
+    const cleanReq = params.request_body
+      ? JSON.parse(JSON.stringify(redactSecrets(params.request_body)))
+      : undefined;
+    const cleanRes = params.response_body
+      ? JSON.parse(JSON.stringify(redactSecrets(params.response_body)))
+      : undefined;
+
     await prisma.mecefLog.create({
       data: {
         company_id: params.company_id,
@@ -143,8 +264,8 @@ async function logMecefCall(params: {
         mode: params.mode,
         method: params.method,
         endpoint: params.endpoint,
-        request_body: params.request_body ? JSON.parse(JSON.stringify(params.request_body)) : undefined,
-        response_body: params.response_body ? JSON.parse(JSON.stringify(params.response_body)) : undefined,
+        request_body: cleanReq,
+        response_body: cleanRes,
         http_status: params.http_status,
         error_code: params.error_code,
         error_desc: params.error_desc,
@@ -152,37 +273,45 @@ async function logMecefCall(params: {
       },
     });
   } catch (err) {
-    console.error("[MecefLog] Erreur enregistrement log :", err);
+    logger.error("mecef_log.write_failed", {
+      company_id: params.company_id,
+      reason: err instanceof Error ? err.message : String(err),
+    });
   }
 }
 
-/**
- * Effectue un appel HTTP authentifié vers l'API DGI e-MECeF.
- */
 async function callDgiApi<T>(
   endpoint: string,
   method: "GET" | "POST" | "PUT",
-  body?: any,
-  options?: { company_id?: string; invoice_id?: string }
+  body?: unknown,
+  options?: {
+    company_id?: string;
+    invoice_id?: string;
+    config?: ResolvedMecefConfig;
+    timeoutMs?: number;
+  }
 ): Promise<{ status: number; data: T }> {
-  const config = getMecefConfig();
+  const config =
+    options?.config ||
+    (options?.company_id ? await resolveCompanyMecefConfig(options.company_id) : getMecefConfig());
   const url = `${config.baseUrl}${endpoint}`;
   const startTime = Date.now();
+  const timeoutMs = options?.timeoutMs ?? 12_000;
 
   const headers: Record<string, string> = {
     Authorization: `Bearer ${config.token}`,
     Accept: "application/json",
   };
-
   if (body) {
     headers["Content-Type"] = "application/json";
   }
 
-  try {
+  const execFetch = async () => {
     const res = await fetch(url, {
       method,
       headers,
       body: body ? JSON.stringify(body) : undefined,
+      signal: AbortSignal.timeout(timeoutMs),
     });
 
     const duration = Date.now() - startTime;
@@ -216,26 +345,37 @@ async function callDgiApi<T>(
       const msg = data?.errorDesc || data?.message || `Erreur DGI e-MECeF ${res.status}: ${text}`;
       const err: any = new Error(msg);
       err.status = res.status;
+      err.dgiErrorCode = errorCode;
       err.data = data;
       throw err;
     }
 
     return { status: res.status, data: data as T };
+  };
+
+  try {
+    if (options?.company_id) {
+      return await withDgiConcurrencySlot(options.company_id, execFetch, 10);
+    }
+    return await execFetch();
   } catch (err: any) {
-    const duration = Date.now() - startTime;
-    await logMecefCall({
-      company_id: options?.company_id,
-      invoice_id: options?.invoice_id,
-      mode: config.mode,
-      method,
-      endpoint,
-      request_body: body,
-      response_body: { error: err.message },
-      http_status: err.status || 500,
-      error_code: "NETWORK_OR_API_ERROR",
-      error_desc: err.message,
-      duration_ms: duration,
-    });
+    if (!err?.status) {
+      const duration = Date.now() - startTime;
+      const isTimeout = err?.name === "TimeoutError" || err?.name === "AbortError";
+      await logMecefCall({
+        company_id: options?.company_id,
+        invoice_id: options?.invoice_id,
+        mode: config.mode,
+        method,
+        endpoint,
+        request_body: body,
+        response_body: { error: err?.message || "Erreur reseau" },
+        http_status: isTimeout ? 504 : 502,
+        error_code: isTimeout ? "MECEF_TIMEOUT" : "NETWORK_OR_API_ERROR",
+        error_desc: err?.message,
+        duration_ms: duration,
+      });
+    }
     throw err;
   }
 }
@@ -244,135 +384,79 @@ async function callDgiApi<T>(
 // ENDPOINTS OFFICIELS DGI e-MECeF
 // ─────────────────────────────────────────────────────────────────────────────
 
-/** 1. POST /api/invoice — Enregistre la facture et retourne l'UID */
 export async function postInvoice(
   request: MecefInvoiceRequest,
-  options?: { company_id?: string; invoice_id?: string }
+  options?: { company_id?: string; invoice_id?: string; config?: ResolvedMecefConfig; timeoutMs?: number }
 ): Promise<MecefPostResponse> {
   const { data } = await callDgiApi<MecefPostResponse>("/invoice", "POST", request, options);
   return data;
 }
 
-/** 2. PUT /api/invoice/{uid}/confirm — Finalise la facture et retourne les éléments de sécurité */
 export async function confirmInvoice(
   uid: string,
-  options?: { company_id?: string; invoice_id?: string }
+  options?: { company_id?: string; invoice_id?: string; config?: ResolvedMecefConfig; timeoutMs?: number }
 ): Promise<MecefSecurityElements> {
   const { data } = await callDgiApi<MecefSecurityElements>(`/invoice/${uid}/confirm`, "PUT", null, options);
   return data;
 }
 
-/** 3. GET /api/invoice/{uid} — Récupère les détails d'une facture */
 export async function getInvoiceDetails(
   uid: string,
-  options?: { company_id?: string; invoice_id?: string }
-): Promise<unknown> {
+  options?: { company_id?: string; invoice_id?: string; config?: ResolvedMecefConfig; timeoutMs?: number }
+): Promise<any> {
   const { data } = await callDgiApi(`/invoice/${uid}`, "GET", null, options);
   return data;
 }
 
-/** 4. GET /api/info/status — État de la machine et informations du contribuable */
-export async function getInfoStatus(company_id?: string): Promise<any> {
-  const { data } = await callDgiApi("/info/status", "GET", null, { company_id });
+export async function getInfoStatus(
+  company_id?: string,
+  config?: ResolvedMecefConfig
+): Promise<any> {
+  const { data } = await callDgiApi("/info/status", "GET", null, { company_id, config });
   return data;
 }
 
-/** 5. GET /api/info/invoiceTypes — Types de facture autorisés */
-export async function getInvoiceTypes(company_id?: string): Promise<any> {
-  const { data } = await callDgiApi("/info/invoiceTypes", "GET", null, { company_id });
+export async function getInvoiceTypes(
+  company_id?: string,
+  config?: ResolvedMecefConfig
+): Promise<any> {
+  const { data } = await callDgiApi("/info/invoiceTypes", "GET", null, { company_id, config });
   return data;
 }
 
-/** 6. GET /api/info/taxGroups — Groupes de taxation et taux en vigueur */
-export async function getTaxGroups(company_id?: string): Promise<any> {
-  const { data } = await callDgiApi("/info/taxGroups", "GET", null, { company_id });
+export async function getTaxGroups(
+  company_id?: string,
+  config?: ResolvedMecefConfig
+): Promise<any> {
+  const { data } = await callDgiApi("/info/taxGroups", "GET", null, { company_id, config });
   return data;
 }
 
-/** 7. GET /api/info/paymentTypes — Modes de paiement officiels */
-export async function getPaymentTypes(company_id?: string): Promise<any> {
-  const { data } = await callDgiApi("/info/paymentTypes", "GET", null, { company_id });
+export async function getPaymentTypes(
+  company_id?: string,
+  config?: ResolvedMecefConfig
+): Promise<any> {
+  const { data } = await callDgiApi("/info/paymentTypes", "GET", null, { company_id, config });
   return data;
 }
 
-// ─────────────────────────────────────────────────────────────────────────────
-// SÉQUENCE COMPLÈTE DE NORMALISATION (POST + CONFIRM)
-// ─────────────────────────────────────────────────────────────────────────────
-
-/**
- * Normalise une facture auprès de la DGI en respectant la séquence obligatoire en 2 étapes :
- * 1. POST /invoice (obtention de l'UID) — persisté immédiatement en base
- * 2. PUT /invoice/{uid}/confirm (obtention du code MECeF/DGI, QR code, compteurs)
- */
-export async function normalizeInvoice(invoice: {
-  id: string;
-  company_id: string;
-  reference: string;
-  type: string;
-  total_ttc: number | { toNumber(): number };
-  subtotal_ht: number | { toNumber(): number };
-  vat_amount: number | { toNumber(): number };
-  aib_rate?: string | null;
-  mecef_original_ref?: string | null;
-  mecef_uid?: string | null;
-  additional_description?: string | null;
-  commercial_message?: string | null;
-  lines?: any[];
-  client?: any;
-  created_by_user?: any;
-  company?: any;
-  payment_method?: string | null;
-}): Promise<MecefSecurityElements> {
-  const config = getMecefConfig();
-
-  // Mode Simulation locale (hors réseau)
-  if (config.mode === "simulation") {
-    const nim = config.nim || "TS01000001";
-    const ifu = config.ifu || "3202687290154";
-
-    // Génération d'un code MECeF/DGI conforme : 24 caractères, 6 groupes de 4 alphanum
-    const generateGroup = () => Math.random().toString(36).substring(2, 6).toUpperCase().padEnd(4, "0").substring(0, 4);
-    const rawCode = `SIM1-${generateGroup()}-${generateGroup()}-${generateGroup()}-${generateGroup()}-${generateGroup()}`;
-
-    const now = new Date();
-    const formattedDate = `${String(now.getDate()).padStart(2, "0")}/${String(now.getMonth() + 1).padStart(2, "0")}/${now.getFullYear()} ${String(now.getHours()).padStart(2, "0")}:${String(now.getMinutes()).padStart(2, "0")}:${String(now.getSeconds()).padStart(2, "0")}`;
-
-    // QR Code pointant vers l'URL réglementaire DGI Bénin (conforme au rapport de recette T2.4–T2.9)
-    const verifyBaseUrl = config.verificationUrl || "https://mecef.impots.bj/verify";
-    const qrPayload = `${verifyBaseUrl}?code=${encodeURIComponent(rawCode)}&nim=${encodeURIComponent(nim)}&ifu=${encodeURIComponent(ifu)}`;
-    const qrCodeDataUrl = await QRCode.toDataURL(qrPayload, { margin: 1, width: 220, errorCorrectionLevel: "M" });
-
-    const simSecurity: MecefSecurityElements = {
-      codeMECeFDGI: rawCode,
-      qrCode: qrCodeDataUrl,
-      nim,
-      counters: `1/1 ${invoice.type === "credit_note" ? "FA" : "FV"}`,
-      dateTime: formattedDate,
-      totalTTC: Number(invoice.total_ttc || 0),
-    };
-
-    if (invoice.id && !invoice.id.startsWith("inv-test-")) {
-      try {
-        await prisma.invoice.update({
-          where: { id: invoice.id },
-          data: {
-            mecef_status: "normalized",
-            mecef_dgi_code: simSecurity.codeMECeFDGI,
-            mecef_qr_code: simSecurity.qrCode,
-            mecef_nim: simSecurity.nim,
-            mecef_counters: simSecurity.counters,
-            mecef_datetime: now,
-          },
-        });
-      } catch {
-        // Mock ou test unitaire
-      }
-    }
-
-    return simSecurity;
-  }
-
-  // 1. Détermination du type de facture DGI (FV, FA, EV, EA)
+export function buildMecefInvoicePayload(
+  invoice: {
+    reference: string;
+    type: string;
+    total_ttc: number | { toNumber(): number };
+    aib_rate?: string | null;
+    mecef_original_ref?: string | null;
+    additional_description?: string | null;
+    commercial_message?: string | null;
+    lines?: any[];
+    client?: any;
+    created_by_user?: any;
+    company?: any;
+    payment_method?: string | null;
+  },
+  fallbackIfu: string
+): MecefInvoiceRequest {
   let mecefType: MecefInvoiceType = "FV";
   const hasExportLine = (invoice.lines || []).some((l: any) => l.tax_group === "C");
   if (invoice.type === "credit_note") {
@@ -381,7 +465,6 @@ export async function normalizeInvoice(invoice: {
     mecefType = "EV";
   }
 
-  // 2. Construction des articles en prix TTC (Arrondi XOF entier)
   const items: MecefItem[] = (invoice.lines || []).map((l) => {
     const unitPriceHT = Number(l.unit_price || 0);
     const vatRate = Number(l.vat_rate || 0);
@@ -412,7 +495,6 @@ export async function normalizeInvoice(invoice: {
     });
   }
 
-  // 3. Client
   let clientPayload: MecefClient | undefined = undefined;
   if (invoice.client?.name && invoice.client?.name !== "Client Comptant") {
     clientPayload = {
@@ -423,42 +505,44 @@ export async function normalizeInvoice(invoice: {
     };
   }
 
-  // 4. AIB
   let aibVal: "A" | "B" | undefined = undefined;
   if (invoice.aib_rate === "rate_1") aibVal = "A";
   else if (invoice.aib_rate === "rate_5") aibVal = "B";
 
-  // 5. Description et message commercial
   const additionalDescription = invoice.additional_description
-    ? invoice.additional_description.split("\n").map((s) => s.trim()).filter(Boolean).slice(0, 3)
+    ? invoice.additional_description
+        .split("\n")
+        .map((s) => s.trim())
+        .filter(Boolean)
+        .slice(0, 3)
     : undefined;
 
-  // 6. Mode de paiement
   const paymentMap: Record<string, string> = {
     cash: "ESPECES",
     bank_transfer: "VIREMENT",
     check: "CHEQUES",
     credit_card: "CARTEBANCAIRE",
     mobile_money: "MOBILEMONEY",
+    mobile_money_mtn: "MOBILEMONEY",
+    mobile_money_moov: "MOBILEMONEY",
+    mobile_money_celtiis: "MOBILEMONEY",
+    western_union: "AUTRE",
+    other: "AUTRE",
   };
   const payType = (invoice.payment_method && paymentMap[invoice.payment_method]) || "ESPECES";
-
-  const totalCalc = items.reduce((s, i) => s + i.price * i.quantity + (i.taxSpecific || 0), 0);
+  const totalCalc = Math.round(
+    items.reduce((s, i) => s + i.price * i.quantity + (i.taxSpecific || 0), 0)
+  );
 
   const payload: MecefInvoiceRequest = {
-    ifu: invoice.company?.ifu || config.ifu,
+    ifu: invoice.company?.ifu || fallbackIfu,
     type: mecefType,
     items,
     client: clientPayload,
     operator: {
-      name: invoice.created_by_user?.name || "Opérateur Comptia",
+      name: invoice.created_by_user?.name || "API Ceilow",
     },
-    payment: [
-      {
-        name: payType,
-        amount: totalCalc,
-      },
-    ],
+    payment: [{ name: payType, amount: totalCalc }],
     additionalDescription,
     commercialMessage: invoice.commercial_message || undefined,
   };
@@ -470,43 +554,148 @@ export async function normalizeInvoice(invoice: {
     payload.aib = aibVal;
   }
 
+  return payload;
+}
+
+export async function generateSimulatedSecurityElements(params: {
+  invoice: { id?: string; type: string; total_ttc: number | { toNumber(): number } };
+  nim: string;
+  ifu: string;
+  verificationUrl: string;
+  sequenceNumber?: number;
+}): Promise<MecefSecurityElements> {
+  const generateGroup = () =>
+    Math.random().toString(36).substring(2, 6).toUpperCase().padEnd(4, "0").substring(0, 4);
+  const rawCode = `SIM1-${generateGroup()}-${generateGroup()}-${generateGroup()}-${generateGroup()}-${generateGroup()}`;
+  const now = new Date();
+  const formattedDate = `${String(now.getDate()).padStart(2, "0")}/${String(
+    now.getMonth() + 1
+  ).padStart(2, "0")}/${now.getFullYear()} ${String(now.getHours()).padStart(2, "0")}:${String(
+    now.getMinutes()
+  ).padStart(2, "0")}:${String(now.getSeconds()).padStart(2, "0")}`;
+
+  const verifyBaseUrl = params.verificationUrl || "https://mecef.impots.bj/verify";
+  const qrPayload = `${verifyBaseUrl}?code=${encodeURIComponent(rawCode)}&nim=${encodeURIComponent(
+    params.nim
+  )}&ifu=${encodeURIComponent(params.ifu)}`;
+  const qrCodeDataUrl = await QRCode.toDataURL(qrPayload, {
+    margin: 1,
+    width: 220,
+    errorCorrectionLevel: "M",
+  });
+  const docCode = params.invoice.type === "credit_note" ? "FA" : "FV";
+  const seq = params.sequenceNumber ?? 1;
+
+  return {
+    codeMECeFDGI: rawCode,
+    qrCode: qrCodeDataUrl,
+    nim: params.nim,
+    counters: `${seq}/${seq} ${docCode}`,
+    dateTime: formattedDate,
+    uid: `sim-uid-${Date.now()}`,
+    totalTTC: Math.round(Number(params.invoice.total_ttc || 0)),
+  };
+}
+
+/**
+ * Normalise une facture aupres de la DGI (compatibilite web + tests existants).
+ */
+export async function normalizeInvoice(invoice: {
+  id: string;
+  company_id: string;
+  reference: string;
+  type: string;
+  total_ttc: number | { toNumber(): number };
+  subtotal_ht: number | { toNumber(): number };
+  vat_amount: number | { toNumber(): number };
+  aib_rate?: string | null;
+  mecef_original_ref?: string | null;
+  mecef_uid?: string | null;
+  additional_description?: string | null;
+  commercial_message?: string | null;
+  lines?: any[];
+  client?: any;
+  created_by_user?: any;
+  company?: any;
+  payment_method?: string | null;
+}): Promise<MecefSecurityElements> {
+  const isMockTestId = Boolean(invoice.id && invoice.id.startsWith("inv-test-"));
+  const config = isMockTestId
+    ? getMecefConfig()
+    : await resolveCompanyMecefConfig(invoice.company_id);
+
+  if (config.mode === "simulation") {
+    const nim = config.nim || "TS01000001";
+    const ifu = invoice.company?.ifu || config.ifu || "3202687290154";
+    const simSecurity = await generateSimulatedSecurityElements({
+      invoice,
+      nim,
+      ifu,
+      verificationUrl: config.verificationUrl,
+    });
+
+    if (invoice.id && !isMockTestId) {
+      await prisma.invoice
+        .update({
+          where: { id: invoice.id },
+          data: {
+            mecef_status: "normalized",
+            mecef_state: "confirmed",
+            mecef_dgi_code: simSecurity.codeMECeFDGI,
+            mecef_qr_code: simSecurity.qrCode,
+            mecef_nim: simSecurity.nim,
+            mecef_counters: simSecurity.counters,
+            mecef_datetime: new Date(),
+            mecef_confirmed_at: new Date(),
+          },
+        })
+        .catch(() => {});
+    }
+
+    return simSecurity;
+  }
+
+  const payload = buildMecefInvoicePayload(invoice, config.ifu);
   let uid = invoice.mecef_uid;
   let postData: MecefPostResponse | null = null;
 
-  // ÉTAPE 1 : POST /api/invoice (si non déjà effectué)
   if (!uid) {
     postData = await postInvoice(payload, {
       company_id: invoice.company_id,
       invoice_id: invoice.id,
+      config,
     });
     uid = postData.uid;
 
-    // PERSISTANCE IMMÉDIATE de l'UID en base de données pour éviter tout doublon
     await prisma.invoice.update({
       where: { id: invoice.id },
       data: {
         mecef_uid: uid,
         mecef_total_ttc: postData.total,
         mecef_status: "awaiting_manual_normalization",
+        mecef_state: "submitted",
+        mecef_submitted_at: new Date(),
       },
     });
   }
 
-  // ÉTAPE 2 : PUT /api/invoice/{uid}/confirm
   const confirmData = await confirmInvoice(uid, {
     company_id: invoice.company_id,
     invoice_id: invoice.id,
+    config,
   });
 
-  // Génération du QR Code image DataURL pour affichage et impression PDF
   let qrCodeDataUrl = confirmData.qrCode;
   if (confirmData.qrCode && !confirmData.qrCode.startsWith("data:image")) {
     try {
-      // Si l'API renvoie un code brut (non-URL), on le transforme en URL DGI réglementaire
       const qrInput = confirmData.qrCode.startsWith("http")
         ? confirmData.qrCode
         : `${config.verificationUrl}?code=${encodeURIComponent(confirmData.qrCode)}`;
-      qrCodeDataUrl = await QRCode.toDataURL(qrInput, { margin: 1, width: 220, errorCorrectionLevel: "M" });
+      qrCodeDataUrl = await QRCode.toDataURL(qrInput, {
+        margin: 1,
+        width: 220,
+        errorCorrectionLevel: "M",
+      });
     } catch {
       qrCodeDataUrl = confirmData.qrCode;
     }
@@ -526,23 +715,22 @@ export async function normalizeInvoice(invoice: {
     ts: postData?.ts,
   };
 
-  // Mise à jour finale de la facture normalisée
-  if (invoice.id && !invoice.id.startsWith("inv-test-")) {
-    try {
-      await prisma.invoice.update({
+  if (invoice.id && !isMockTestId) {
+    await prisma.invoice
+      .update({
         where: { id: invoice.id },
         data: {
           mecef_status: "normalized",
+          mecef_state: "confirmed",
           mecef_dgi_code: normalizedResult.codeMECeFDGI,
           mecef_qr_code: normalizedResult.qrCode,
           mecef_nim: normalizedResult.nim,
           mecef_counters: normalizedResult.counters,
           mecef_datetime: new Date(),
+          mecef_confirmed_at: new Date(),
         },
-      });
-    } catch {
-      // Mock ou test unitaire
-    }
+      })
+      .catch(() => {});
   }
 
   return normalizedResult;

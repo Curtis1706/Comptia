@@ -6,20 +6,22 @@
 
 ## 1. Événements Pris en Charge
 
-| Événement | Déclencheur (Outbox dans `prisma.$transaction`) | Environnements |
-|---|---|---|
-| `invoice.normalized` | Passage de la facture ou de l'avoir à `mecef_state = "confirmed"` (et archivage PDF effectué) | `test`, `live` |
-| `invoice.mecef_failed` | Passage définitif à `mecef_state = "failed"` (rejet DGI ou expiration réconciliation) | `test`, `live` |
-| `invoice.paid` | Enregistrement d'un règlement partiel ou total sur une facture | `test`, `live` |
-| `invoice.converted` | Conversion d'une proforma (`quote`) en facture définitive (`invoice`) | `test`, `live` |
-| `accounting_entry.validated` | Validation d'une écriture comptable (`status = "validated"`) | `test`, `live` |
-| `webhook.ping` | Envoi manuel de test depuis l'API ou `Paramètres > Intégrations` | `test`, `live` |
+
+| Événement                  | Déclencheur (Outbox dans `prisma.$transaction`)                                                | Environnements |
+| ------------------------------ | ------------------------------------------------------------------------------------------------- | ---------------- |
+| `invoice.normalized`         | Passage de la facture ou de l'avoir à `mecef_state = "confirmed"` (et archivage PDF effectué) | `test`, `live` |
+| `invoice.mecef_failed`       | Passage définitif à `mecef_state = "failed"` (rejet DGI ou expiration réconciliation)        | `test`, `live` |
+| `invoice.paid`               | Enregistrement d'un règlement partiel ou total sur une facture                                 | `test`, `live` |
+| `invoice.converted`          | Conversion d'une proforma (`quote`) en facture définitive (`invoice`)                          | `test`, `live` |
+| `accounting_entry.validated` | Validation d'une écriture comptable (`status = "validated"`)                                   | `test`, `live` |
+| `webhook.ping`               | Envoi manuel de test depuis l'API ou `Paramètres > Intégrations`                              | `test`, `live` |
 
 ---
 
 ## 2. Format des Requêtes Émises
 
 ### 2.1 En-têtes HTTP
+
 - `Content-Type: application/json; charset=utf-8`
 - `User-Agent: Ceilow-Webhooks/1.0`
 - `X-Ceilow-Event: <nom_evenement>`
@@ -28,6 +30,7 @@
 - `X-Ceilow-Signature: t=<unix_ts_secondes>,v1=<hmac_sha256_hex>`
 
 ### 2.2 Structure du Payload JSON
+
 ```json
 {
   "id": "whdel_01J...",
@@ -70,14 +73,15 @@
 
 En cas d'erreur réseau, timeout (5 secondes) ou statut HTTP hors `200..299` :
 
-| Tentative | Délai avant prochain essai (`next_retry_at`) | Statut résultant |
-|---|---|---|
-| 1er échec | + 1 minute | `pending` |
-| 2e échec | + 5 minutes | `pending` |
-| 3e échec | + 30 minutes | `pending` |
-| 4e échec | + 2 heures | `pending` |
-| 5e échec | + 12 heures | `pending` |
-| 6e échec | Aucun | `dead_letter` (relançable manuellement via UI/API) |
+
+| Tentative  | Délai avant prochain essai (`next_retry_at`) | Statut résultant                                   |
+| ------------ | ----------------------------------------------- | ----------------------------------------------------- |
+| 1er échec | + 1 minute                                    | `pending`                                           |
+| 2e échec  | + 5 minutes                                   | `pending`                                           |
+| 3e échec  | + 30 minutes                                  | `pending`                                           |
+| 4e échec  | + 2 heures                                    | `pending`                                           |
+| 5e échec  | + 12 heures                                   | `pending`                                           |
+| 6e échec  | Aucun                                         | `dead_letter` (relançable manuellement via UI/API) |
 
 ---
 

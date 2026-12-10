@@ -23,6 +23,7 @@ const PAGE_ROUTE_MODULES: { prefix: string; module: Module }[] = [
 const PROTECTED_APP_PREFIXES = [
   ...PAGE_ROUTE_MODULES.map((r) => r.prefix),
   "/parametres",
+  "/oauth/authorize",
 ];
 
 function isPathMatch(pathname: string, prefix: string): boolean {
@@ -31,6 +32,57 @@ function isPathMatch(pathname: string, prefix: string): boolean {
 
 export async function middleware(req: NextRequest) {
   const { pathname } = req.nextUrl;
+
+  // Branche dediee API Publique Ceilow (/api/v1/*) & Cron (/api/cron/*) :
+  // - Bypass NextAuth cookie redirect
+  // - Injection X-Request-Id si absent
+  // - Garde maintenance plateforme (full / read_only)
+  // - CORS autorise uniquement sur /api/v1/health et /api/v1/openapi.json
+  if (pathname.startsWith("/api/v1/") || pathname === "/api/v1" || pathname.startsWith("/api/cron/")) {
+    const requestId = req.headers.get("x-request-id")?.trim() || `req_${crypto.randomUUID().replace(/-/g, "")}`;
+    const requestHeaders = new Headers(req.headers);
+    requestHeaders.set("x-request-id", requestId);
+
+    const isPublicV1Route =
+      pathname === "/api/v1/health" || pathname === "/api/v1/openapi.json";
+
+    if (pathname.startsWith("/api/v1/")) {
+      const maint = (process.env.PLATFORM_MAINTENANCE_MODE || process.env.API_MAINTENANCE_MODE || "none").toLowerCase();
+      if (maint === "full") {
+        return NextResponse.json(
+          {
+            success: false,
+            data: null,
+            error: "L'API Ceilow est temporairement en maintenance programmee.",
+            error_code: "MAINTENANCE_MODE",
+            request_id: requestId,
+          },
+          { status: 503, headers: { "X-Request-Id": requestId, "Retry-After": "60" } }
+        );
+      }
+      if (maint === "read_only" && !["GET", "HEAD", "OPTIONS"].includes(req.method.toUpperCase())) {
+        return NextResponse.json(
+          {
+            success: false,
+            data: null,
+            error: "L'API Ceilow est temporairement en mode lecture seule pour maintenance.",
+            error_code: "MAINTENANCE_MODE",
+            request_id: requestId,
+          },
+          { status: 503, headers: { "X-Request-Id": requestId, "Retry-After": "60" } }
+        );
+      }
+    }
+
+    const res = NextResponse.next({ request: { headers: requestHeaders } });
+    res.headers.set("X-Request-Id", requestId);
+    if (isPublicV1Route) {
+      res.headers.set("Access-Control-Allow-Origin", "*");
+      res.headers.set("Access-Control-Allow-Methods", "GET, OPTIONS");
+      res.headers.set("Access-Control-Allow-Headers", "Content-Type, X-Request-Id");
+    }
+    return res;
+  }
 
   const isProtectedApi =
     pathname.startsWith("/api/") && !pathname.startsWith("/api/auth");

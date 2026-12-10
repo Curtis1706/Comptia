@@ -2,6 +2,49 @@
 
 Ce document trace l'historique continu des actions, décisions techniques et orientations du projet Ceilow (SaaS comptable, fiscal et social Bénin / SYSCOHADA).
 
+### 2026-12-10 : Clôture de livraison `002-public-api-v1` (Phases 4 à 8, `T043`–`T092`)
+- **Ce qui a été fait** :
+  - **Phase 4 (`T043`–`T054`)** : BFF `/api/settings/{mecef,mecef/test,api-keys,api-keys/[id],sandbox/reset,api-logs}` avec garde RBAC stricte `owner`/`admin` (`src/lib/require-settings-admin.ts`), refonte de `src/components/settings/MecefDiagnostic.tsx` et création de `ApiKeysManager.tsx`, `ApiCallLogsTable.tsx`, `SandboxStatusCard.tsx` (adaptés des sélections MCP `21st.dev` aux tokens sémantiques Ceilow) dans `src/views/Parametres.tsx`.
+  - **Phase 5 (`T055`–`T065`)** : API comptable & reporting `/api/v1/{accounts,accounts/batch,accounts/[code]/balance,accounting/entries,accounting/entries/[id],validate,reverse,vat/preview,reporting/balance-sheet,reporting/profit-loss}` et gestion des exercices clos (`FiscalPeriod` `/api/settings/fiscal-periods/{close,reopen}`), couverts par `us3-accounting-reporting.test.ts`.
+  - **Phase 6 (`T066`–`T077`)** : Webhooks signés HMAC-SHA256 avec protection anti-SSRF (`src/lib/webhook-security.ts`), outbox + worker Cron Vercel (`src/app/api/cron/api-worker/route.ts`, `vercel.json`), spécification OpenAPI 3.1 (`/api/v1/openapi.json`), portail développeurs public (`/developers`, référencé dans `PublicFooter.tsx` et `sitemap.ts`) et UI `WebhooksManager.tsx`, couverts par `us4-webhooks-ssrf-openapi.test.ts`.
+  - **Phase 7 (`T078`–`T086`)** : OAuth 2.0 Partenaires / Experts-Comptables (`PartnerOAuthService`, `/api/v1/oauth/token`, `/api/v1/partner/companies`, `/api/settings/oauth/authorize`, `/api/settings/partner-links`, `/oauth/authorize`, `PartnerLinksManager.tsx`, script CLI `scripts/manage-partner-app.ts`), documentation légale `docs/legal/api-v1-cgu-et-dpa-apdp.md` et tests `us5-partner-oauth.test.ts`.
+  - **Phase 8 (`T087`–`T092`)** : Correction de `redactSecrets` (`src/lib/crypto.ts`) pour purger tout jeton inline (`clw_live_`, `clw_test_`, `clw_psec_`, `clw_pat_`, `clw_code_`, `whsec_`, `Bearer`, JWT) vérifiée par `secret-leak-audit.test.ts` ; enregistrement des 19 suites dans `src/test/run-all-tests.ts` ; auto-hébergement local des polices Google Fonts `Inter` et `JetBrains Mono` (`src/app/fonts/` + `next/font/local` dans `src/app/layout.tsx`) permettant un build Turbopack offline-safe.
+- **Décisions & Point d'attention base de données** :
+  - `pnpm test:unit` (19/19 suites), `npx tsc --noEmit` et `pnpm build` passent avec code `0`.
+  - La migration SQL additive `prisma/migrations/20261210_public_api_v1/migration.sql` est générée et prête ; ne pas exécuter `prisma db push --accept-data-loss` sur la base Neon partagée (elle contient des tables externes hors schéma Prisma). L'appliquer de manière contrôlée via `prisma migrate deploy` ou exécution ciblée des DDL additifs avant mise en production.
+
+### 2026-12-10 : Phase 3 `/speckit-implement` — MVP Pilote Kilimandjaro (`T025`–`T042`) & Sélection MCP `21st.dev` (`T048`)
+
+- **Actions réalisées (Phase 3)** :
+  - Rédaction et validation des 3 suites US1 : [us1-invoicing-mecef.test.ts](file:///e:/Comptia/src/test/api-v1/us1-invoicing-mecef.test.ts), [concurrency-idempotency.test.ts](file:///e:/Comptia/src/test/api-v1/concurrency-idempotency.test.ts) et [anti-idor-isolation.test.ts](file:///e:/Comptia/src/test/api-v1/anti-idor-isolation.test.ts).
+  - Création des endpoints `/api/v1/*` : `/health`, `/company`, `/company/mecef/test`, `/third-parties` (+ `/batch`, `/[id]`, `/[id]/ledger`) et `/invoices` (+ `/[id]`, `/convert`, `/validate`, `/retry-mecef`, `/mecef-logs`, `/payments`, `/pdf`, `/qrcode`).
+  - Création du script CLI [scripts/create-api-key.ts](file:///e:/Comptia/scripts/create-api-key.ts) pour l'amorçage Sandbox/Production du pilote Kilimandjaro.
+- **Sélection composants MCP `21st.dev` (`T048`)** :
+  - `21st` : `API Key Manager` (`id: 27018`) pour [ApiKeysManager.tsx](file:///e:/Comptia/src/components/features/api/ApiKeysManager.tsx), `Expanding Sub-Rows Table` (`id: 22169`) pour [ApiCallLogsTable.tsx](file:///e:/Comptia/src/components/features/api/ApiCallLogsTable.tsx).
+  - `21st-2` : `Audit Log` (`id: 25163`) et `Webhook Empty State` (`id: 29963`) pour la gestion des logs et webhooks.
+  - Adaptation stricte aux tokens sémantiques Ceilow (zéro hex en dur, zéro `gray-*`/`zinc-*`, zéro emoji, `Inter` + `tnum`, mobile-first).
+
+### 2026-12-10 : Phase 2 `/speckit-implement` — Schéma Prisma, Sécurité & Services Partagés (`T007`–`T024`)
+
+- **Actions réalisées** :
+  - Évolution additive de [prisma/schema.prisma](file:///e:/Comptia/prisma/schema.prisma) (3 nouveaux enums, 11 nouveaux modèles incluant `ApiKey`, `SequenceCounter`, `FiscalPeriod`, `IdempotencyRecord`, `WebhookEndpoint`, `WebhookDelivery`, `PartnerApp`, `PartnerCompanyLink`, `PartnerAuthCode`, `PartnerAccessToken`, `ApiCallLog`, plus `JournalType.od` et `AuditAction.REVERSE`) et création du script SQL additif [prisma/migrations/20261210_public_api_v1/migration.sql](file:///e:/Comptia/prisma/migrations/20261210_public_api_v1/migration.sql).
+  - Note infrastructure BDD : `npx prisma db push` sans `--accept-data-loss` a détecté sur la base Neon distante des tables externes non déclarées dans ce dépôt (`AdminUser`, `Subscription`, `SystemConfig`, etc.). Aucun flag destructif n'a été exécuté ; la migration additive SQL est fournie pour application contrôlée sans perte de données.
+  - Socle sécurité et transport : [src/lib/crypto.ts](file:///e:/Comptia/src/lib/crypto.ts) (AES-256-GCM AAD `company_id`), [src/lib/sequence.ts](file:///e:/Comptia/src/lib/sequence.ts), [src/lib/company-suspension.ts](file:///e:/Comptia/src/lib/company-suspension.ts), [src/lib/audit.ts](file:///e:/Comptia/src/lib/audit.ts), [src/lib/observability/logger.ts](file:///e:/Comptia/src/lib/observability/logger.ts), [src/lib/api-v1-response.ts](file:///e:/Comptia/src/lib/api-v1-response.ts), [src/lib/validators/api-v1.ts](file:///e:/Comptia/src/lib/validators/api-v1.ts), [src/lib/idempotency.ts](file:///e:/Comptia/src/lib/idempotency.ts), [src/lib/rate-limit.ts](file:///e:/Comptia/src/lib/rate-limit.ts), [src/lib/api-v1-auth.ts](file:///e:/Comptia/src/lib/api-v1-auth.ts), [src/middleware.ts](file:///e:/Comptia/src/middleware.ts).
+  - Couche services partagée : [sandbox-provisioner.service.ts](file:///e:/Comptia/src/lib/services/sandbox-provisioner.service.ts), [third-party.service.ts](file:///e:/Comptia/src/lib/services/third-party.service.ts), [accounting.service.ts](file:///e:/Comptia/src/lib/services/accounting.service.ts), [pdf.service.ts](file:///e:/Comptia/src/lib/services/pdf.service.ts) + filigrane Sandbox sur [InvoicePDF.tsx](file:///e:/Comptia/src/lib/pdf-templates/InvoicePDF.tsx), [mecef-state-machine.service.ts](file:///e:/Comptia/src/lib/services/mecef-state-machine.service.ts), [invoice.service.ts](file:///e:/Comptia/src/lib/services/invoice.service.ts), [webhook-security.ts](file:///e:/Comptia/src/lib/webhook-security.ts), [webhook-outbox.service.ts](file:///e:/Comptia/src/lib/services/webhook-outbox.service.ts).
+  - Rebranchement complet des routes web internes (`T024`) sans régression.
+- **Vérification** : `npx prisma validate`, `npx prisma generate`, `npx tsc --noEmit`, `invoices-web.test.ts`, `accounting-third-parties-web.test.ts` et `pnpm test:unit` (9/9) validés avec code `0`.
+- **Prochaine étape** : Phase 3 (`T025`–`T042`, MVP Kilimandjaro) : tests US1, endpoints `/api/v1/*` facturation/tiers/e-MECeF/PDF/QR et CLI `scripts/create-api-key.ts`.
+
+### 2026-12-10 : Phase 1 `/speckit-implement` — Caractérisation & Corrections Préalables (`T001`–`T006`)
+
+- **Actions réalisées** :
+  - Création des tests de caractérisation non-régression [src/test/characterization/invoices-web.test.ts](file:///e:/Comptia/src/test/characterization/invoices-web.test.ts) et [src/test/characterization/accounting-third-parties-web.test.ts](file:///e:/Comptia/src/test/characterization/accounting-third-parties-web.test.ts).
+  - Correction du bug `validation.error` inexistant dans [src/app/api/accounting/entries/route.ts](file:///e:/Comptia/src/app/api/accounting/entries/route.ts) et unification de `CreateInvoiceSchema` dans [src/lib/validators.ts](file:///e:/Comptia/src/lib/validators.ts) (suppression du doublon dans [src/app/api/invoices/route.ts](file:///e:/Comptia/src/app/api/invoices/route.ts)).
+  - Ajout du mapping explicite Mobile Money (`mobile_money_mtn`, `mobile_money_moov`, `mobile_money_celtiis` -> `"MOBILEMONEY"`) dans [src/lib/mecef.ts](file:///e:/Comptia/src/lib/mecef.ts) et correction du libellé devise (`FCFA`) dans [src/app/api/invoices/[id]/pay/route.ts](file:///e:/Comptia/src/app/api/invoices/%5Bid%5D/pay/route.ts).
+  - Création de [.env.example](file:///e:/Comptia/.env.example) documentant toutes les variables d'environnement API v1.
+- **Vérification** : `invoices-web.test.ts`, `accounting-third-parties-web.test.ts`, `pnpm test:unit` (9/9 modules) et `npx tsc --noEmit` validés avec code de sortie `0`.
+- **Prochaine étape** : Phase 2 (`T007`–`T024`) : mise à jour `prisma/schema.prisma`, chiffrement, séquences atomiques, idempotence, rate limit, auth v1 et couche services partagée.
+
 ### 2026-12-10 : Résolution des Écarts `/speckit-analyze` sur `002-public-api-v1`
 
 - **Constat** : L'analyse croisée `/speckit-analyze` a relevé 0 anomalie critique, 2 points HIGH (`C1`, `I3`), 4 points MEDIUM (`C2`, `I1`, `I2`, `A1`) et 2 points LOW (`L1`, `L2`).

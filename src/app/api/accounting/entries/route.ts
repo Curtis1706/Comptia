@@ -1,13 +1,17 @@
-import { prisma } from "@/lib/prisma";
 import { requirePermission } from "@/lib/require-permission";
-import { successJson, errorResponse, zodErrorResponse, handlePrismaError, paginatedResponse } from "@/lib/api-response";
-import { logAction } from "@/lib/audit";
-import { validateDoubleEntry, nextEntryReference } from "@/lib/accounting";
+import {
+  successJson,
+  zodErrorResponse,
+  handleServiceError,
+  paginatedResponse,
+} from "@/lib/api-response";
+import { AccountingService } from "@/lib/services/accounting.service";
+import { prisma } from "@/lib/prisma";
 import * as z from "zod";
 
 const CreateJournalEntrySchema = z.object({
   date: z.string().min(1),
-  journal: z.enum(["purchases", "sales", "bank", "cash", "payroll"]),
+  journal: z.enum(["purchases", "sales", "bank", "cash", "payroll", "od"]),
   description: z.string().min(3),
   lines: z
     .array(
@@ -32,8 +36,8 @@ export async function GET(req: Request) {
 
   try {
     const { searchParams } = new URL(req.url);
-    const page = parseInt(searchParams.get("page") || "1");
-    const limit = parseInt(searchParams.get("limit") || "20");
+    const page = parseInt(searchParams.get("page") || "1", 10);
+    const limit = parseInt(searchParams.get("limit") || "20", 10);
     const journal = searchParams.get("journal");
     const status = searchParams.get("status");
     const search = searchParams.get("search");
@@ -53,11 +57,7 @@ export async function GET(req: Request) {
     const [entries, total] = await Promise.all([
       prisma.journalEntry.findMany({
         where,
-        include: {
-          lines: {
-            include: { account: true },
-          },
-        },
+        include: { lines: { include: { account: true } } },
         orderBy: { date: "desc" },
         skip: (page - 1) * limit,
         take: limit,
@@ -66,8 +66,8 @@ export async function GET(req: Request) {
     ]);
 
     return paginatedResponse(entries, total, page, limit);
-  } catch (err: any) {
-    return handlePrismaError(err);
+  } catch (err) {
+    return handleServiceError(err);
   }
 }
 
@@ -85,55 +85,24 @@ export async function POST(req: Request) {
     if (!parsed.success) return zodErrorResponse(parsed.error);
 
     const data = parsed.data;
-
-    // 1. Validation de l'équilibre comptable
-    const validation = validateDoubleEntry(data.lines);
-    if (!validation.isValid) {
-      return errorResponse(`Écriture comptable invalide : ${validation.error}`, 400);
-    }
-
-    // 2. Génération de la référence séquentielle
-    const reference = await nextEntryReference(prisma, user.company_id, data.journal);
-
-    // 3. Création transactionnelle
-    const entry = await prisma.journalEntry.create({
-      data: {
-        company_id: user.company_id,
-        reference,
-        journal: data.journal,
+    const entry = await AccountingService.createJournalEntry(
+      {
+        companyId: user.company_id,
+        environment: "live",
+        actorType: "user",
+        userId: user.id,
+      },
+      {
         date: new Date(data.date),
+        journal: data.journal,
         description: data.description,
-        status: "draft",
-        created_by: user.id,
-        lines: {
-          create: data.lines.map((l) => ({
-            company_id: user.company_id,
-            account_code: l.account_code,
-            description: l.description || data.description,
-            debit: l.debit,
-            credit: l.credit,
-            third_party: l.third_party,
-          })),
-        },
-      },
-      include: {
-        lines: {
-          include: { account: true },
-        },
-      },
-    });
-
-    await logAction({
-      company_id: user.company_id,
-      user_id: user.id,
-      action: "CREATE",
-      entity: "JournalEntry",
-      entity_id: entry.id,
-      details: { reference, journal: data.journal, total: validation.totalDebit },
-    });
+        lines: data.lines,
+        auto_validate: false,
+      }
+    );
 
     return successJson(entry, "Écriture comptable enregistrée en brouillon", 201);
-  } catch (err: any) {
-    return handlePrismaError(err);
+  } catch (err) {
+    return handleServiceError(err);
   }
 }

@@ -2,6 +2,10 @@
 
 Ce document trace l'historique continu des actions, décisions techniques et orientations du projet Ceilow (SaaS comptable, fiscal et social Bénin / SYSCOHADA).
 
+### 2026-12-11 : Documentation Développeurs `/developers` complète & pédagogique
+- **Ce qui a été fait** : Refonte complète de `src/app/developers/page.tsx` et création de `src/components/features/developers/DeveloperGuideInteractive.tsx` (guide de démarrage rapide sans jargon comptable, glossaire DGI/SYSCOHADA/AIB/e-MECeF, comparatif Sandbox vs Live, exemples interactifs copiables en 4 langages et 5 scénarios, référentiels exacts des groupes de taxes/paiements/profils, vérification HMAC Webhooks + OAuth 2.0, troubleshooting HTTP et explorateur OpenAPI filtrable).
+- **Conformité** : zéro caractère cadratin, zéro emoji, tokens sémantiques Ceilow uniquement.
+
 ### 2026-12-11 : OTP 6 chiffres à l'inscription, Refonte Templates E-mail & Encart Connexion ERP
 - **Ce qui a été fait** :
   - **Templates E-mail (`src/lib/email.ts`)** : refonte HTML sans glassmorphisme ni transparence (`color-scheme: light only`, `bgcolor` et contrastes explicites lisibles en thème clair et sombre Gmail/Outlook), zéro emoji, logos SVG officiels `ceilow_web_jaune.svg` dimensionnés en en-tête et pied sans répétition textuelle du nom, coordonnées de support en pied (`Cotonou`, `contact@ceilow.com`, `+229 01 97 55 49 53`).

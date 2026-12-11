@@ -1,0 +1,676 @@
+"use client";
+
+import React, { useState, useMemo } from "react";
+import { Check, Copy, Search, Terminal } from "lucide-react";
+import { toast } from "sonner";
+import { cn } from "@/lib/utils";
+
+type LangKey = "curl" | "node" | "python" | "php";
+type ScenarioKey = "invoice" | "payment" | "credit_note" | "accounting" | "response";
+
+interface ScenarioCode {
+  label: string;
+  subtitle: string;
+  snippets: Record<LangKey, string>;
+}
+
+const SCENARIOS: Record<ScenarioKey, ScenarioCode> = {
+  invoice: {
+    label: "1. Facture + DGI",
+    subtitle:
+      "Cree une facture client et la certifie immediatement aupres de la DGI e-MECeF. Retourne le Code MECeF, le NIM et l'URL du QR Code.",
+    snippets: {
+      curl: `curl -X POST https://ceilow.com/api/v1/invoices \\
+  -H "Authorization: Bearer clw_test_VOTRE_CLE" \\
+  -H "Idempotency-Key: 7c9e6679-7425-40de-944b-e07fc1f90ae7" \\
+  -H "Content-Type: application/json" \\
+  -d '{
+    "type": "invoice",
+    "external_ref": "POS-TICKET-0042",
+    "client": {
+      "name": "Boulangerie Kilimandjaro",
+      "email": "compta@exemple.bj",
+      "ifu": "3202612345678"
+    },
+    "issue_date": "2026-12-10",
+    "due_date": "2026-12-10",
+    "payment_method": "mobile_money_mtn",
+    "aib_rate": "none",
+    "auto_normalize": true,
+    "lines": [
+      {
+        "description": "Assortiment boulangerie",
+        "quantity": 2,
+        "unit_price": 5000,
+        "tax_group": "B"
+      }
+    ]
+  }'`,
+      node: `const res = await fetch("https://ceilow.com/api/v1/invoices", {
+  method: "POST",
+  headers: {
+    Authorization: \`Bearer \${process.env.CEILOW_API_KEY}\`,
+    "Idempotency-Key": crypto.randomUUID(),
+    "Content-Type": "application/json",
+  },
+  body: JSON.stringify({
+    type: "invoice",
+    external_ref: "POS-TICKET-0042",
+    client: {
+      name: "Boulangerie Kilimandjaro",
+      email: "compta@exemple.bj",
+      ifu: "3202612345678",
+    },
+    issue_date: "2026-12-10",
+    due_date: "2026-12-10",
+    payment_method: "mobile_money_mtn",
+    auto_normalize: true,
+    lines: [
+      { description: "Assortiment boulangerie", quantity: 2, unit_price: 5000, tax_group: "B" },
+    ],
+  }),
+});
+
+const payload = await res.json();
+// Si HTTP 201: payload.data.mecef.dgi_code et payload.data.qrcode_url sont prets.
+// Si HTTP 202: interrogez payload.data.polling_url toutes les 2 secondes.`,
+      python: `import os, uuid, requests
+
+resp = requests.post(
+    "https://ceilow.com/api/v1/invoices",
+    headers={
+        "Authorization": f"Bearer {os.environ['CEILOW_API_KEY']}",
+        "Idempotency-Key": str(uuid.uuid4()),
+    },
+    json={
+        "type": "invoice",
+        "external_ref": "POS-TICKET-0042",
+        "client": {
+            "name": "Boulangerie Kilimandjaro",
+            "email": "compta@exemple.bj",
+            "ifu": "3202612345678",
+        },
+        "issue_date": "2026-12-10",
+        "due_date": "2026-12-10",
+        "payment_method": "mobile_money_mtn",
+        "auto_normalize": True,
+        "lines": [
+            {"description": "Assortiment boulangerie", "quantity": 2, "unit_price": 5000, "tax_group": "B"}
+        ],
+    },
+    timeout=20,
+)
+data = resp.json()["data"]
+print(data["mecef"]["dgi_code"], data["qrcode_url"])`,
+      php: `$response = Http::withToken(config('services.ceilow.key'))
+    ->withHeaders(['Idempotency-Key' => (string) Str::uuid()])
+    ->post('https://ceilow.com/api/v1/invoices', [
+        'type' => 'invoice',
+        'external_ref' => 'POS-TICKET-0042',
+        'client' => [
+            'name' => 'Boulangerie Kilimandjaro',
+            'email' => 'compta@exemple.bj',
+            'ifu' => '3202612345678',
+        ],
+        'issue_date' => '2026-12-10',
+        'due_date' => '2026-12-10',
+        'payment_method' => 'mobile_money_mtn',
+        'auto_normalize' => true,
+        'lines' => [
+            ['description' => 'Assortiment boulangerie', 'quantity' => 2, 'unit_price' => 5000, 'tax_group' => 'B'],
+        ],
+    ]);`,
+    },
+  },
+  payment: {
+    label: "2. Paiement MoMo / Cash",
+    subtitle:
+      "Enregistre un encaissement partiel ou total en FCFA (montant entier). Met a jour le solde client et genere l'ecriture de tresorerie SYSCOHADA.",
+    snippets: {
+      curl: `curl -X POST https://ceilow.com/api/v1/invoices/INV_ID/payments \\
+  -H "Authorization: Bearer clw_test_VOTRE_CLE" \\
+  -H "Idempotency-Key: 9b1deb4d-3b7d-4bad-9bdd-2b0d7b3dcb6d" \\
+  -H "Content-Type: application/json" \\
+  -d '{
+    "external_ref": "MOMO-TX-88412",
+    "amount": 11800,
+    "payment_date": "2026-12-10",
+    "payment_method": "mobile_money_mtn",
+    "reference": "TXN-MTN-88412"
+  }'`,
+      node: `const res = await fetch("https://ceilow.com/api/v1/invoices/INV_ID/payments", {
+  method: "POST",
+  headers: {
+    Authorization: \`Bearer \${process.env.CEILOW_API_KEY}\`,
+    "Idempotency-Key": crypto.randomUUID(),
+    "Content-Type": "application/json",
+  },
+  body: JSON.stringify({
+    external_ref: "MOMO-TX-88412",
+    amount: 11800,
+    payment_date: "2026-12-10",
+    payment_method: "mobile_money_mtn",
+    reference: "TXN-MTN-88412",
+  }),
+});`,
+      python: `resp = requests.post(
+    "https://ceilow.com/api/v1/invoices/INV_ID/payments",
+    headers={
+        "Authorization": f"Bearer {os.environ['CEILOW_API_KEY']}",
+        "Idempotency-Key": str(uuid.uuid4()),
+    },
+    json={
+        "external_ref": "MOMO-TX-88412",
+        "amount": 11800,
+        "payment_date": "2026-12-10",
+        "payment_method": "mobile_money_mtn",
+        "reference": "TXN-MTN-88412",
+    },
+    timeout=15,
+)`,
+      php: `$response = Http::withToken(config('services.ceilow.key'))
+    ->withHeaders(['Idempotency-Key' => (string) Str::uuid()])
+    ->post('https://ceilow.com/api/v1/invoices/INV_ID/payments', [
+        'external_ref' => 'MOMO-TX-88412',
+        'amount' => 11800,
+        'payment_date' => '2026-12-10',
+        'payment_method' => 'mobile_money_mtn',
+        'reference' => 'TXN-MTN-88412',
+    ]);`,
+    },
+  },
+  credit_note: {
+    label: "3. Avoir (Annulation)",
+    subtitle:
+      "Au Benin, une facture certifiee ne peut jamais etre supprimee ni modifiee. Pour annuler ou rembourser, emettez une facture d'avoir liee a la facture d'origine.",
+    snippets: {
+      curl: `curl -X POST https://ceilow.com/api/v1/invoices \\
+  -H "Authorization: Bearer clw_test_VOTRE_CLE" \\
+  -H "Idempotency-Key: 3f2504e0-4f89-11d3-9a0c-0305e82c3301" \\
+  -H "Content-Type: application/json" \\
+  -d '{
+    "type": "credit_note",
+    "reference_invoice_id": "ID_FACTURE_ORIGINE",
+    "client_id": "ID_CLIENT",
+    "issue_date": "2026-12-10",
+    "due_date": "2026-12-10",
+    "auto_normalize": true,
+    "notes": "Annulation erreur saisie article",
+    "lines": [
+      {
+        "description": "Retour assortiment boulangerie",
+        "quantity": 1,
+        "unit_price": 5000,
+        "tax_group": "B"
+      }
+    ]
+  }'`,
+      node: `const res = await fetch("https://ceilow.com/api/v1/invoices", {
+  method: "POST",
+  headers: {
+    Authorization: \`Bearer \${process.env.CEILOW_API_KEY}\`,
+    "Idempotency-Key": crypto.randomUUID(),
+    "Content-Type": "application/json",
+  },
+  body: JSON.stringify({
+    type: "credit_note",
+    reference_invoice_id: "ID_FACTURE_ORIGINE",
+    client_id: "ID_CLIENT",
+    issue_date: "2026-12-10",
+    due_date: "2026-12-10",
+    auto_normalize: true,
+    notes: "Annulation erreur saisie article",
+    lines: [
+      { description: "Retour assortiment boulangerie", quantity: 1, unit_price: 5000, tax_group: "B" },
+    ],
+  }),
+});`,
+      python: `resp = requests.post(
+    "https://ceilow.com/api/v1/invoices",
+    headers={
+        "Authorization": f"Bearer {os.environ['CEILOW_API_KEY']}",
+        "Idempotency-Key": str(uuid.uuid4()),
+    },
+    json={
+        "type": "credit_note",
+        "reference_invoice_id": "ID_FACTURE_ORIGINE",
+        "client_id": "ID_CLIENT",
+        "issue_date": "2026-12-10",
+        "due_date": "2026-12-10",
+        "auto_normalize": True,
+        "lines": [
+            {"description": "Retour assortiment boulangerie", "quantity": 1, "unit_price": 5000, "tax_group": "B"}
+        ],
+    },
+    timeout=20,
+)`,
+      php: `$response = Http::withToken(config('services.ceilow.key'))
+    ->withHeaders(['Idempotency-Key' => (string) Str::uuid()])
+    ->post('https://ceilow.com/api/v1/invoices', [
+        'type' => 'credit_note',
+        'reference_invoice_id' => 'ID_FACTURE_ORIGINE',
+        'client_id' => 'ID_CLIENT',
+        'issue_date' => '2026-12-10',
+        'due_date' => '2026-12-10',
+        'auto_normalize' => true,
+        'lines' => [
+            ['description' => 'Retour assortiment boulangerie', 'quantity' => 1, 'unit_price' => 5000, 'tax_group' => 'B'],
+        ],
+    ]);`,
+    },
+  },
+  accounting: {
+    label: "4. Ecriture SYSCOHADA",
+    subtitle:
+      "Pour envoyer manuellement une charge ou operation diverse depuis votre ERP. Regle d'or : total des debits strictement egal au total des credits.",
+    snippets: {
+      curl: `curl -X POST https://ceilow.com/api/v1/accounting/entries \\
+  -H "Authorization: Bearer clw_test_VOTRE_CLE" \\
+  -H "Idempotency-Key: 110e8400-e29b-41d4-a716-446655440000" \\
+  -H "Content-Type: application/json" \\
+  -d '{
+    "date": "2026-12-10",
+    "journal": "purchases",
+    "description": "Achat fournitures bureau SBEE",
+    "auto_validate": true,
+    "lines": [
+      { "account_code": "6055", "debit": 50000, "credit": 0, "description": "Fournitures HT" },
+      { "account_code": "4452", "debit": 9000, "credit": 0, "description": "TVA recuperable 18%" },
+      { "account_code": "4011", "debit": 0, "credit": 59000, "description": "Dette fournisseur" }
+    ]
+  }'`,
+      node: `const res = await fetch("https://ceilow.com/api/v1/accounting/entries", {
+  method: "POST",
+  headers: {
+    Authorization: \`Bearer \${process.env.CEILOW_API_KEY}\`,
+    "Idempotency-Key": crypto.randomUUID(),
+    "Content-Type": "application/json",
+  },
+  body: JSON.stringify({
+    date: "2026-12-10",
+    journal: "purchases",
+    description: "Achat fournitures bureau",
+    auto_validate: true,
+    lines: [
+      { account_code: "6055", debit: 50000, credit: 0, description: "Fournitures HT" },
+      { account_code: "4452", debit: 9000, credit: 0, description: "TVA recuperable 18%" },
+      { account_code: "4011", debit: 0, credit: 59000, description: "Dette fournisseur" },
+    ],
+  }),
+});`,
+      python: `resp = requests.post(
+    "https://ceilow.com/api/v1/accounting/entries",
+    headers={
+        "Authorization": f"Bearer {os.environ['CEILOW_API_KEY']}",
+        "Idempotency-Key": str(uuid.uuid4()),
+    },
+    json={
+        "date": "2026-12-10",
+        "journal": "purchases",
+        "description": "Achat fournitures bureau",
+        "auto_validate": True,
+        "lines": [
+            {"account_code": "6055", "debit": 50000, "credit": 0},
+            {"account_code": "4452", "debit": 9000, "credit": 0},
+            {"account_code": "4011", "debit": 0, "credit": 59000},
+        ],
+    },
+    timeout=15,
+)`,
+      php: `$response = Http::withToken(config('services.ceilow.key'))
+    ->withHeaders(['Idempotency-Key' => (string) Str::uuid()])
+    ->post('https://ceilow.com/api/v1/accounting/entries', [
+        'date' => '2026-12-10',
+        'journal' => 'purchases',
+        'description' => 'Achat fournitures bureau',
+        'auto_validate' => true,
+        'lines' => [
+            ['account_code' => '6055', 'debit' => 50000, 'credit' => 0],
+            ['account_code' => '4452', 'debit' => 9000, 'credit' => 0],
+            ['account_code' => '4011', 'debit' => 0, 'credit' => 59000],
+        ],
+    ]);`,
+    },
+  },
+  response: {
+    label: "5. Reponse JSON type",
+    subtitle:
+      "Toutes les reponses suivent toujours la meme enveloppe { success, data, error, request_id }. Voici ce que retourne une facture certifiee DGI.",
+    snippets: {
+      curl: `{
+  "success": true,
+  "data": {
+    "id": "cm4x9a1b20001...",
+    "reference": "FAC-2026-00042",
+    "type": "invoice",
+    "status": "sent",
+    "total_ht": 10000,
+    "total_vat": 1800,
+    "total_ttc": 11800,
+    "mecef": {
+      "state": "confirmed",
+      "dgi_code": "SIM1-ABCD-EFGH-1234-5678-WXYZ",
+      "nim": "TS01000001",
+      "counters": "42/42 FV",
+      "date_time": "2026-12-10T10:30:00.000Z"
+    },
+    "pdf_url": "https://ceilow.com/api/v1/invoices/cm4x9a1b20001.../pdf",
+    "qrcode_url": "https://ceilow.com/api/v1/invoices/cm4x9a1b20001.../qrcode"
+  },
+  "error": null,
+  "request_id": "req_8a9f..."
+}`,
+      node: `// En cas de succes: payload.success === true
+// En cas d'erreur de validation (HTTP 422):
+{
+  "success": false,
+  "data": null,
+  "error": "L'IFU doit contenir exactement 13 chiffres",
+  "error_code": "VALIDATION_ERROR",
+  "request_id": "req_7c2e...",
+  "errors": [
+    { "field": "client.ifu", "message": "L'IFU doit contenir exactement 13 chiffres" }
+  ]
+}`,
+      python: `# HTTP 202 Accepted (si la DGI repond apres 15 secondes):
+{
+  "success": true,
+  "data": {
+    "id": "cm4x9a1b20001...",
+    "mecef": { "state": "submitted" },
+    "polling_url": "https://ceilow.com/api/v1/invoices/cm4x9a1b20001..."
+  },
+  "error": null,
+  "request_id": "req_3f11..."
+}`,
+      php: `// En-tetes HTTP utiles renvoyes par chaque endpoint:
+// X-Request-Id: req_8a9f...       (a joindre au support si besoin)
+// X-RateLimit-Limit: 120          (ou 240 en Live)
+// X-RateLimit-Remaining: 118
+// Idempotency-Replayed: true      (si requete rejouee avec meme Idempotency-Key)`,
+    },
+  },
+};
+
+const LANG_LABELS: { key: LangKey; label: string }[] = [
+  { key: "curl", label: "cURL" },
+  { key: "node", label: "Node.js / TS" },
+  { key: "python", label: "Python" },
+  { key: "php", label: "PHP" },
+];
+
+export interface OpenApiPathItem {
+  path: string;
+  operations: Array<{
+    method: string;
+    summary: string;
+    tags: string[];
+    hasIdempotency: boolean;
+  }>;
+}
+
+function CopyButton({ text, label = "Copier" }: { text: string; label?: string }) {
+  const [copied, setCopied] = useState(false);
+
+  const handleCopy = async () => {
+    await navigator.clipboard?.writeText(text);
+    setCopied(true);
+    toast.success("Copie dans le presse-papiers.");
+    setTimeout(() => setCopied(false), 1800);
+  };
+
+  return (
+    <button
+      type="button"
+      onClick={handleCopy}
+      className="min-h-[34px] px-2.5 inline-flex items-center gap-1.5 rounded border border-border bg-background text-xs font-medium text-ink hover:bg-background-secondary transition-colors cursor-pointer"
+    >
+      {copied ? (
+        <Check className="h-3.5 w-3.5 text-ink" aria-hidden="true" />
+      ) : (
+        <Copy className="h-3.5 w-3.5 text-muted" aria-hidden="true" />
+      )}
+      <span>{copied ? "Copie" : label}</span>
+    </button>
+  );
+}
+
+export function BaseUrlCopyBox() {
+  return (
+    <div className="inline-flex flex-wrap items-center gap-2 rounded border border-border bg-background px-3 py-2">
+      <span className="text-[11px] font-semibold uppercase tracking-wide text-muted">
+        URL de base
+      </span>
+      <code className="font-mono text-xs sm:text-sm font-semibold text-ink">
+        https://ceilow.com/api/v1
+      </code>
+      <CopyButton text="https://ceilow.com/api/v1" />
+    </div>
+  );
+}
+
+export function ScenarioCodeExplorer() {
+  const [scenario, setScenario] = useState<ScenarioKey>("invoice");
+  const [lang, setLang] = useState<LangKey>("curl");
+
+  const activeScenario = SCENARIOS[scenario];
+  const currentCode = activeScenario.snippets[lang];
+
+  return (
+    <div className="rounded border border-border bg-background overflow-hidden">
+      {/* Onglets scenarios */}
+      <div className="border-b border-border bg-background-secondary p-2 flex flex-wrap gap-1.5">
+        {(Object.keys(SCENARIOS) as ScenarioKey[]).map((key) => (
+          <button
+            key={key}
+            type="button"
+            onClick={() => setScenario(key)}
+            className={cn(
+              "min-h-[40px] px-3 rounded text-xs font-semibold transition-colors cursor-pointer",
+              scenario === key
+                ? "bg-primary text-ink"
+                : "bg-background text-muted hover:text-ink border border-border"
+            )}
+          >
+            {SCENARIOS[key].label}
+          </button>
+        ))}
+      </div>
+
+      {/* Explication metier simple du scenario */}
+      <div className="px-4 py-3 border-b border-border flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 bg-background">
+        <p className="text-xs text-muted leading-relaxed max-w-2xl">
+          {activeScenario.subtitle}
+        </p>
+        <div className="flex items-center gap-1 shrink-0 flex-wrap">
+          {LANG_LABELS.map((item) => (
+            <button
+              key={item.key}
+              type="button"
+              onClick={() => setLang(item.key)}
+              className={cn(
+                "min-h-[34px] px-2.5 rounded text-xs font-medium transition-colors cursor-pointer",
+                lang === item.key
+                  ? "bg-primary/20 text-ink font-semibold"
+                  : "text-muted hover:text-ink"
+              )}
+            >
+              {item.label}
+            </button>
+          ))}
+          <CopyButton text={currentCode} />
+        </div>
+      </div>
+
+      {/* Bloc code */}
+      <div className="p-4 bg-background-secondary/40 overflow-x-auto">
+        <div className="flex items-center gap-2 text-[11px] font-mono text-muted mb-2">
+          <Terminal className="h-3.5 w-3.5" aria-hidden="true" />
+          <span>{LANG_LABELS.find((l) => l.key === lang)?.label}</span>
+        </div>
+        <pre className="text-xs font-mono text-ink leading-relaxed whitespace-pre">
+          {currentCode}
+        </pre>
+      </div>
+    </div>
+  );
+}
+
+export function WebhookVerifierSnippet() {
+  const code = `import crypto from "node:crypto";
+
+// Dans votre route POST webhook (corps brut non modifie = rawBody)
+export function verifierSignatureCeilow(rawBody: string, header: string, secret: string): boolean {
+  const parts = Object.fromEntries(header.split(",").map((p) => p.split("=")));
+  const timestamp = Number(parts.t);
+  const signature = parts.v1 || "";
+
+  // 1. Rejeter les requetes vieilles de plus de 5 minutes (anti-replay)
+  if (!timestamp || Math.abs(Math.floor(Date.now() / 1000) - timestamp) > 300) {
+    return false;
+  }
+
+  // 2. Recalculer HMAC-SHA256 sur "<timestamp>.<rawBody>"
+  const expected = crypto
+    .createHmac("sha256", secret)
+    .update(\`\${timestamp}.\${rawBody}\`, "utf8")
+    .digest("hex");
+
+  // 3. Comparaison en temps constant
+  const a = Buffer.from(signature, "utf8");
+  const b = Buffer.from(expected, "utf8");
+  return a.length === b.length && crypto.timingSafeEqual(a, b);
+}`;
+
+  return (
+    <div className="space-y-2">
+      <div className="flex items-center justify-between">
+        <span className="text-xs font-semibold text-ink">Exemple Node.js (verifie)</span>
+        <CopyButton text={code} />
+      </div>
+      <pre className="rounded border border-border bg-background-secondary p-3.5 text-[11.5px] font-mono text-ink overflow-x-auto leading-relaxed">
+        {code}
+      </pre>
+    </div>
+  );
+}
+
+export function OpenApiExplorer({ items }: { items: OpenApiPathItem[] }) {
+  const [search, setSearch] = useState("");
+  const [selectedTag, setSelectedTag] = useState("ALL");
+
+  const allTags = useMemo(() => {
+    const set = new Set<string>();
+    items.forEach((it) => it.operations.forEach((op) => op.tags.forEach((t) => set.add(t))));
+    return Array.from(set);
+  }, [items]);
+
+  const filtered = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    return items.filter((item) => {
+      const matchesTag =
+        selectedTag === "ALL" ||
+        item.operations.some((op) => op.tags.includes(selectedTag));
+      const matchesQuery =
+        !q ||
+        item.path.toLowerCase().includes(q) ||
+        item.operations.some(
+          (op) =>
+            op.summary.toLowerCase().includes(q) ||
+            op.method.toLowerCase().includes(q)
+        );
+      return matchesTag && matchesQuery;
+    });
+  }, [items, search, selectedTag]);
+
+  return (
+    <div className="space-y-4">
+      <div className="flex flex-col md:flex-row gap-3 md:items-center md:justify-between">
+        <div className="relative w-full md:max-w-sm">
+          <Search className="h-4 w-4 text-muted absolute left-3 top-1/2 -translate-y-1/2" aria-hidden="true" />
+          <input
+            type="search"
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            placeholder="Filtrer une route (ex: invoices, pdf, webhook)..."
+            aria-label="Filtrer les routes API"
+            className="w-full min-h-[44px] pl-9 pr-3 rounded border border-border bg-background text-xs text-ink placeholder:text-muted focus:outline-none focus:border-ink"
+          />
+        </div>
+
+        <div className="flex flex-wrap gap-1.5">
+          <button
+            type="button"
+            onClick={() => setSelectedTag("ALL")}
+            className={cn(
+              "min-h-[36px] px-3 rounded text-xs font-medium transition-colors cursor-pointer",
+              selectedTag === "ALL"
+                ? "bg-primary text-ink font-semibold"
+                : "border border-border bg-background text-muted hover:text-ink"
+            )}
+          >
+            Toutes ({items.length})
+          </button>
+          {allTags.map((tag) => (
+            <button
+              key={tag}
+              type="button"
+              onClick={() => setSelectedTag(tag)}
+              className={cn(
+                "min-h-[36px] px-3 rounded text-xs font-medium transition-colors cursor-pointer",
+                selectedTag === tag
+                  ? "bg-primary text-ink font-semibold"
+                  : "border border-border bg-background text-muted hover:text-ink"
+              )}
+            >
+              {tag}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      {filtered.length === 0 ? (
+        <div className="rounded border border-border bg-background p-6 text-center text-xs text-muted">
+          Aucune route ne correspond a votre filtre. Reinitialisez la recherche ci-dessus.
+        </div>
+      ) : (
+        <div className="rounded border border-border bg-background divide-y divide-border">
+          {filtered.map((item) => (
+            <div key={item.path} className="p-4 flex flex-col gap-2">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <code className="font-mono text-xs sm:text-sm font-semibold text-ink break-all">
+                  {item.path}
+                </code>
+                <div className="flex flex-wrap gap-1">
+                  {Array.from(new Set(item.operations.flatMap((o) => o.tags))).map((t) => (
+                    <span
+                      key={t}
+                      className="px-2 py-0.5 rounded bg-background-secondary text-[11px] text-muted"
+                    >
+                      {t}
+                    </span>
+                  ))}
+                </div>
+              </div>
+              <div className="flex flex-col gap-1.5">
+                {item.operations.map((op) => (
+                  <div key={op.method} className="flex flex-wrap items-center gap-2 text-xs">
+                    <span className="px-2 py-0.5 rounded bg-background-secondary border border-border font-mono font-semibold uppercase text-ink">
+                      {op.method}
+                    </span>
+                    <span className="text-ink">{op.summary}</span>
+                    {op.hasIdempotency && (
+                      <span className="px-2 py-0.5 rounded bg-primary/15 text-[11px] font-mono text-ink">
+                        Idempotency-Key requis
+                      </span>
+                    )}
+                  </div>
+                ))}
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}

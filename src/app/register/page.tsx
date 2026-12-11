@@ -1,13 +1,14 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useState, useEffect } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import Image from "next/image";
-import { ArrowLeft, Eye, EyeOff, Loader2, Check, AlertCircle, Building2, CheckCircle2 } from "lucide-react";
+import { ArrowLeft, Eye, EyeOff, Loader2, Check, AlertCircle, Building2, CheckCircle2, Mail } from "lucide-react";
 import { toast } from "sonner";
 import { SECTORS_LIST } from "@/constants/sector-modules";
 import { trackEvent } from "@/lib/analytics";
+import { InputOTP, InputOTPGroup, InputOTPSlot } from "@/components/ui/input-otp";
 
 const OHADA_COMPANY_TYPES = [
   { value: "SARL", label: "SARL : Société à Responsabilité Limitée" },
@@ -24,9 +25,20 @@ const OHADA_COMPANY_TYPES = [
 
 export default function RegisterPage() {
   const router = useRouter();
-  const [step, setStep] = useState<1 | 2>(1);
+  const [step, setStep] = useState<1 | 2 | 3>(1);
   const [loading, setLoading] = useState(false);
   const [showPassword, setShowPassword] = useState(false);
+  const [otpCode, setOtpCode] = useState("");
+  const [otpToken, setOtpToken] = useState("");
+  const [resendCooldown, setResendCooldown] = useState(0);
+
+  useEffect(() => {
+    if (resendCooldown <= 0) return;
+    const timer = setInterval(() => {
+      setResendCooldown((prev) => (prev > 0 ? prev - 1 : 0));
+    }, 1000);
+    return () => clearInterval(timer);
+  }, [resendCooldown]);
 
   const [formData, setFormData] = useState({
     prenom: "",
@@ -125,10 +137,71 @@ export default function RegisterPage() {
     }
   };
 
-  const handleFinalSubmit = async (e: React.FormEvent) => {
+  const requestSignupOtp = async () => {
+    const normalizedEmail = formData.email.trim().toLowerCase();
+    const fullName = `${formData.prenom.trim()} ${formData.nom.trim()}`;
+    const resp = await fetch("/api/auth/register/send-otp", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      credentials: "include",
+      body: JSON.stringify({
+        email: normalizedEmail,
+        name: fullName,
+        ifu: formData.ifu.trim(),
+      }),
+    });
+    const result = await resp.json();
+    if (!resp.ok || !result.success) {
+      toast.error(result.error || "Impossible d'envoyer le code de vérification.");
+      return false;
+    }
+    setOtpToken(result.data.otp_token);
+    setOtpCode("");
+    setResendCooldown(60);
+    return true;
+  };
+
+  const handleStep2Submit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!validateStep2()) {
       toast.error("Veuillez vérifier les informations de votre entreprise.");
+      return;
+    }
+
+    setLoading(true);
+    try {
+      const ok = await requestSignupOtp();
+      if (ok) {
+        toast.success("Un code à 6 chiffres vient d'être envoyé à votre adresse e-mail.");
+        setStep(3);
+        window.scrollTo({ top: 0, behavior: "smooth" });
+      }
+    } catch {
+      toast.error("Erreur réseau lors de l'envoi du code de vérification.");
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleResendOtp = async () => {
+    if (resendCooldown > 0 || loading) return;
+    setLoading(true);
+    try {
+      const ok = await requestSignupOtp();
+      if (ok) {
+        toast.success("Nouveau code envoyé par e-mail.");
+      }
+    } catch {
+      toast.error("Erreur réseau lors du renvoi du code.");
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleFinalSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!/^\d{6}$/.test(otpCode.trim())) {
+      toast.error("Veuillez saisir les 6 chiffres reçus par e-mail.");
       return;
     }
 
@@ -140,6 +213,8 @@ export default function RegisterPage() {
         name: `${formData.prenom.trim()} ${formData.nom.trim()}`,
         email: normalizedEmail,
         password: formData.password,
+        otp_code: otpCode.trim(),
+        otp_token: otpToken,
         company: {
           name: formData.companyName.trim(),
           email: normalizedEmail,
@@ -248,22 +323,34 @@ export default function RegisterPage() {
             </div>
 
             {/* Indicateur d'étape */}
-            {step === 2 && (
+            {step >= 2 && (
               <div className="mb-4 inline-flex items-center gap-2 text-xs font-semibold text-text-muted">
-                <span className="w-5 h-5 rounded-full bg-primary text-ink flex items-center justify-center text-[11px] font-bold">2</span>
-                <span>Étape 2 sur 2 : Configuration Entreprise (Bénin / SYSCOHADA)</span>
+                <span className="w-5 h-5 rounded-full bg-primary text-ink flex items-center justify-center text-[11px] font-bold">
+                  {step}
+                </span>
+                <span>
+                  {step === 2
+                    ? "Étape 2 sur 3 : Configuration Entreprise (Bénin / SYSCOHADA)"
+                    : "Étape 3 sur 3 : Vérification de votre adresse e-mail"}
+                </span>
               </div>
             )}
 
             {/* Titre & sous-titre */}
             <div className="flex flex-col gap-2 mb-6">
               <h1 className="text-2xl sm:text-[28px] font-semibold text-ink leading-[34px] tracking-tight">
-                {step === 1 ? "Créez votre compte" : "Votre entreprise"}
+                {step === 1
+                  ? "Créez votre compte"
+                  : step === 2
+                  ? "Votre entreprise"
+                  : "Confirmez votre e-mail"}
               </h1>
               <p className="text-base text-text-muted leading-6">
                 {step === 1
                   ? "Gratuit pour démarrer. Prêt en quelques minutes."
-                  : "Configurez votre entité pour initialiser votre plan comptable SYSCOHADA."}
+                  : step === 2
+                  ? "Configurez votre entité pour initialiser votre plan comptable SYSCOHADA."
+                  : `Saisissez le code à 6 chiffres envoyé à ${formData.email.trim().toLowerCase()}.`}
               </p>
             </div>
 
@@ -442,7 +529,7 @@ export default function RegisterPage() {
 
             {/* ── ÉTAPE 2 : CONFIGURATION ENTREPRISE (SYSCOHADA & DGI) ── */}
             {step === 2 && (
-              <form onSubmit={handleFinalSubmit} className="flex flex-col gap-4">
+              <form onSubmit={handleStep2Submit} className="flex flex-col gap-4">
                 {/* Raison sociale */}
                 <div className="flex flex-col gap-2">
                   <label htmlFor="companyName" className="text-sm font-semibold text-ink">
@@ -558,10 +645,10 @@ export default function RegisterPage() {
                     {loading ? (
                       <>
                         <Loader2 className="w-4 h-4 animate-spin text-ink" />
-                        <span>Création de votre espace en cours...</span>
+                        <span>Envoi du code en cours...</span>
                       </>
                     ) : (
-                      <span>Finaliser mon inscription</span>
+                      <span>Recevoir mon code de vérification</span>
                     )}
                   </button>
 
@@ -573,6 +660,84 @@ export default function RegisterPage() {
                   >
                     <ArrowLeft className="w-4 h-4" />
                     <span>Retour à mes identifiants</span>
+                  </button>
+                </div>
+              </form>
+            )}
+
+            {/* ── ÉTAPE 3 : VÉRIFICATION OTP 6 CHIFFRES ── */}
+            {step === 3 && (
+              <form onSubmit={handleFinalSubmit} className="flex flex-col gap-5">
+                <div className="rounded-lg border border-border bg-background p-4 flex items-start gap-3">
+                  <Mail className="w-5 h-5 text-ink shrink-0 mt-0.5" aria-hidden="true" />
+                  <p className="text-xs text-text-muted leading-relaxed">
+                    Un code confidentiel à 6 chiffres valable 10 minutes vient d&apos;être envoyé à{" "}
+                    <strong className="text-ink">{formData.email.trim().toLowerCase()}</strong>. Vérifiez vos spams si nécessaire.
+                  </p>
+                </div>
+
+                <div className="flex flex-col items-center gap-3 py-2">
+                  <label htmlFor="signup-otp" className="text-sm font-semibold text-ink">
+                    Code de vérification à 6 chiffres
+                  </label>
+                  <InputOTP
+                    id="signup-otp"
+                    maxLength={6}
+                    inputMode="numeric"
+                    value={otpCode}
+                    onChange={(val) => setOtpCode(val.replace(/\D/g, "").slice(0, 6))}
+                    autoFocus
+                  >
+                    <InputOTPGroup className="gap-2 sm:gap-2.5">
+                      {[0, 1, 2, 3, 4, 5].map((idx) => (
+                        <InputOTPSlot
+                          key={idx}
+                          index={idx}
+                          className="h-12 w-11 sm:h-12 sm:w-12 rounded-lg border border-border bg-background text-ink text-lg font-bold tabular-nums first:rounded-lg last:rounded-lg"
+                        />
+                      ))}
+                    </InputOTPGroup>
+                  </InputOTP>
+                </div>
+
+                <div className="flex items-center justify-between text-xs text-text-muted">
+                  <span>Vous n&apos;avez rien reçu ?</span>
+                  <button
+                    type="button"
+                    onClick={handleResendOtp}
+                    disabled={resendCooldown > 0 || loading}
+                    className="font-semibold text-ink hover:underline disabled:opacity-50 cursor-pointer min-h-[44px] inline-flex items-center"
+                  >
+                    {resendCooldown > 0
+                      ? `Renvoyer le code (${resendCooldown} s)`
+                      : "Renvoyer le code"}
+                  </button>
+                </div>
+
+                <div className="flex flex-col gap-3 pt-1">
+                  <button
+                    type="submit"
+                    disabled={loading || otpCode.length !== 6}
+                    className="w-full h-11 min-h-[44px] bg-primary border-2 border-primary text-ink font-semibold text-[15px] rounded-lg hover:bg-primary-hover active:scale-[0.99] transition-all flex items-center justify-center gap-2 shadow-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ink disabled:opacity-60 cursor-pointer"
+                  >
+                    {loading ? (
+                      <>
+                        <Loader2 className="w-4 h-4 animate-spin text-ink" />
+                        <span>Validation et création...</span>
+                      </>
+                    ) : (
+                      <span>Vérifier et créer mon compte</span>
+                    )}
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => setStep(1)}
+                    disabled={loading}
+                    className="w-full h-11 min-h-[44px] border-2 border-ink bg-transparent hover:bg-ink/5 active:scale-[0.99] text-ink font-semibold text-[15px] rounded-lg flex items-center justify-center gap-2 transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary cursor-pointer"
+                  >
+                    <ArrowLeft className="w-4 h-4" />
+                    <span>Modifier mon adresse e-mail</span>
                   </button>
                 </div>
               </form>

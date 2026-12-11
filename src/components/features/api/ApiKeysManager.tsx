@@ -36,6 +36,8 @@ import {
   ShieldAlert,
   Loader2,
   X,
+  ExternalLink,
+  Terminal,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 
@@ -186,6 +188,70 @@ export function ApiKeysManager() {
 
   return (
     <section className="space-y-4 font-sans tabular-nums">
+      {/* Encart explicatif rapide : Comment connecter votre ERP ou Caisse (POS) */}
+      <div className="rounded border border-border bg-background-secondary p-4 space-y-3">
+        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <Terminal className="h-4 w-4 text-ink shrink-0" aria-hidden="true" />
+            <h3 className="text-sm font-semibold text-ink">
+              Comment connecter votre ERP, site e-commerce ou caisse (POS) ?
+            </h3>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <a
+              href="/developers"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="min-h-[36px] px-3 inline-flex items-center gap-1.5 rounded border border-border bg-background text-xs font-semibold text-ink hover:bg-background-secondary transition-colors"
+            >
+              <span>Guide API &amp; exemples</span>
+              <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
+            </a>
+            <a
+              href="/api/v1/openapi.json"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="min-h-[36px] px-3 inline-flex items-center gap-1.5 rounded border border-border bg-background text-xs font-medium text-muted hover:text-ink transition-colors"
+            >
+              <span>OpenAPI 3.1</span>
+              <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
+            </a>
+          </div>
+        </div>
+
+        <ol className="grid grid-cols-1 md:grid-cols-3 gap-3 text-xs text-ink">
+          <li className="rounded border border-border bg-background p-3 space-y-1">
+            <span className="font-semibold text-ink">1. Creez votre cle ci-dessous</span>
+            <p className="text-muted">
+              Utilisez l&apos;onglet <strong>Sandbox (Test)</strong> pour tester sans valeur fiscale, puis basculez sur <strong>Production (Live)</strong> apres verification e-MECeF.
+            </p>
+          </li>
+          <li className="rounded border border-border bg-background p-3 space-y-1.5">
+            <span className="font-semibold text-ink">2. Renseignez l&apos;URL dans votre ERP</span>
+            <div className="flex items-center justify-between gap-2 rounded border border-border bg-background-secondary px-2 py-1">
+              <code className="font-mono text-[11px] text-ink truncate">https://ceilow.com/api/v1</code>
+              <button
+                type="button"
+                onClick={async () => {
+                  await navigator.clipboard?.writeText("https://ceilow.com/api/v1");
+                  toast.success("URL de base API copiee.");
+                }}
+                className="text-muted hover:text-ink shrink-0 cursor-pointer"
+                title="Copier l'URL de base"
+              >
+                <Copy className="h-3.5 w-3.5" aria-hidden="true" />
+              </button>
+            </div>
+          </li>
+          <li className="rounded border border-border bg-background p-3 space-y-1">
+            <span className="font-semibold text-ink">3. Ajoutez l&apos;en-tete Bearer</span>
+            <p className="text-muted">
+              Chaque requete HTTP doit inclure <code className="font-mono text-[11px] text-ink">Authorization: Bearer clw_...</code> (+ <code className="font-mono text-[11px] text-ink">Idempotency-Key</code> en POST).
+            </p>
+          </li>
+        </ol>
+      </div>
+
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
         <div>
           <h3 className="text-base font-semibold text-ink">Cles d&apos;acces API (v1)</h3>

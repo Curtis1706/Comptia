@@ -8,6 +8,8 @@ import {
 import { CreateInvoiceSchema } from "@/lib/validators";
 import { InvoiceService } from "@/lib/services/invoice.service";
 
+export const maxDuration = 60;
+
 /**
  * GET /api/invoices
  */

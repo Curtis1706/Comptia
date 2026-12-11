@@ -4,6 +4,8 @@ import { runWithIdempotency } from "@/lib/idempotency";
 import { V1InvoiceConvertSchema } from "@/lib/validators/api-v1";
 import { InvoiceService, serializeInvoiceV1 } from "@/lib/services/invoice.service";
 
+export const maxDuration = 60;
+
 export async function POST(req: Request, context: { params: Promise<{ id: string }> }) {
   const { id } = await context.params;
   return withApiV1Handler(

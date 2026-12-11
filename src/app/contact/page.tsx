@@ -16,6 +16,7 @@ import {
 import { PublicHeader } from "@/components/layout/PublicHeader";
 import { PublicFooter } from "@/components/layout/PublicFooter";
 import { trackEvent } from "@/lib/analytics";
+import { toast } from "sonner";
 import {
   Breadcrumb,
   BreadcrumbItem,
@@ -38,17 +39,41 @@ export default function ContactPage() {
   const [submitted, setSubmitted] = useState(false);
   const [openFaqIndex, setOpenFaqIndex] = useState<number | null>(null);
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setIsSubmitting(true);
-    setTimeout(() => {
+    try {
+      const resp = await fetch("/api/contact", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        credentials: "include",
+        body: JSON.stringify({
+          kind: "contact",
+          nom: formData.nom,
+          entreprise: formData.entreprise,
+          email: formData.email,
+          telephone: formData.telephone,
+          sujet: formData.sujet,
+          message: formData.message,
+        }),
+      });
+      const result = await resp.json();
+      if (!resp.ok || !result.success) {
+        toast.error(result.error || "Impossible d'envoyer votre message pour le moment.");
+        return;
+      }
+
       trackEvent("generate_lead", {
         lead_source: "contact_form",
         subject: formData.sujet,
       });
-      setIsSubmitting(false);
+      toast.success("Message transmis avec succès à notre équipe !");
       setSubmitted(true);
-    }, 1200);
+    } catch {
+      toast.error("Erreur réseau lors de l'envoi. Veuillez réessayer.");
+    } finally {
+      setIsSubmitting(false);
+    }
   };
 
   const toggleFaq = (index: number) => {

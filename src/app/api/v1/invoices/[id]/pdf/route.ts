@@ -2,6 +2,8 @@ import { NextResponse } from "next/server";
 import { withApiV1Handler } from "@/lib/api-v1-auth";
 import { PdfService } from "@/lib/services/pdf.service";
 
+export const maxDuration = 60;
+
 export async function GET(req: Request, context: { params: Promise<{ id: string }> }) {
   const { id } = await context.params;
   return withApiV1Handler(

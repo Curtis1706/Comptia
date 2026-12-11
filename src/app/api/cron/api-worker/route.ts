@@ -6,6 +6,8 @@ import { MecefStateMachineService } from "@/lib/services/mecef-state-machine.ser
 import { WebhookOutboxService } from "@/lib/services/webhook-outbox.service";
 import { purgeInactiveSandboxes } from "@/lib/services/sandbox-provisioner.service";
 
+export const maxDuration = 60;
+
 /**
  * Worker Cron execute toutes les 1 minute par Vercel Cron :
  * 1. Reconciliation factures DGI e-MECeF en attente (submitted / unknown / submitting)

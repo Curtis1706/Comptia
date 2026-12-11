@@ -2,6 +2,8 @@ import { requirePermission } from "@/lib/require-permission";
 import { successJson, handleServiceError } from "@/lib/api-response";
 import { InvoiceService } from "@/lib/services/invoice.service";
 
+export const maxDuration = 60;
+
 export async function POST(req: Request, context: { params: Promise<{ id: string }> }) {
   const permCheck = await requirePermission(req, "invoices", "write");
   if (!permCheck.ok) return permCheck.response;

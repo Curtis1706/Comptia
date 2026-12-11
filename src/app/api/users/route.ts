@@ -1,3 +1,4 @@
+import { after } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { requirePermission } from "@/lib/require-permission";
 import {
@@ -8,6 +9,8 @@ import {
   handlePrismaError,
 } from "@/lib/api-response";
 import { InviteUserSchema, PaginationSchema } from "@/lib/validators";
+import { ROLE_LABELS, type UserRole } from "@/lib/permissions";
+import { sendUserInvitationEmail } from "@/lib/email";
 import { logAction } from "@/lib/audit";
 import bcrypt from "bcryptjs";
 
@@ -104,6 +107,25 @@ export async function POST(req: Request) {
       entity_id: newUser.id,
       details: { email, name, role },
     });
+
+    const inviteTask = async () => {
+      const company = await prisma.company.findUnique({
+        where: { id: user.company_id },
+        select: { name: true },
+      });
+      await sendUserInvitationEmail({
+        to: newUser.email,
+        name: newUser.name,
+        companyName: company?.name || "Votre entreprise",
+        roleLabel: ROLE_LABELS[role as UserRole] || role,
+        invitedByName: user.name || "Votre administrateur",
+      });
+    };
+    try {
+      after(inviteTask);
+    } catch {
+      void inviteTask();
+    }
 
     return successJson(newUser, "Utilisateur créé avec succès", 201);
   } catch (err) {

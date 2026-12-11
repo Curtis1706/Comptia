@@ -20,10 +20,18 @@ const connectionString =
   process.env.DATABASE_URL ||
   process.env.DATABASE_URL_UNPOOLED ||
   process.env.POSTGRES_PRISMA_URL ||
-  process.env.POSTGRES_URL ||
-  "postgresql://neondb_owner:npg_4fun8SPEvsjm@ep-odd-darkness-aq35f4pq.c-8.us-east-1.aws.neon.tech/neondb?sslmode=require";
+  process.env.POSTGRES_URL;
 
-const pool = new pg.Pool({ connectionString });
+if (!connectionString) {
+  throw new Error("Variable DATABASE_URL manquante dans .env / .env.local");
+}
+
+const pool = new pg.Pool({
+  connectionString,
+  ssl: /sslmode=(require|verify-ca|verify-full|no-verify)/i.test(connectionString)
+    ? { rejectUnauthorized: false }
+    : undefined,
+});
 const adapter = new PrismaPg(pool);
 const prisma = new PrismaClient({ adapter });
 

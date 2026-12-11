@@ -2,6 +2,8 @@ import { requirePermission } from "@/lib/require-permission";
 import { successJson, handleServiceError } from "@/lib/api-response";
 import { InvoiceService } from "@/lib/services/invoice.service";
 
+export const maxDuration = 60;
+
 /**
  * POST /api/invoices/[id]/validate
  * Finalizes an invoice, its associated journal entry, and triggers e-MECeF normalization.

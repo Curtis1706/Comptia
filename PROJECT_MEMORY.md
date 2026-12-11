@@ -2,6 +2,28 @@
 
 Ce document trace l'historique continu des actions, décisions techniques et orientations du projet Ceilow (SaaS comptable, fiscal et social Bénin / SYSCOHADA).
 
+### 2026-12-11 : Intégration Emails Transactionnels Resend (`ceilow.com`)
+- **Ce qui a été fait** :
+  - Ajout de `RESEND_API_KEY`, `EMAIL_FROM` (`Ceilow <noreply@ceilow.com>`) et `CONTACT_ALERT_EMAIL` dans `.env` et `.env.example`, puis création du service centralisé `src/lib/email.ts` (API REST Resend avec échappement HTML, timeout 10s, non-bloquant et logs structurés).
+  - Câblage de 5 flux réels :
+    1. Bienvenue à l'inscription (`src/app/api/auth/register/route.ts` via `after()`).
+    2. Réinitialisation de mot de passe complète sur la table `PasswordResetToken` (`/api/auth/forgot-password`, `/api/auth/reset-password`, modale sur `/login`, page dédiée `/reset-password` avec `layout.tsx` `noindex` et incrément `session_version`).
+    3. Invitation collaborateur (`src/app/api/users/route.ts` via `after()`).
+    4. Alerte critique e-MECeF DGI vers les `owner`/`admin` en environnement `live` avec cooldown 30 min (`src/lib/services/mecef-state-machine.service.ts`).
+    5. Réception des demandes `/contact` et `/demo` via `/api/contact` (remplacement des anciens `setTimeout` factices).
+
+### 2026-12-11 : Migration PostgreSQL Neon vers Coolify (`191.218.165.180:5435`) & correctif SSL Prisma
+- **Ce qui a été fait** :
+  - Migration intégrale du schéma (31 enums, 36 tables, 77 contraintes, 136 index, 1 fonction/trigger `AdminAuditLog`) et des 1 396 lignes depuis Neon vers PostgreSQL 17.12 Coolify avec vérification 0 écart sur les 36 tables.
+  - Correctif dans `src/lib/prisma.ts` (`resolvePoolSsl`) : suppression du `ssl: { rejectUnauthorized: false }` forcé en `production` afin que `pg.Pool` se connecte aux instances PostgreSQL sans TLS (Coolify), tout en conservant le support `sslmode=require` / `DATABASE_SSL=true`.
+  - Mise à jour de `DATABASE_URL` et `DATABASE_URL_UNPOOLED` dans `.env`, ajout des clés de chiffrement/sécurité (`MECEF_ENCRYPTION_KEY`, `WEBHOOK_ENCRYPTION_KEY`, `CEILOW_KMS_MASTER_KEY`, `API_KEY_PEPPER`, `CRON_SECRET`, `PLATFORM_MAINTENANCE_MODE`) et application contrôlée de `20261210_public_api_v1` sur la nouvelle base.
+  - Suppression des URLs Neon codées en dur dans `prisma/scripts/{cleanup-zero-entries,fix-nonpostable-entries,promote-owners}.ts` et dimensionnement du pool (`max`, `idleTimeoutMillis`, `connectionTimeoutMillis`) dans `src/lib/prisma.ts`.
+
+### 2026-12-11 : Sécurisation `maxDuration = 60` sur les routes DGI, PDF et Cron
+- **Ce qui a été fait** : Ajout de `export const maxDuration = 60;` sur 12 routes API critiques (`/api/cron/api-worker`, `/api/invoices`, `/api/invoices/[id]/{validate,retry-mecef,convert}`, `/api/settings/mecef/test`, `/api/v1/company/mecef/test`, `/api/v1/invoices`, `/api/v1/invoices/[id]/{validate,retry-mecef,convert,pdf}`).
+- **Pourquoi** : Protéger les appels DGI e-MECeF séquentiels (`POST` + `PUT /confirm`), la génération PDF et les lots Cron contre les timeouts 10s sur Vercel (Fluid Compute activé).
+- **Reste à faire** : Compléter `MECEF_ENCRYPTION_KEY`, `WEBHOOK_ENCRYPTION_KEY`, `CEILOW_KMS_MASTER_KEY`, `API_KEY_PEPPER`, `CRON_SECRET` et les 5 variables `S3_*` sur Vercel + appliquer `migration.sql` sur Neon.
+
 ### 2026-12-10 : Suppression de `vercel.json` (Cron géré exclusivement par Uptime Kuma sur Coolify)
 - **Ce qui a été fait** : Suppression du fichier `vercel.json` qui contenait uniquement la règle cron `/api/cron/api-worker`.
 - **Pourquoi / Décision** : L'utilisateur est sur le plan Vercel gratuit (Hobby) et déclenche désormais `GET https://ceilow.com/api/cron/api-worker` toutes les 60 secondes directement via Uptime Kuma (auto-hébergé sur Coolify) avec `Authorization: Bearer <CRON_SECRET>`, évitant toute consommation de quota cron Vercel.

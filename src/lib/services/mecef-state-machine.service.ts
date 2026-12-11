@@ -19,6 +19,7 @@ import { logger } from "@/lib/observability/logger";
 import { AccountingService } from "@/lib/services/accounting.service";
 import { PdfService } from "@/lib/services/pdf.service";
 import { enqueueWebhookEvent } from "@/lib/services/webhook-outbox.service";
+import { sendMecefAlertEmail } from "@/lib/email";
 
 const SYNC_BUDGET_MS = 15_000;
 
@@ -269,6 +270,15 @@ export class MecefStateMachineService {
 
         return upd;
       });
+
+      if (params.environment === "live") {
+        void sendMecefAlertEmail({
+          companyId: params.companyId,
+          companyName: invoice.company?.name,
+          invoiceRef: failed.reference,
+          errorMessage: failed.mecef_last_error || "Rejet DGI e-MECeF",
+        }).catch(() => {});
+      }
 
       return { state: "failed", invoice: failed, timedOutOrAsync: false };
     }

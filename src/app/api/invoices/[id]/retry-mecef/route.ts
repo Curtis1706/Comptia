@@ -2,6 +2,8 @@ import { requirePermission } from "@/lib/require-permission";
 import { successJson, errorResponse, handleServiceError } from "@/lib/api-response";
 import { MecefStateMachineService } from "@/lib/services/mecef-state-machine.service";
 
+export const maxDuration = 60;
+
 /**
  * POST /api/invoices/[id]/retry-mecef
  * Relance la normalisation e-MECeF (sans jamais recréer POST /invoice si mecef_uid existe).

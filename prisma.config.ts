@@ -1,4 +1,4 @@
-// Prisma v7 configuration — Neon PostgreSQL (serverless + pooling)
+// Prisma v7 configuration — PostgreSQL
 import "dotenv/config";
 import { defineConfig } from "prisma/config";
 

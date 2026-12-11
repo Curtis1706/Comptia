@@ -13,9 +13,28 @@ const connectionString =
   process.env.POSTGRES_PRISMA_URL ||
   process.env.POSTGRES_URL;
 
+function resolvePoolSsl(url?: string): pg.PoolConfig["ssl"] {
+  if (!url) return undefined;
+  const sslEnv = process.env.DATABASE_SSL?.trim().toLowerCase();
+  if (sslEnv === "false" || sslEnv === "disable" || /sslmode=disable/i.test(url)) {
+    return false;
+  }
+  if (
+    sslEnv === "true" ||
+    sslEnv === "require" ||
+    /sslmode=(require|verify-ca|verify-full|no-verify)/i.test(url)
+  ) {
+    return { rejectUnauthorized: false };
+  }
+  return undefined;
+}
+
 const pool = new pg.Pool({
   connectionString,
-  ssl: process.env.NODE_ENV === "production" ? { rejectUnauthorized: false } : undefined,
+  ssl: resolvePoolSsl(connectionString),
+  max: Number(process.env.DATABASE_POOL_MAX || (process.env.VERCEL ? 5 : 10)),
+  idleTimeoutMillis: 10_000,
+  connectionTimeoutMillis: 10_000,
 });
 const adapter = new PrismaPg(pool);
 

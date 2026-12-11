@@ -3,6 +3,8 @@ import { successJson, handleServiceError } from "@/lib/api-response";
 import { MecefStateMachineService } from "@/lib/services/mecef-state-machine.service";
 import { logAction } from "@/lib/audit";
 
+export const maxDuration = 60;
+
 export async function POST(req: Request) {
   const check = await requireSettingsOwnerOrAdmin(req);
   if (!check.ok) return check.response;

@@ -165,7 +165,28 @@ function DemoContent() {
     setLoading(true);
 
     try {
-      await new Promise((resolve) => setTimeout(resolve, 800));
+      const resp = await fetch("/api/contact", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        credentials: "include",
+        body: JSON.stringify({
+          kind: "demo",
+          nom: `${formData.prenom.trim()} ${formData.nom.trim()}`,
+          entreprise: formData.entreprise.trim(),
+          email: formData.email.trim(),
+          telephone: formData.telephone.trim(),
+          sujet: "Demande de démonstration guidée",
+          secteur: formData.secteur,
+          tailleEquipe: formData.tailleEquipe,
+          message: formData.message.trim(),
+        }),
+      });
+      const result = await resp.json();
+      if (!resp.ok || !result.success) {
+        toast.error(result.error || "Impossible d'envoyer la demande pour le moment.");
+        return;
+      }
+
       trackEvent("generate_lead", {
         lead_source: "demo_form",
         company_sector: formData.secteur,

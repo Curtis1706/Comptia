@@ -7,6 +7,14 @@ import Link from "next/link";
 import Image from "next/image";
 import { ArrowLeft, Eye, EyeOff, Loader2, AlertCircle } from "lucide-react";
 import { toast } from "sonner";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
 
 interface LoginQueryState {
   callbackUrl: string;
@@ -45,6 +53,9 @@ function LoginForm() {
 
   const [loading, setLoading] = useState(false);
   const [showPassword, setShowPassword] = useState(false);
+  const [forgotOpen, setForgotOpen] = useState(false);
+  const [forgotEmail, setForgotEmail] = useState("");
+  const [forgotLoading, setForgotLoading] = useState(false);
   const [formData, setFormData] = useState({
     email: "",
     password: "",
@@ -88,7 +99,41 @@ function LoginForm() {
   };
 
   const handleForgotPassword = () => {
-    toast.info("Pour réinitialiser votre mot de passe, veuillez vous rapprocher de l'administrateur de votre entreprise ou contacter le support Ceilow.");
+    setForgotEmail(formData.email.trim());
+    setForgotOpen(true);
+  };
+
+  const handleForgotSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const targetEmail = forgotEmail.trim().toLowerCase();
+    if (!targetEmail) {
+      toast.error("Veuillez saisir votre adresse e-mail.");
+      return;
+    }
+
+    setForgotLoading(true);
+    try {
+      const resp = await fetch("/api/auth/forgot-password", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        credentials: "include",
+        body: JSON.stringify({ email: targetEmail }),
+      });
+      const result = await resp.json();
+      if (!resp.ok || !result.success) {
+        toast.error(result.error || "Impossible d'envoyer le lien de réinitialisation.");
+        return;
+      }
+      toast.success(
+        result.message ||
+          "Si un compte actif correspond à cette adresse e-mail, un lien de réinitialisation vient d'être envoyé."
+      );
+      setForgotOpen(false);
+    } catch {
+      toast.error("Erreur réseau lors de la demande de réinitialisation.");
+    } finally {
+      setForgotLoading(false);
+    }
   };
 
   return (
@@ -275,6 +320,57 @@ function LoginForm() {
           © 2026 Ceilow · Confidentialité et mentions légales · Contact
         </p>
       </div>
+
+      <Dialog open={forgotOpen} onOpenChange={setForgotOpen}>
+        <DialogContent className="bg-background border-border text-ink sm:max-w-[420px]">
+          <DialogHeader>
+            <DialogTitle className="text-ink">Réinitialiser votre mot de passe</DialogTitle>
+            <DialogDescription className="text-text-muted">
+              Saisissez votre adresse e-mail professionnelle pour recevoir un lien sécurisé valable 1 heure.
+            </DialogDescription>
+          </DialogHeader>
+          <form onSubmit={handleForgotSubmit} className="space-y-4">
+            <div className="space-y-1.5">
+              <label htmlFor="forgot-email" className="text-sm font-medium text-ink block">
+                Adresse e-mail
+              </label>
+              <input
+                id="forgot-email"
+                type="email"
+                value={forgotEmail}
+                onChange={(e) => setForgotEmail(e.target.value)}
+                placeholder="nom@entreprise.com"
+                required
+                autoFocus
+                className="w-full h-11 px-3.5 text-sm text-ink bg-background border border-border rounded-lg outline-none focus:border-ink focus:ring-2 focus:ring-primary/40"
+              />
+            </div>
+            <DialogFooter className="gap-2 sm:gap-2">
+              <button
+                type="button"
+                onClick={() => setForgotOpen(false)}
+                className="h-10 min-h-[44px] px-4 rounded-lg border border-border text-sm font-medium text-ink hover:bg-background-secondary cursor-pointer"
+              >
+                Annuler
+              </button>
+              <button
+                type="submit"
+                disabled={forgotLoading}
+                className="h-10 min-h-[44px] px-4 rounded-lg bg-primary text-ink text-sm font-semibold inline-flex items-center justify-center gap-2 disabled:opacity-60 cursor-pointer"
+              >
+                {forgotLoading ? (
+                  <>
+                    <Loader2 className="w-4 h-4 animate-spin" />
+                    <span>Envoi...</span>
+                  </>
+                ) : (
+                  <span>Envoyer le lien</span>
+                )}
+              </button>
+            </DialogFooter>
+          </form>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }

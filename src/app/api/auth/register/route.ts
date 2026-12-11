@@ -1,10 +1,11 @@
-import { NextRequest, NextResponse } from "next/server";
+import { NextRequest, NextResponse, after } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { successJson, errorResponse, zodErrorResponse, handlePrismaError } from "@/lib/api-response";
 import { RegisterSchema } from "@/lib/validators";
 import { logAction } from "@/lib/audit";
 import { rateLimit, RATE_LIMITS, getClientIp } from "@/lib/rate-limit";
 import { seedAccountsForCompany } from "@/lib/syscohada-seed";
+import { sendWelcomeEmail } from "@/lib/email";
 import bcrypt from "bcryptjs";
 
 /**
@@ -103,6 +104,20 @@ export async function POST(req: NextRequest) {
       new_data: { company: result.company },
       ip_address: ip,
     });
+
+    const welcomeTask = async () => {
+      await sendWelcomeEmail({
+        to: result.user.email,
+        name: result.user.name,
+        companyName: result.company.name,
+        ifu: result.company.ifu,
+      });
+    };
+    try {
+      after(welcomeTask);
+    } catch {
+      void welcomeTask();
+    }
 
     return successJson(
       { user: result.user, company: result.company },

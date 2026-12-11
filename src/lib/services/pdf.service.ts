@@ -30,7 +30,10 @@ export class PdfService {
       throw new ApiV1DomainError("Facture introuvable", "RESOURCE_NOT_FOUND", 404);
     }
 
-    const isSandbox = Boolean(invoice.company?.is_sandbox_tenant);
+    const isSimulatedCode =
+      typeof invoice.mecef_dgi_code === "string" &&
+      invoice.mecef_dgi_code.startsWith("SIM1-");
+    const isSandbox = Boolean(invoice.company?.is_sandbox_tenant || isSimulatedCode);
     const filename = `${invoice.reference}.pdf`;
     const isConfirmed =
       invoice.mecef_state === "confirmed" || invoice.mecef_status === "normalized";

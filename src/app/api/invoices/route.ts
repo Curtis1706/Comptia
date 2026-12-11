@@ -1,3 +1,4 @@
+import { prisma } from "@/lib/prisma";
 import { requirePermission } from "@/lib/require-permission";
 import {
   successJson,
@@ -57,6 +58,16 @@ export async function POST(req: Request) {
     if (!parsed.success) return zodErrorResponse(parsed.error);
 
     const data = parsed.data;
+    const companyMecef = await prisma.company.findUnique({
+      where: { id: user.company_id },
+      select: { mecef_token_encrypted: true, is_sandbox_tenant: true },
+    });
+    const hasMecefToken = Boolean(
+      companyMecef?.mecef_token_encrypted || companyMecef?.is_sandbox_tenant
+    );
+    const shouldNormalize =
+      hasMecefToken && (data.type === "invoice" || data.type === "credit_note");
+
     const result = await InvoiceService.create(
       {
         companyId: user.company_id,
@@ -89,20 +100,24 @@ export async function POST(req: Request) {
         mecef_uid: data.mecef_uid,
         mecef_dgi_code: data.mecef_dgi_code,
         mecef_nim: data.mecef_nim,
-        mecef_status: data.mecef_status,
-        auto_normalize: data.type === "invoice" || data.type === "credit_note",
+        mecef_status: shouldNormalize ? data.mecef_status : "draft",
+        auto_normalize: shouldNormalize,
         normalization_mode: "sync",
       },
       {
         createDraftAccountingEntryImmediately: true,
-        requireCompanyMecefTokenInLive: false,
+        requireCompanyMecefTokenInLive: true,
       }
     );
 
-    const isConfirmed = result.invoice?.mecef_state === "confirmed" || result.invoice?.mecef_status === "normalized";
+    const isConfirmed =
+      result.invoice?.mecef_state === "confirmed" ||
+      result.invoice?.mecef_status === "normalized";
     const msg =
       data.type === "quote"
-        ? "Facture créée avec succès"
+        ? "Devis créé avec succès"
+        : !hasMecefToken
+        ? "Facture enregistrée en brouillon (non certifiée DGI). Configurez votre jeton dans Paramètres > Certification e-MECeF pour la normaliser."
         : isConfirmed
         ? "Facture créée et normalisée e-MECeF avec succès"
         : "Facture créée (en attente de normalisation e-MECeF)";

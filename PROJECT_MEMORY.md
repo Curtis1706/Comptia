@@ -2,6 +2,15 @@
 
 Ce document trace l'historique continu des actions, décisions techniques et orientations du projet Ceilow (SaaS comptable, fiscal et social Bénin / SYSCOHADA).
 
+### 2026-12-11 : Parité stricte Web vs API v1 sur le jeton DGI e-MECeF (zéro simulation silencieuse en Live)
+- **Ce qui a été fait** :
+  - Passage à `requireCompanyTokenInLive: true` sur les routes Web [`POST /api/invoices/[id]/validate`](file:///c:/Projects/brightbook-studio/src/app/api/invoices/%5Bid%5D/validate/route.ts), [`POST /api/invoices/[id]/retry-mecef`](file:///c:/Projects/brightbook-studio/src/app/api/invoices/%5Bid%5D/retry-mecef/route.ts), [`POST /api/invoices/[id]/convert`](file:///c:/Projects/brightbook-studio/src/app/api/invoices/%5Bid%5D/convert/route.ts), [`POST /api/invoices`](file:///c:/Projects/brightbook-studio/src/app/api/invoices/route.ts) et sur le worker cron [`reconcilePendingInvoices`](file:///c:/Projects/brightbook-studio/src/lib/services/mecef-state-machine.service.ts).
+  - Sans jeton DGI configuré sur l'entreprise, les créations/conversions Web enregistrent proprement en **brouillon (`draft`)** sans appeler le simulateur `SIM1-...`, et toute validation/certification retourne `422 MECEF_NOT_CONFIGURED`.
+  - Exposition de `mecef_configured` dans [`GET /api/invoices/stats`](file:///c:/Projects/brightbook-studio/src/app/api/invoices/stats/route.ts) et [`GET /api/company`](file:///c:/Projects/brightbook-studio/src/app/api/company/route.ts) (avec retrait du champ chiffré `mecef_token_encrypted` de la réponse `/api/company`).
+  - Ajout d'un bandeau permanent d'alerte dans [`Facturation.tsx`](file:///c:/Projects/brightbook-studio/src/views/Facturation.tsx), distinction badge `warning` (`Simulation (non DGI)`) pour tout code `SIM1-...`, alerte explicite dans [`InvoiceModal.tsx`](file:///c:/Projects/brightbook-studio/src/components/invoices/InvoiceModal.tsx) et déclenchement systématique du filigrane `SIMULATION — SANS VALEUR FISCALE` dans [`InvoicePDF.tsx`](file:///c:/Projects/brightbook-studio/src/lib/pdf-templates/InvoicePDF.tsx) et [`PdfService`](file:///c:/Projects/brightbook-studio/src/lib/services/pdf.service.ts).
+  - Ajout d'un test dédié sur les codes `SIM1-...` dans [`us1-invoicing-mecef.test.ts`](file:///c:/Projects/brightbook-studio/src/test/api-v1/us1-invoicing-mecef.test.ts).
+- **Pourquoi / Décision** : Éviter qu'un abonné Web sans jeton DGI configuré ne valide par erreur des factures `SIM1-...` affichées comme certifiées lorsque `MECEF_MODE="simulation"` est actif sur l'hébergeur, et aligner le comportement réel sur la promesse affichée dans `MecefDiagnostic.tsx`.
+
 ### 2026-12-11 : Intégration Emails Transactionnels Resend (`ceilow.com`)
 - **Ce qui a été fait** :
   - Ajout de `RESEND_API_KEY`, `EMAIL_FROM` (`Ceilow <noreply@ceilow.com>`) et `CONTACT_ALERT_EMAIL` dans `.env` et `.env.example`, puis création du service centralisé `src/lib/email.ts` (API REST Resend avec échappement HTML, timeout 10s, non-bloquant et logs structurés).

@@ -36,7 +36,16 @@ export async function GET(req: Request) {
     const company = await prisma.company.findUnique({
       where: { id: user.company_id },
     });
-    return NextResponse.json(successResponse(company));
+    if (!company) {
+      return errorResponse("Entreprise non trouvée", 404);
+    }
+    const { mecef_token_encrypted, ...safeCompany } = company;
+    return NextResponse.json(
+      successResponse({
+        ...safeCompany,
+        mecef_configured: Boolean(mecef_token_encrypted || company.is_sandbox_tenant),
+      })
+    );
   } catch (err) {
     return handlePrismaError(err);
   }

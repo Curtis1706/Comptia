@@ -25,7 +25,7 @@ export async function POST(req: Request, context: { params: Promise<{ id: string
       id,
       {
         mode: "sync",
-        requireCompanyTokenInLive: false,
+        requireCompanyTokenInLive: true,
       }
     );
 

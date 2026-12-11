@@ -15,7 +15,7 @@ export async function GET(req: Request) {
   try {
     const companyId = user.company_id;
 
-    const [stats, unpaidStats] = await Promise.all([
+    const [stats, unpaidStats, countsByStatus, companyMecef] = await Promise.all([
       prisma.invoice.aggregate({
         where: {
           company_id: companyId,
@@ -34,13 +34,21 @@ export async function GET(req: Request) {
         _sum: { total_ttc: true },
         _count: { id: true },
       }),
+      prisma.invoice.groupBy({
+        by: ["status"],
+        where: { company_id: companyId, type: "invoice" },
+        _count: { id: true },
+      }),
+      prisma.company.findUnique({
+        where: { id: companyId },
+        select: {
+          mecef_token_encrypted: true,
+          mecef_nim_configured: true,
+          mecef_verified_at: true,
+          is_sandbox_tenant: true,
+        },
+      }),
     ]);
-
-    const countsByStatus = await prisma.invoice.groupBy({
-      by: ["status"],
-      where: { company_id: companyId, type: "invoice" },
-      _count: { id: true },
-    });
 
     const statusCounts: Record<string, number> = {};
     countsByStatus.forEach((s) => {
@@ -55,6 +63,11 @@ export async function GET(req: Request) {
       unpaid_amount: toNumber(unpaidStats._sum.total_ttc),
       unpaid_count: unpaidStats._count.id,
       status_counts: statusCounts,
+      mecef_configured: Boolean(
+        companyMecef?.mecef_token_encrypted || companyMecef?.is_sandbox_tenant
+      ),
+      mecef_nim: companyMecef?.mecef_nim_configured || null,
+      mecef_verified_at: companyMecef?.mecef_verified_at || null,
     });
   } catch (err) {
     return handlePrismaError(err);

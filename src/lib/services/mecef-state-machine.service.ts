@@ -483,7 +483,7 @@ export class MecefStateMachineService {
           invoiceId: inv.id,
           environment: inv.company.is_sandbox_tenant ? "test" : "live",
           mode: "sync",
-          requireCompanyTokenInLive: false,
+          requireCompanyTokenInLive: !inv.company.is_sandbox_tenant,
         });
         if (res.state === "confirmed") confirmed++;
         else if (res.state === "failed") failed++;

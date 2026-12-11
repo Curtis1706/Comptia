@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useState, useEffect, useMemo } from "react";
+import Link from "next/link";
 import { useSearchParams, useRouter, usePathname } from "next/navigation";
 import {
   Plus,
@@ -269,6 +270,8 @@ export const Facturation = () => {
     toast.success("Export CSV téléchargé avec succès");
   };
 
+  const isMecefConfigured = stats?.mecef_configured ?? true;
+
   return (
     <div className="space-y-space-md">
       {/* 1. EN-TÊTE DE LA PAGE */}
@@ -301,6 +304,31 @@ export const Facturation = () => {
           </PermissionGate>
         </div>
       </section>
+
+      {!statsLoading && stats && !isMecefConfigured && (
+        <aside
+          role="alert"
+          className="bg-warning/15 border border-warning/40 rounded-xl px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs text-ink"
+        >
+          <div className="flex items-start sm:items-center gap-2.5">
+            <AlertTriangle className="w-4 h-4 text-warning shrink-0 mt-0.5 sm:mt-0" aria-hidden="true" />
+            <div>
+              <p className="font-semibold text-ink">
+                Jeton e-MECeF DGI non configuré : certification fiscale désactivée
+              </p>
+              <p className="text-muted mt-0.5">
+                Vos factures restent enregistrées en brouillon (sans valeur fiscale DGI) tant que votre jeton n&apos;est pas configuré. Les devis et brouillons restent disponibles.
+              </p>
+            </div>
+          </div>
+          <Link
+            href="/parametres?tab=mecef"
+            className="inline-flex items-center justify-center min-h-[44px] sm:min-h-[36px] px-3.5 py-2 rounded-lg bg-background border border-border text-ink font-semibold hover:bg-background-secondary transition-colors shrink-0"
+          >
+            Configurer e-MECeF
+          </Link>
+        </aside>
+      )}
 
       {/* 2. GRILLE DES 4 CARTES KPI STATISTIQUES (Composant StatsCard issu de 21st.dev id: 7841) */}
       <section
@@ -772,6 +800,14 @@ export const Facturation = () => {
 
               {selectedInvoiceDetail.mecef_dgi_code ? (
                 <div className="space-y-2">
+                  {selectedInvoiceDetail.mecef_dgi_code.startsWith("SIM1-") && (
+                    <div className="p-2.5 rounded-lg bg-warning/15 border border-warning/40 text-xs text-ink flex items-start gap-2">
+                      <AlertTriangle className="w-4 h-4 text-warning shrink-0 mt-0.5" aria-hidden="true" />
+                      <span>
+                        Mode Simulation (sans valeur fiscale DGI) : configurez votre jeton dans Paramètres → Certification e-MECeF pour émettre des factures certifiées.
+                      </span>
+                    </div>
+                  )}
                   <div className="p-space-sm rounded-lg bg-background-secondary border border-border">
                     <p className="text-[11px] font-semibold text-text-muted uppercase mb-1">
                       Code DGI e-MECeF (24 caractères)
@@ -913,6 +949,22 @@ function MecefCertificationBadge({
   }
 
   if (invoice.mecef_status === "normalized") {
+    const isSimulated =
+      typeof invoice.mecef_dgi_code === "string" &&
+      invoice.mecef_dgi_code.startsWith("SIM1-");
+
+    if (isSimulated) {
+      return (
+        <span
+          className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10px] font-bold bg-warning/20 text-ink border border-warning/30 uppercase"
+          title="Mode Simulation (sans valeur fiscale DGI) — configurez votre jeton dans Paramètres > e-MECeF"
+        >
+          <AlertTriangle className="w-3 h-3 text-warning" aria-hidden="true" />
+          <span>Simulation (non DGI)</span>
+        </span>
+      );
+    }
+
     return (
       <span
         className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10px] font-bold bg-success/20 text-ink uppercase"

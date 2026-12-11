@@ -20,7 +20,7 @@ export async function POST(req: Request, context: { params: Promise<{ id: string
       invoiceId: id,
       environment: "live",
       mode: "sync",
-      requireCompanyTokenInLive: false,
+      requireCompanyTokenInLive: true,
     });
 
     if (outcome.state === "failed") {

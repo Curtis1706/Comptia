@@ -328,7 +328,19 @@ export const InvoiceModal = ({
 
       const result = await res.json();
       if (result.success) {
-        toast.success(`${typeLabel} créée et normalisée e-MECeF`);
+        const isConfirmed =
+          result.data?.mecef_state === "confirmed" ||
+          result.data?.mecef_status === "normalized";
+        if (values.type === "quote") {
+          toast.success(result.message || "Devis créé avec succès");
+        } else if (isConfirmed) {
+          toast.success(result.message || `${typeLabel} créée et normalisée e-MECeF`);
+        } else {
+          toast.info(
+            result.message ||
+              `${typeLabel} enregistrée en brouillon. Configurez votre jeton DGI pour la certifier.`
+          );
+        }
         onSuccess(result.data);
         onClose();
         form.reset();
@@ -1056,7 +1068,11 @@ export const InvoiceModal = ({
                   <div className="mt-2 pt-2 border-t border-border flex items-center gap-2 text-[11px] text-text-muted">
                     <ShieldCheck className="w-4 h-4 text-ink shrink-0" />
                     <span>
-                      À la confirmation, la facture sera enregistrée dans le grand livre et transmise aux serveurs DGI pour attribution du code e-MECeF et QR Code sécurisé.
+                      {currentType === "quote"
+                        ? "Ce devis sera enregistré sans appel aux serveurs DGI."
+                        : company && company.mecef_configured === false
+                        ? "Jeton e-MECeF DGI non configuré : ce document sera enregistré en brouillon (sans valeur fiscale DGI). Configurez votre jeton dans Paramètres > Certification e-MECeF."
+                        : "À la confirmation, la facture sera enregistrée dans le grand livre et transmise aux serveurs DGI pour attribution du code e-MECeF et QR Code sécurisé."}
                     </span>
                   </div>
                 </div>

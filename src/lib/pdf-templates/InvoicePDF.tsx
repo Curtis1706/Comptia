@@ -279,8 +279,18 @@ export const InvoicePDF = ({
   company: any;
   isSandbox?: boolean;
 }) => {
-  const mode = (process.env.MECEF_MODE || "sandbox").toLowerCase();
-  const sandboxMode = Boolean(isSandbox ?? company?.is_sandbox_tenant ?? mode !== "production");
+  const effectiveMode = (
+    company?.mecef_mode_override ||
+    process.env.MECEF_MODE ||
+    "sandbox"
+  ).toLowerCase();
+  const isSimulatedCode =
+    typeof invoice?.mecef_dgi_code === "string" &&
+    invoice.mecef_dgi_code.startsWith("SIM1-");
+  const sandboxMode = Boolean(
+    (isSandbox ?? (company?.is_sandbox_tenant || effectiveMode !== "production")) ||
+      isSimulatedCode
+  );
   const isProduction = !sandboxMode;
   const isQuote = invoice.type === "quote";
 

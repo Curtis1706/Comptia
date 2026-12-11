@@ -182,6 +182,17 @@ export async function testUs1InvoicingMecef(): Promise<boolean> {
     "Le filigrane Sandbox doit figurer dans le PDF"
   );
 
+  // Même si isSandbox=false, un code SIM1-... doit toujours déclencher le filigrane SIMULATION
+  const simCodePdfEl = InvoicePDF({
+    invoice: { ...serialized, mecef_dgi_code: "SIM1-AAAA-BBBB-CCCC-DDDD-EEEE" },
+    company: { name: "Client Live", ifu: "3202611111111", is_sandbox_tenant: false },
+    isSandbox: false,
+  });
+  assert.ok(
+    JSON.stringify(simCodePdfEl).includes("SIMULATION — SANS VALEUR FISCALE"),
+    "Un code SIM1- doit toujours afficher le filigrane SIMULATION dans le PDF"
+  );
+
   return true;
 }
 

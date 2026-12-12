@@ -63,29 +63,27 @@ export async function POST(req: NextRequest) {
   const deletedAppLogs = deletedNormalAppLogs.count + deletedCriticalAppLogs.count;
 
   // 3. Agrégation de RequestMetric > 7 jours vers RequestMetricHourly avant purge
-  // On regroupe par route, method et créneau horaire
+  // On regroupe par route et créneau horaire
   const metricsToAggregate = await prisma.$queryRaw<Array<{
     route: string;
-    method: string;
-    hour: Date;
+    bucket_hour: Date;
     count: bigint | number;
-    p50: number | null;
-    p95: number | null;
-    p99: number | null;
-    max: number | null;
+    p50_ms: number | null;
+    p95_ms: number | null;
+    p99_ms: number | null;
+    max_ms: number | null;
   }>>`
     SELECT
       route,
-      method,
-      date_trunc('hour', created_at) as hour,
+      date_trunc('hour', created_at) as bucket_hour,
       count(*)::int as count,
-      PERCENTILE_CONT(0.50) WITHIN GROUP (ORDER BY duration_ms)::int as p50,
-      PERCENTILE_CONT(0.95) WITHIN GROUP (ORDER BY duration_ms)::int as p95,
-      PERCENTILE_CONT(0.99) WITHIN GROUP (ORDER BY duration_ms)::int as p99,
-      max(duration_ms)::int as max
+      PERCENTILE_CONT(0.50) WITHIN GROUP (ORDER BY duration_ms)::int as p50_ms,
+      PERCENTILE_CONT(0.95) WITHIN GROUP (ORDER BY duration_ms)::int as p95_ms,
+      PERCENTILE_CONT(0.99) WITHIN GROUP (ORDER BY duration_ms)::int as p99_ms,
+      max(duration_ms)::int as max_ms
     FROM "RequestMetric"
     WHERE created_at < ${date7d}
-    GROUP BY route, method, date_trunc('hour', created_at)
+    GROUP BY route, date_trunc('hour', created_at)
   `;
 
   let aggregatedHourlyMetrics = 0;
@@ -93,28 +91,26 @@ export async function POST(req: NextRequest) {
     try {
       await prisma.requestMetricHourly.upsert({
         where: {
-          route_method_hour: {
+          route_bucket_hour: {
             route: m.route,
-            method: m.method,
-            hour: new Date(m.hour),
+            bucket_hour: new Date(m.bucket_hour),
           },
         },
         create: {
           route: m.route,
-          method: m.method,
-          hour: new Date(m.hour),
+          bucket_hour: new Date(m.bucket_hour),
           count: Number(m.count),
-          p50: Number(m.p50 || 0),
-          p95: Number(m.p95 || 0),
-          p99: Number(m.p99 || 0),
-          max: Number(m.max || 0),
+          p50_ms: Number(m.p50_ms || 0),
+          p95_ms: Number(m.p95_ms || 0),
+          p99_ms: Number(m.p99_ms || 0),
+          max_ms: Number(m.max_ms || 0),
         },
         update: {
           count: Number(m.count),
-          p50: Number(m.p50 || 0),
-          p95: Number(m.p95 || 0),
-          p99: Number(m.p99 || 0),
-          max: Number(m.max || 0),
+          p50_ms: Number(m.p50_ms || 0),
+          p95_ms: Number(m.p95_ms || 0),
+          p99_ms: Number(m.p99_ms || 0),
+          max_ms: Number(m.max_ms || 0),
         },
       });
       aggregatedHourlyMetrics++;
@@ -130,7 +126,7 @@ export async function POST(req: NextRequest) {
 
   // Purge des RequestMetricHourly > 90 jours
   const deletedHourlyMetrics = await prisma.requestMetricHourly.deleteMany({
-    where: { hour: { lt: date90d } },
+    where: { bucket_hour: { lt: date90d } },
   });
 
   // 4. Rétention SlowQuery : > 14 jours

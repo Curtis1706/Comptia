@@ -26,6 +26,7 @@ export const authConfig: NextAuthConfig = {
         token.company_id = (user as { company_id?: string }).company_id;
         token.avatar_url = (user as { avatar_url?: string }).avatar_url;
         token.is_active = (user as { is_active?: boolean }).is_active ?? true;
+        token.session_version = (user as { session_version?: number }).session_version ?? 0;
       }
       return token;
     },
@@ -39,6 +40,7 @@ export const authConfig: NextAuthConfig = {
         (session.user as { role?: string }).role = token.role as string;
         (session.user as { company_id?: string }).company_id = token.company_id as string;
         (session.user as { avatar_url?: string }).avatar_url = token.avatar_url as string;
+        (session.user as { session_version?: number }).session_version = token.session_version as number;
       }
       return session;
     },
@@ -71,6 +73,7 @@ export const authConfig: NextAuthConfig = {
               avatar_url: true,
               password: true,
               is_active: true,
+              session_version: true,
             },
           });
 
@@ -97,6 +100,7 @@ export const authConfig: NextAuthConfig = {
             company_id: user.company_id,
             avatar_url: user.avatar_url,
             is_active: user.is_active,
+            session_version: user.session_version ?? 0,
           };
         } catch (err) {
           console.error("[NextAuth] authorize error:", err);

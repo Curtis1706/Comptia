@@ -15,8 +15,8 @@ import { AdminAuditAction, SubscriptionStatus } from "@prisma/client";
  */
 export const POST = withAdmin(
   "subscriptions:write",
-  async (req: NextRequest, admin, { params }: { params: Promise<{ companyId: string }> }) => {
-    const { companyId } = await params;
+  async (req: NextRequest, { admin, params }) => {
+    const { companyId } = params;
 
     // 1. Recherche de la souscription et de l'entreprise
     const subscription = await prisma.subscription.findUnique({

@@ -22,6 +22,40 @@ export type AuthenticatedHandler = (
 ) => Promise<NextResponse | Response>;
 
 import { auth } from "@/auth";
+import { isCompanySuspended } from "./company-suspension";
+
+const activityThrottleMap = new Map<string, number>();
+const ACTIVITY_THROTTLE_MS = 5 * 60 * 1000;
+
+function updateCompanyActivityThrottled(companyId: string) {
+  const now = Date.now();
+  const lastUpdated = activityThrottleMap.get(companyId) ?? 0;
+  if (now - lastUpdated >= ACTIVITY_THROTTLE_MS) {
+    activityThrottleMap.set(companyId, now);
+    const today = new Date().toISOString().slice(0, 10);
+    prisma
+      .$transaction([
+        prisma.company.update({
+          where: { id: companyId },
+          data: { last_activity_at: new Date() },
+        }),
+        prisma.companyActivityDay.upsert({
+          where: {
+            company_id_day: {
+              company_id: companyId,
+              day: today,
+            },
+          },
+          update: {},
+          create: {
+            company_id: companyId,
+            day: today,
+          },
+        }),
+      ])
+      .catch(() => {});
+  }
+}
 
 /**
  * Reads the user from the NextAuth session.
@@ -36,7 +70,7 @@ export async function getCurrentUser(
     const user = session.user as any;
     if (!user?.id) return null;
 
-    // Fiche S1 : Contrôle en temps réel du statut actif en base de données
+    // Fiche S1 & Jalon 2 : Contrôle en temps réel du statut actif et session_version
     const dbUser = await prisma.user.findUnique({
       where: { id: user.id },
       select: {
@@ -47,12 +81,19 @@ export async function getCurrentUser(
         company_id: true,
         avatar_url: true,
         is_active: true,
+        session_version: true,
       },
     });
 
     if (!dbUser || !dbUser.is_active) {
       return null;
     }
+
+    if (dbUser.session_version > (user.session_version ?? 0)) {
+      return null;
+    }
+
+    updateCompanyActivityThrottled(dbUser.company_id);
 
     return {
       id: dbUser.id,
@@ -80,6 +121,11 @@ export function withAuth(handler: AuthenticatedHandler) {
 
     if (!user) {
       return errorResponse("Session invalide ou compte suspendu", 401);
+    }
+
+    const { suspended } = await isCompanySuspended(user.company_id);
+    if (suspended) {
+      return errorResponse("Compte entreprise suspendu. Veuillez contacter le support Ceilow.", 403);
     }
 
     const params = context?.params ? await context.params : undefined;

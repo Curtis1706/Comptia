@@ -5,6 +5,7 @@ import { Providers } from "./providers";
 import { GoogleAnalytics } from "@/components/seo/GoogleAnalytics";
 import { JsonLd } from "@/components/seo/JsonLd";
 import { organizationSchema, websiteSchema } from "@/lib/seo-schemas";
+import { GlobalSystemBanner } from "@/components/system/GlobalSystemBanner";
 
 const inter = localFont({
   src: "./fonts/inter-latin.woff2",
@@ -71,7 +72,10 @@ export default function RootLayout({
         className={`${inter.variable} ${jetbrainsMono.variable} font-sans antialiased bg-background text-ink`}
         suppressHydrationWarning
       >
-        <Providers>{children}</Providers>
+        <Providers>
+          <GlobalSystemBanner />
+          {children}
+        </Providers>
         <JsonLd data={[organizationSchema, websiteSchema]} />
         <GoogleAnalytics />
       </body>

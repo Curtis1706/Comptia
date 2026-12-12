@@ -24,8 +24,8 @@ const RecordPaymentSchema = z.object({
  */
 export const POST = withAdmin(
   "subscriptions:write",
-  async (req: NextRequest, admin, { params }: { params: Promise<{ companyId: string }> }) => {
-    const { companyId } = await params;
+  async (req: NextRequest, { admin, params }) => {
+    const { companyId } = params;
     const body = await req.json();
 
     const parsed = RecordPaymentSchema.safeParse(body);

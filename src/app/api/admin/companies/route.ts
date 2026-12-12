@@ -36,7 +36,9 @@ export const GET = withAdmin("companies:read", async (req: NextRequest) => {
     sortDir,
   } = parseResult.data;
 
-  const where: Prisma.CompanyWhereInput = {};
+  const where: Prisma.CompanyWhereInput = {
+    is_sandbox_tenant: false,
+  };
 
   // Recherche textuelle q sur name, ifu, email
   if (q && q.trim().length > 0) {
@@ -70,7 +72,16 @@ export const GET = withAdmin("companies:read", async (req: NextRequest) => {
   }
 
   if (plan) {
-    where.subscription = { ...(where.subscription || {}), plan: plan as any };
+    const existingSub =
+      where.subscription && typeof where.subscription === "object"
+        ? (where.subscription as Prisma.SubscriptionWhereInput)
+        : {};
+    where.subscription = {
+      is: {
+        ...existingSub,
+        plan: plan as any,
+      },
+    };
   }
 
   if (createdFrom || createdTo) {

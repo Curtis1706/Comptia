@@ -7,7 +7,7 @@ import {
   normalizeErrorMessage,
   normalizeStackTrace,
 } from "@/lib/observability/fingerprint";
-import { logEvent, logger, flushLogs } from "@/lib/observability/logger";
+import { logEvent, appLogger as logger, flushLogs } from "@/lib/observability/logger";
 import { captureError } from "@/lib/observability/capture-error";
 import { withObservability, normalizeRoutePattern } from "@/lib/observability/wrapper";
 import { getConnectionPoolStats } from "@/lib/observability/pool-stats";

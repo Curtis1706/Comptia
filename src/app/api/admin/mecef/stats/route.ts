@@ -24,29 +24,33 @@ export const GET = withAdmin("mecef:read", async (req: NextRequest) => {
   const rangeDurationMs = range === "7d" ? 7 * 24 * 60 * 60 * 1000 : 24 * 60 * 60 * 1000;
   const startTime = new Date(now.getTime() - rangeDurationMs);
 
-  // 1. Compteurs de flux sur les factures émises sur la période
+  // 1. Compteurs de flux sur les factures émises sur la période (hors locataires sandbox)
   const [normalizedCount, awaitingCount, failedCount, totalInvoicesPeriod] = await Promise.all([
     prisma.invoice.count({
       where: {
         created_at: { gte: startTime },
         mecef_status: "normalized",
+        company: { is_sandbox_tenant: false },
       },
     }),
     prisma.invoice.count({
       where: {
         created_at: { gte: startTime },
         mecef_status: "awaiting_manual_normalization",
+        company: { is_sandbox_tenant: false },
       },
     }),
     prisma.invoice.count({
       where: {
         created_at: { gte: startTime },
         mecef_status: "verification_failed",
+        company: { is_sandbox_tenant: false },
       },
     }),
     prisma.invoice.count({
       where: {
         created_at: { gte: startTime },
+        company: { is_sandbox_tenant: false },
       },
     }),
   ]);
@@ -55,6 +59,7 @@ export const GET = withAdmin("mecef:read", async (req: NextRequest) => {
   const mecefLogsPeriod = await prisma.mecefLog.findMany({
     where: {
       created_at: { gte: startTime },
+      company: { is_sandbox_tenant: false },
     },
     select: {
       id: true,

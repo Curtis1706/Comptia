@@ -514,3 +514,51 @@ export async function sendContactLeadEmail(params: {
     replyTo: params.email,
   });
 }
+
+export interface SendSystemEmailOptions {
+  to: string;
+  subject: string;
+  text: string;
+  html?: string;
+  from?: string;
+}
+
+export interface SendSystemEmailResult {
+  success: boolean;
+  messageId?: string;
+  error?: string;
+}
+
+/**
+ * Envoie un e-mail plateforme depuis le back-office admin via Resend.
+ */
+export async function sendSystemEmail(
+  options: SendSystemEmailOptions
+): Promise<SendSystemEmailResult> {
+  const html =
+    options.html ||
+    wrapEmailLayout({
+      title: options.subject,
+      preheader: options.subject,
+      bodyHtml: `<div style="white-space:pre-wrap;color:#332E29;">${escapeHtml(options.text)}</div>`,
+    });
+
+  const res = await sendTransactionalEmail({
+    to: options.to,
+    subject: options.subject,
+    html,
+    text: options.text,
+  });
+
+  if (res.ok) {
+    return {
+      success: true,
+      messageId: res.id || `resend_${Date.now()}`,
+    };
+  }
+
+  return {
+    success: false,
+    error: res.error || "Échec d'envoi Resend",
+  };
+}

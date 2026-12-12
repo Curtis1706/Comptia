@@ -5,42 +5,61 @@ import { AlertTriangle, Loader2 } from "lucide-react";
 import { cn } from "@/lib/utils";
 
 interface ConfirmDialogProps {
-  isOpen: boolean;
+  isOpen?: boolean;
+  open?: boolean;
+  onOpenChange?: (open: boolean) => void;
   title: string;
   description: string;
   impactWarning?: string;
   confirmLabel?: string;
   cancelLabel?: string;
   isDestructive?: boolean;
+  variant?: "default" | "destructive" | "danger" | "warning";
   isLoading?: boolean;
   requireReason?: boolean;
   onConfirm: (reason: string) => Promise<void> | void;
-  onCancel: () => void;
+  onCancel?: () => void;
+  children?: React.ReactNode;
 }
 
 export function ConfirmDialog({
   isOpen,
+  open,
+  onOpenChange,
   title,
   description,
   impactWarning,
   confirmLabel = "Confirmer",
   cancelLabel = "Annuler",
   isDestructive = false,
+  variant = "default",
   isLoading = false,
   requireReason = true,
   onConfirm,
   onCancel,
+  children,
 }: ConfirmDialogProps) {
   const [reason, setReason] = useState("");
 
-  if (!isOpen) return null;
+  const visible = isOpen ?? open ?? false;
+  const destructive =
+    isDestructive || variant === "destructive" || variant === "danger";
+
+  if (!visible) return null;
 
   const isReasonValid = !requireReason || reason.trim().length >= 10;
+
+  const handleClose = () => {
+    setReason("");
+    onCancel?.();
+    onOpenChange?.(false);
+  };
 
   const handleConfirm = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!isReasonValid || isLoading) return;
     await onConfirm(reason.trim());
+    setReason("");
   };
 
   return (
@@ -55,7 +74,7 @@ export function ConfirmDialog({
           <div
             className={cn(
               "w-10 h-10 rounded-lg flex items-center justify-center shrink-0",
-              isDestructive
+              destructive
                 ? "bg-error/15 text-error"
                 : "bg-warning/15 text-warning"
             )}
@@ -78,6 +97,8 @@ export function ConfirmDialog({
             {impactWarning}
           </div>
         )}
+
+        {children}
 
         {requireReason && (
           <div className="space-y-1.5">
@@ -108,7 +129,7 @@ export function ConfirmDialog({
         <div className="flex items-center justify-end gap-3 pt-2 border-t border-border">
           <button
             type="button"
-            onClick={onCancel}
+            onClick={handleClose}
             disabled={isLoading}
             className="px-4 py-2 text-sm font-medium text-muted hover:text-ink bg-transparent rounded-lg border border-border transition-colors disabled:opacity-50"
           >
@@ -120,7 +141,7 @@ export function ConfirmDialog({
             disabled={!isReasonValid || isLoading}
             className={cn(
               "inline-flex items-center gap-2 px-4 py-2 text-sm font-medium rounded-lg transition-colors disabled:opacity-50 disabled:cursor-not-allowed",
-              isDestructive
+              destructive
                 ? "bg-error text-white hover:bg-error/90"
                 : "bg-primary text-ink hover:bg-primary/90"
             )}

@@ -6,7 +6,8 @@ export type StatusVariant =
   | "warning"
   | "error"
   | "neutral"
-  | "primary";
+  | "primary"
+  | "info";
 
 interface StatusBadgeProps {
   label: string;
@@ -26,6 +27,7 @@ export function StatusBadge({
     warning: "bg-warning/15 text-warning border-warning/30",
     error: "bg-error/15 text-error border-error/30",
     primary: "bg-primary/15 text-primary border-primary/30",
+    info: "bg-primary/10 text-ink border-primary/30",
     neutral: "bg-background-secondary text-muted border-border",
   };
 

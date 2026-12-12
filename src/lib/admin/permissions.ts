@@ -5,6 +5,7 @@ export type { AdminRole };
 export const ADMIN_PERMISSIONS = [
   "dashboard:read",
   "companies:read",
+  "companies:write",
   "companies:suspend",
   "companies:activate",
   "companies:delete",
@@ -39,6 +40,7 @@ export const PERMISSIONS: Record<AdminRole, ReadonlySet<AdminPermission>> = {
   support: new Set<AdminPermission>([
     "dashboard:read",
     "companies:read",
+    "companies:write",
     "companies:suspend",
     "companies:activate",
     "companies:trial_extend",

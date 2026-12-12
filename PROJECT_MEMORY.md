@@ -2576,3 +2576,28 @@ Ce document trace l'historique continu des actions, décisions techniques et ori
 
 
 
+
+---
+
+### Intégration & Correction du Back-Office Super-Admin sur `main` (2026-12-12)
+
+- **Récupération & Fusion depuis `wip/local-admin-backoffice`** :
+  - Intégration de tous les fichiers back-office (`/admin`, `/api/admin/*`, `/api/system/*`, `/compte-suspendu`, `/maintenance`, `src/lib/admin/*`, `src/lib/observability/*`, `src/components/admin/*`, `src/test/admin/*`).
+  - Fusion unifiée de `prisma/schema.prisma`, `src/lib/email.ts` (`sendSystemEmail` via Resend sans dépendance `nodemailer`), `src/lib/company-suspension.ts`, `src/lib/observability/logger.ts`, `src/app/layout.tsx`, `src/lib/fetcher.ts`, `src/lib/auth.ts`, `src/lib/auth-guard.ts`, `src/lib/require-permission.ts` et `src/middleware.ts`.
+- **Corrections techniques & typage** :
+  - [src/lib/admin/guard.ts](file:///c:/Projects/brightbook-studio/src/lib/admin/guard.ts) : unification de `withAdmin` sur `(req, { admin, ip, userAgent, params })` avec résolution des `params` dynamiques Next.js 16 ; mise à jour des routes `audit/export`, `errors/[id]`, `subscriptions/[companyId]/{payments,remind}`, `companies/[id]/{notes,timeline}`, `mecef/logs/[id]` et `notes/[noteId]`.
+  - [src/lib/admin/audit.ts](file:///c:/Projects/brightbook-studio/src/lib/admin/audit.ts) : ajout de surcharges typées sur `runAdminMutation` pour prendre en charge les appels 2 arguments `(ctx, fn)`, 1 objet `({ ..., mutation })` et 6 arguments positionnels.
+  - [src/lib/admin/permissions.ts](file:///c:/Projects/brightbook-studio/src/lib/admin/permissions.ts) : ajout de `"companies:write"` à `ADMIN_PERMISSIONS` et au rôle `support`.
+  - [src/lib/admin/mecef-retry-service.ts](file:///c:/Projects/brightbook-studio/src/lib/admin/mecef-retry-service.ts) : délégation à `MecefStateMachineService.normalizeInvoiceWithStateMachine` (`environment: "test" | "live"`, `requireCompanyTokenInLive: !is_sandbox_tenant`).
+  - Filtrage `is_sandbox_tenant: false` appliqué sur `/api/admin/companies`, `/api/admin/metrics/overview`, `/api/admin/mecef/stats` et `/api/admin/mecef/stuck` (`error_desc`).
+  - [src/app/api/admin/system/retention/route.ts](file:///c:/Projects/brightbook-studio/src/app/api/admin/system/retention/route.ts) : alignement sur le schéma `RequestMetricHourly` (`bucket_hour`, `p50_ms`, `p95_ms`, `p99_ms`, `max_ms`, clé `route_bucket_hour`).
+  - [src/components/admin/ConfirmDialog.tsx](file:///c:/Projects/brightbook-studio/src/components/admin/ConfirmDialog.tsx), [StatCard.tsx](file:///c:/Projects/brightbook-studio/src/components/admin/StatCard.tsx), [StatusBadge.tsx](file:///c:/Projects/brightbook-studio/src/components/admin/StatusBadge.tsx), [performance/page.tsx](file:///c:/Projects/brightbook-studio/src/app/(admin)/admin/performance/page.tsx), [subscriptions/page.tsx](file:///c:/Projects/brightbook-studio/src/app/(admin)/admin/subscriptions/page.tsx) : compatibilité des props et résolution des erreurs React/Lucide `title`.
+- **Vérifications** :
+  - `npx tsc --noEmit` : code 0 (et 0 erreur TS côté `admin`/`observability`/`system` dans `tsconfig.app.json` ; seule une erreur préexistante subsiste dans `src/components/settings/PermissionsMatrix.tsx`).
+  - `npm run test:unit` : 19/19 modules validés (100 %).
+  - `pnpm build` : compilation réussie (176/176 pages statiques + routes `/admin` et `/api/admin/*`).
+  - `npx tsx src/test/admin/run-all-admin-tests.ts` : 8/9 suites passées (Jalon 1, Jalon 3, Jalon 4 OK ; Jalon 2 Test 4 bloqué car la base Neon pointée par `.env` ne possède pas encore la colonne API v1 `Company.is_sandbox_tenant`).
+- **Base de données & Accès test** :
+  - Constat critique : `.env` local pointe encore vers Neon (`ep-odd-darkness...`), qui contient une ligne `SystemConfig` défigurée (`.onion`) et n'a pas les colonnes API v1 (`is_sandbox_tenant`).
+  - Création d'un compte `super_admin` (`superadmin@ceilow.com`, `two_factor_enabled: false`) sur cette base pour test d'authentification.
+  - Reste à faire : basculer `.env` sur PostgreSQL Coolify (ou appliquer `npx prisma db push` sur la base cible), nettoyer l'enregistrement `.onion` si Neon est conservée, puis commiter/pousser les modifications sur `main`.

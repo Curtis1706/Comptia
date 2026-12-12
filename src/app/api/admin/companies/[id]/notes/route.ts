@@ -13,9 +13,9 @@ const createNoteSchema = z.object({
 
 export const GET = withAdmin(
   "notes:read",
-  async (_req: NextRequest, { params }: { params: Promise<{ id: string }> }) => {
+  async (_req: NextRequest, { params }) => {
     try {
-      const { id } = await params;
+      const { id } = params;
 
       const company = await prisma.company.findUnique({
         where: { id },
@@ -66,9 +66,9 @@ export const GET = withAdmin(
 
 export const POST = withAdmin(
   "notes:write",
-  async (req: NextRequest, { params, admin }: { params: Promise<{ id: string }>; admin: any }) => {
+  async (req: NextRequest, { params, admin }) => {
     try {
-      const { id } = await params;
+      const { id } = params;
       const body = await req.json();
       const parsed = createNoteSchema.safeParse(body);
 

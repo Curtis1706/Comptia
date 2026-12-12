@@ -10,7 +10,7 @@ import { AdminAuditAction, Prisma } from "@prisma/client";
  * Réservé exclusivement à super_admin et auditor.
  * L'export lui-même est consigné dans la piste d'audit (AUDIT_EXPORT).
  */
-export const GET = withAdmin("audit:read", async (req: NextRequest, admin) => {
+export const GET = withAdmin("audit:read", async (req: NextRequest, { admin }) => {
   if (admin.role !== "super_admin" && admin.role !== "auditor") {
     return adminErrorResponse(
       "Accès refusé : l'export de l'audit est strictement réservé aux rôles Super-Admin et Auditeur.",

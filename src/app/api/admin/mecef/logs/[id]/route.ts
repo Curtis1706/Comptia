@@ -11,8 +11,8 @@ import { redact } from "@/lib/observability/redact";
  */
 export const GET = withAdmin(
   "mecef:read",
-  async (_req: NextRequest, { params }: { params: Promise<{ id: string }> }) => {
-    const { id } = await params;
+  async (_req: NextRequest, { params }) => {
+    const { id } = params;
 
     const log = await prisma.mecefLog.findUnique({
       where: { id },

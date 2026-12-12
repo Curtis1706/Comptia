@@ -5,14 +5,15 @@ import { cn } from "@/lib/utils";
 interface StatCardProps {
   title: string;
   value: string | number;
-  explanation: string;
+  explanation?: string;
+  subtitle?: string;
   change?: {
     value: string;
     isPositive?: boolean;
     period?: string;
   };
   icon?: React.ReactNode;
-  variant?: "default" | "warning" | "error" | "success";
+  variant?: "default" | "warning" | "error" | "success" | "primary";
   className?: string;
 }
 
@@ -20,6 +21,7 @@ export function StatCard({
   title,
   value,
   explanation,
+  subtitle,
   change,
   icon,
   variant = "default",
@@ -30,7 +32,9 @@ export function StatCard({
     warning: "border-warning/40",
     error: "border-error/40",
     success: "border-success/40",
+    primary: "border-primary/40",
   };
+  const displayExplanation = explanation ?? subtitle ?? "";
 
   return (
     <div
@@ -71,10 +75,12 @@ export function StatCard({
         )}
       </div>
 
-      <div className="flex items-start gap-1.5 mt-2 pt-2 border-t border-border/60 text-xs text-muted leading-tight">
-        <Info className="w-3.5 h-3.5 shrink-0 mt-0.5 text-muted" aria-hidden="true" />
-        <span>{explanation}</span>
-      </div>
+      {displayExplanation && (
+        <div className="flex items-start gap-1.5 mt-2 pt-2 border-t border-border/60 text-xs text-muted leading-tight">
+          <Info className="w-3.5 h-3.5 shrink-0 mt-0.5 text-muted" aria-hidden="true" />
+          <span>{displayExplanation}</span>
+        </div>
+      )}
     </div>
   );
 }

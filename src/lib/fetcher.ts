@@ -6,10 +6,10 @@ export const fetcher = async <T = any>(url: string): Promise<T> => {
   const res = await fetch(url, { credentials: "include" });
   const json = await res.json().catch(() => ({ success: false, error: "Réponse invalide" }));
 
-  if (res.status === 401) {
+  if (res.status === 401 || (res.status === 403 && json.error?.toLowerCase().includes("suspendu"))) {
     if (typeof window !== "undefined") {
-      const isSuspended = json.error && (json.error.includes("suspendu") || json.error.includes("Suspendu"));
-      window.location.href = isSuspended ? "/login?error=account_suspended" : "/login";
+      const isSuspended = json.error && json.error.toLowerCase().includes("suspendu");
+      window.location.href = isSuspended ? "/compte-suspendu" : "/login";
     }
     throw new Error(json.error || "Non authentifié ou compte suspendu");
   }

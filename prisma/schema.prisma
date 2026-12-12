@@ -253,6 +253,8 @@ model Company {
   is_suspended         Boolean     @default(false)
   suspended_at         DateTime?
   suspended_reason     String?
+  suspension_reason    String?
+  last_activity_at     DateTime    @default(now())
   is_sandbox_tenant    Boolean     @default(false)
   parent_company_id    String?     @unique
   mecef_token_encrypted String?
@@ -292,9 +294,15 @@ model Company {
   partner_access_tokens     PartnerAccessToken[]
   idempotency_records       IdempotencyRecord[]
   api_call_logs             ApiCallLog[]
+  admin_notes               AdminCompanyNote[]
+  subscription              Subscription?
+  platform_emails           PlatformEmail[]
+  activity_days             CompanyActivityDay[]
 
   @@unique([ifu, is_sandbox_tenant])
   @@index([ifu])
+  @@index([is_suspended])
+  @@index([last_activity_at])
 }
 
 // ============================================================
@@ -310,19 +318,52 @@ model User {
   company_id String
   avatar_url String?
   is_active  Boolean  @default(true)
+  session_version Int @default(0)
+  last_login_at DateTime?
   created_at DateTime @default(now())
   updated_at DateTime @updatedAt
 
-  company          Company        @relation(fields: [company_id], references: [id], onDelete: Cascade)
-  journal_entries  JournalEntry[]
-  invoices         Invoice[]
-  documents        Document[]
-  audit_logs       AuditLog[]
-  notifications    Notification[]
-  api_keys_created ApiKey[]       @relation("ApiKeyCreator")
+  company               Company              @relation(fields: [company_id], references: [id], onDelete: Cascade)
+  journal_entries       JournalEntry[]
+  invoices              Invoice[]
+  documents             Document[]
+  audit_logs            AuditLog[]
+  notifications         Notification[]
+  api_keys_created      ApiKey[]             @relation("ApiKeyCreator")
+  login_events          UserLoginEvent[]
+  password_reset_tokens PasswordResetToken[]
 
   @@index([company_id])
   @@index([email])
+}
+
+// ============================================================
+// USER LOGIN EVENT & PASSWORD RESET TOKEN (JALON 2)
+// ============================================================
+
+model UserLoginEvent {
+  id         String   @id @default(cuid())
+  user_id    String
+  ip_address String?
+  user_agent String?
+  created_at DateTime @default(now())
+
+  user       User     @relation(fields: [user_id], references: [id], onDelete: Cascade)
+
+  @@index([user_id, created_at])
+}
+
+model PasswordResetToken {
+  id         String    @id @default(cuid())
+  user_id    String
+  token_hash String    @unique
+  expires_at DateTime
+  used_at    DateTime?
+  created_at DateTime  @default(now())
+
+  user       User      @relation(fields: [user_id], references: [id], onDelete: Cascade)
+
+  @@index([user_id, created_at])
 }
 
 // ============================================================
@@ -1070,6 +1111,325 @@ model ApiCallLog {
 
   @@index([company_id, created_at])
   @@index([api_key_id, created_at])
+  @@index([created_at])
+}
+
+// ============================================================
+// ADMIN PLATFORM ENUMS & MODELS (JALON 1 - 4)
+// ============================================================
+
+enum AdminRole {
+  super_admin
+  support
+  billing_ops
+  auditor
+}
+
+enum AdminAuditAction {
+  COMPANY_ACTIVATE
+  COMPANY_SUSPEND
+  COMPANY_DELETE
+  COMPANY_PLAN_OVERRIDE
+  COMPANY_TRIAL_EXTEND
+  COMPANY_MECEF_RESET
+  USER_PASSWORD_RESET
+  USER_FORCE_LOGOUT
+  USER_ROLE_CHANGE
+  USER_DEACTIVATE
+  MECEF_RETRY_TRANSMISSION
+  SYSTEM_CONFIG_UPDATE
+  MAINTENANCE_TOGGLE
+  GLOBAL_ANNOUNCEMENT_PUBLISH
+  ADMIN_LOGIN
+  ADMIN_LOGIN_FAILED
+  ADMIN_LOCKED
+  ADMIN_2FA_ENABLED
+  ADMIN_RECOVERY_CODE_USED
+  ADMIN_LOGOUT
+  ERROR_GROUP_STATUS_CHANGE
+  AUDIT_EXPORT
+  SUBSCRIPTION_PAYMENT_RECORD
+  SUBSCRIPTION_STATUS_CHANGE
+  NOTE_CREATE
+  NOTE_UPDATE
+  NOTE_DELETE
+  PLATFORM_EMAIL_SENT
+  ENV_REVEAL
+}
+
+enum SubscriptionPlan {
+  gratuit
+  pro
+  entreprise
+  cabinet
+}
+
+enum SubscriptionStatus {
+  trialing
+  active
+  past_due
+  canceled
+  incomplete
+}
+
+enum BillingFrequency {
+  monthly
+  yearly
+}
+
+model AdminUser {
+  id                        String             @id @default(cuid())
+  email                     String             @unique
+  password                  String
+  name                      String
+  role                      AdminRole          @default(support)
+  is_active                 Boolean            @default(true)
+  two_factor_secret         String?
+  two_factor_enabled        Boolean            @default(false)
+  two_factor_recovery_codes Json?
+  last_totp_step            BigInt?
+  failed_login_count        Int                @default(0)
+  locked_until              DateTime?
+  password_changed_at       DateTime?
+  session_version           Int                @default(0)
+  last_login_at             DateTime?
+  last_login_ip             String?
+  created_at                DateTime           @default(now())
+  updated_at                DateTime           @updatedAt
+
+  audit_logs                AdminAuditLog[]
+  internal_notes            AdminCompanyNote[]
+  sent_platform_emails      PlatformEmail[]
+
+  @@index([email])
+  @@index([role, is_active])
+}
+
+model AdminAuditLog {
+  id             String           @id @default(cuid())
+  admin_id       String
+  action         AdminAuditAction
+  target_type    String
+  target_id      String
+  previous_state Json?
+  new_state      Json?
+  reason         String?
+  ip_address     String?
+  user_agent     String?
+  created_at     DateTime         @default(now())
+
+  admin          AdminUser        @relation(fields: [admin_id], references: [id], onDelete: Restrict)
+
+  @@index([admin_id, created_at])
+  @@index([target_type, target_id])
+  @@index([created_at])
+}
+
+model AdminCompanyNote {
+  id         String    @id @default(cuid())
+  company_id String
+  admin_id   String
+  content    String    @db.Text
+  is_pinned  Boolean   @default(false)
+  deleted_at DateTime?
+  created_at DateTime  @default(now())
+  updated_at DateTime  @updatedAt
+
+  admin      AdminUser @relation(fields: [admin_id], references: [id])
+  company    Company   @relation(fields: [company_id], references: [id], onDelete: Cascade)
+
+  @@index([company_id, created_at])
+  @@index([company_id, deleted_at])
+}
+
+model Subscription {
+  id                   String                @id @default(cuid())
+  company_id           String                @unique
+  plan                 SubscriptionPlan      @default(gratuit)
+  status               SubscriptionStatus    @default(trialing)
+  billing_frequency    BillingFrequency      @default(monthly)
+  current_period_start DateTime              @default(now())
+  current_period_end   DateTime
+  trial_ends_at        DateTime?
+  canceled_at          DateTime?
+  amount_xof           Decimal               @db.Decimal(12, 2)
+  is_custom_price      Boolean               @default(false)
+  first_overdue_date   DateTime?
+  created_at           DateTime              @default(now())
+  updated_at           DateTime              @updatedAt
+
+  company              Company               @relation(fields: [company_id], references: [id], onDelete: Cascade)
+  payments             SubscriptionPayment[]
+
+  @@index([status])
+  @@index([plan])
+  @@index([current_period_end])
+}
+
+model SubscriptionPayment {
+  id              String        @id @default(cuid())
+  subscription_id String
+  amount_xof      Decimal       @db.Decimal(12, 2)
+  payment_method  PaymentMethod
+  status          String
+  external_ref    String?       @unique
+  paid_at         DateTime?
+  created_at      DateTime      @default(now())
+
+  subscription    Subscription  @relation(fields: [subscription_id], references: [id], onDelete: Cascade)
+
+  @@index([subscription_id, created_at])
+}
+
+model SystemConfig {
+  id                           String    @id @default("singleton")
+  maintenance_mode             Boolean   @default(false)
+  maintenance_scope            String    @default("full") // full | read_only
+  maintenance_message          String?   @db.Text
+  maintenance_estimated_end_at DateTime?
+  announcement_active          Boolean   @default(false)
+  announcement_title           String?
+  announcement_message         String?   @db.Text
+  default_ocr_quota            Int       @default(50)
+  max_invoice_per_month        Int       @default(1000)
+  dgi_alert_threshold          Decimal   @db.Decimal(5, 2) @default(5.0)
+  updated_by_admin_id          String?
+  updated_at                   DateTime  @updatedAt
+}
+
+model PlatformEmail {
+  id               String    @id @default(cuid())
+  company_id       String
+  user_id          String?
+  template         String
+  subject          String
+  to_email         String
+  sent_by_admin_id String
+  status           String    // sent | failed
+  error            String?
+  created_at       DateTime  @default(now())
+
+  company          Company   @relation(fields: [company_id], references: [id], onDelete: Cascade)
+  admin            AdminUser @relation(fields: [sent_by_admin_id], references: [id])
+
+  @@index([company_id, created_at])
+  @@index([sent_by_admin_id])
+}
+
+model CompanyActivityDay {
+  id         String   @id @default(cuid())
+  company_id String
+  day        String   // YYYY-MM-DD
+  created_at DateTime @default(now())
+
+  company    Company  @relation(fields: [company_id], references: [id], onDelete: Cascade)
+
+  @@unique([company_id, day])
+  @@index([day])
+}
+
+// ============================================================
+// OBSERVABILITY & DIAGNOSTICS MODELS (JALON 3)
+// ============================================================
+
+enum LogLevel {
+  info
+  warning
+  error
+  critical
+}
+
+model AppLog {
+  id          String   @id @default(cuid())
+  level       LogLevel
+  message     String   @db.Text
+  source      String?
+  http_status Int?
+  route       String?
+  company_id  String?
+  user_id     String?
+  request_id  String?
+  context     Json?
+  created_at  DateTime @default(now())
+
+  @@index([created_at])
+  @@index([level, created_at])
+  @@index([company_id, created_at])
+  @@index([user_id, created_at])
+}
+
+enum ErrorGroupStatus {
+  nouveau
+  en_cours
+  resolu
+  ignore
+}
+
+model ErrorGroup {
+  id                   String            @id @default(cuid())
+  fingerprint          String            @unique
+  title                String
+  sample_stack         String?           @db.Text
+  status               ErrorGroupStatus  @default(nouveau)
+  occurrences          Int               @default(0)
+  first_seen_at        DateTime          @default(now())
+  last_seen_at         DateTime          @default(now())
+  resolved_at          DateTime?
+  resolved_by_admin_id String?
+  occurrences_list     ErrorOccurrence[]
+
+  @@index([status, last_seen_at])
+}
+
+model ErrorOccurrence {
+  id         String     @id @default(cuid())
+  group_id   String
+  company_id String?
+  user_id    String?
+  route      String?
+  created_at DateTime   @default(now())
+  group      ErrorGroup @relation(fields: [group_id], references: [id], onDelete: Cascade)
+
+  @@index([group_id, created_at])
+  @@index([company_id])
+}
+
+model RequestMetric {
+  id          String   @id @default(cuid())
+  route       String
+  method      String
+  status      Int
+  duration_ms Int
+  created_at  DateTime @default(now())
+
+  @@index([created_at])
+  @@index([route, created_at])
+}
+
+model RequestMetricHourly {
+  id          String   @id @default(cuid())
+  route       String
+  bucket_hour DateTime
+  count       Int
+  p50_ms      Int
+  p95_ms      Int
+  p99_ms      Int
+  max_ms      Int
+  created_at  DateTime @default(now())
+
+  @@unique([route, bucket_hour])
+  @@index([bucket_hour])
+  @@index([route, bucket_hour])
+}
+
+model SlowQuery {
+  id          String   @id @default(cuid())
+  model       String?
+  operation   String?
+  duration_ms Int
+  route       String?
+  created_at  DateTime @default(now())
+
   @@index([created_at])
 }
 

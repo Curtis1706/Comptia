@@ -3,7 +3,7 @@ import { AdminPermission, hasPermission } from "./permissions";
 import { verifyAdminToken, getAdminCookieName } from "./auth";
 import { prisma } from "@/lib/prisma";
 import { fail } from "./api-response";
-import { NextResponse } from "next/server";
+import { NextRequest, NextResponse } from "next/server";
 import { cookies } from "next/headers";
 import { getClientIp } from "@/lib/rate-limit";
 
@@ -21,6 +21,11 @@ export interface AdminAuthContext {
   admin: AdminUser;
   ip: string | null;
   userAgent: string | null;
+}
+
+export interface AdminRouteContext<TParams = Record<string, string>>
+  extends AdminAuthContext {
+  params: TParams;
 }
 
 /**
@@ -117,14 +122,25 @@ export async function requireAdminPermission(
 /**
  * Route Handler wrapper applying requireAdminPermission and returning standard JSON response
  */
-export function withAdmin<T = unknown>(
+export function withAdmin<
+  TParams extends Record<string, string> = Record<string, string>,
+>(
   permission: AdminPermission,
-  handler: (ctx: AdminAuthContext, req: Request) => Promise<NextResponse<any>>
+  handler: (
+    req: NextRequest,
+    ctx: AdminRouteContext<TParams>
+  ) => Promise<NextResponse<any>>
 ) {
-  return async (req: Request): Promise<NextResponse> => {
+  return async (
+    req: NextRequest,
+    routeContext?: { params?: Promise<TParams> | TParams }
+  ): Promise<NextResponse> => {
     try {
       const ctx = await requireAdminPermission(permission, req);
-      return await handler(ctx, req);
+      const resolvedParams = routeContext?.params
+        ? await Promise.resolve(routeContext.params)
+        : ({} as TParams);
+      return await handler(req, { ...ctx, params: resolvedParams });
     } catch (err) {
       if (err instanceof AdminHttpError) {
         return fail(err.message, err.status);

@@ -11,8 +11,8 @@ import { AdminAuditAction, ErrorGroupStatus } from "@prisma/client";
  */
 export const GET = withAdmin(
   "logs:read",
-  async (_req: NextRequest, { params }: { params: Promise<{ id: string }> }) => {
-    const { id } = await params;
+  async (_req: NextRequest, { params }) => {
+    const { id } = params;
 
     const group = await prisma.errorGroup.findUnique({
       where: { id },
@@ -102,8 +102,8 @@ export const GET = withAdmin(
  */
 export const PATCH = withAdmin(
   "logs:write",
-  async (req: NextRequest, admin, { params }: { params: Promise<{ id: string }> }) => {
-    const { id } = await params;
+  async (req: NextRequest, { admin, params }) => {
+    const { id } = params;
     const body = await req.json();
 
     const newStatus = body.status as ErrorGroupStatus;

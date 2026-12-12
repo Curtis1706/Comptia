@@ -17,9 +17,9 @@ const deleteNoteSchema = z.object({
 
 export const PATCH = withAdmin(
   "notes:write",
-  async (req: NextRequest, { params, admin }: { params: Promise<{ noteId: string }>; admin: any }) => {
+  async (req: NextRequest, { params, admin }) => {
     try {
-      const { noteId } = await params;
+      const { noteId } = params;
       const body = await req.json();
       const parsed = updateNoteSchema.safeParse(body);
 
@@ -124,9 +124,9 @@ export const PATCH = withAdmin(
 
 export const DELETE = withAdmin(
   "notes:write",
-  async (req: NextRequest, { params, admin }: { params: Promise<{ noteId: string }>; admin: any }) => {
+  async (req: NextRequest, { params, admin }) => {
     try {
-      const { noteId } = await params;
+      const { noteId } = params;
 
       // Seul super_admin peut supprimer une note
       if (admin.role !== "super_admin") {

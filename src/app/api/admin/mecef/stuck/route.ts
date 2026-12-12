@@ -12,10 +12,16 @@ export const GET = withAdmin("mecef:read", async () => {
   const stuckInvoices = await prisma.invoice.findMany({
     where: {
       mecef_status: { in: ["awaiting_manual_normalization", "verification_failed"] },
+      company: { is_sandbox_tenant: false },
     },
     orderBy: { created_at: "asc" }, // Les plus anciennes d'abord pour régulation urgente
     take: 100,
-    include: {
+    select: {
+      id: true,
+      reference: true,
+      total_ttc: true,
+      mecef_status: true,
+      created_at: true,
       company: {
         select: {
           id: true,
@@ -27,7 +33,7 @@ export const GET = withAdmin("mecef:read", async () => {
         orderBy: { created_at: "desc" },
         take: 1,
         select: {
-          error_details: true,
+          error_desc: true,
           http_status: true,
           created_at: true,
         },
@@ -46,12 +52,7 @@ export const GET = withAdmin("mecef:read", async () => {
     const createdAtMs = new Date(inv.created_at).getTime();
     const ageHours = Number(((now - createdAtMs) / (1000 * 60 * 60)).toFixed(1));
     const lastLog = inv.mecef_logs[0];
-    const lastError =
-      lastLog?.error_details
-        ? typeof lastLog.error_details === "string"
-          ? lastLog.error_details
-          : JSON.stringify(lastLog.error_details)
-        : null;
+    const lastError = lastLog?.error_desc || null;
 
     return {
       id: inv.id,

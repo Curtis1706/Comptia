@@ -1,5 +1,6 @@
 import { Prisma, AdminAuditAction } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
+import { getClientIp } from "@/lib/rate-limit";
 
 const SENSITIVE_KEY_PATTERNS = [
   /password/i,
@@ -77,6 +78,42 @@ export async function writeAdminAudit(
  * Atomic mutation helper: runs a mutation within a Prisma transaction,
  * requires an audit log entry, and commits both atomically.
  */
+export interface RunAdminMutationPositionalOptions {
+  previous_state?: unknown;
+  new_state?: unknown;
+  previousState?: unknown;
+  newState?: unknown;
+  reason?: string;
+  req?: Request;
+  ip?: string | null;
+  userAgent?: string | null;
+}
+
+export interface RunAdminMutationObjectParams<T> {
+  adminId: string;
+  action: AdminAuditAction;
+  targetType: string;
+  targetId?: string;
+  reason?: string;
+  req?: Request;
+  ip?: string | null;
+  userAgent?: string | null;
+  mutation: (tx: Prisma.TransactionClient) => Promise<{
+    result: T;
+    targetId?: string;
+    previousState?: unknown;
+    newState?: unknown;
+  }>;
+}
+
+/**
+ * Executes an admin mutation inside a transaction and guarantees an atomic
+ * audit log entry in the same transaction.
+ * Supports:
+ * 1. (ctx, fn)
+ * 2. ({ adminId, action, targetType, ..., mutation })
+ * 3. (adminId, action, targetType, targetId, fn, options)
+ */
 export async function runAdminMutation<T>(
   ctx: {
     adminId: string;
@@ -89,7 +126,98 @@ export async function runAdminMutation<T>(
     result: T;
     audit: Omit<WriteAdminAuditParams, "adminId" | "ip" | "userAgent">;
   }>
+): Promise<T>;
+export async function runAdminMutation<T>(
+  params: RunAdminMutationObjectParams<T>
+): Promise<T>;
+export async function runAdminMutation<T>(
+  adminId: string,
+  action: AdminAuditAction,
+  targetType: string,
+  targetId: string,
+  fn: (tx: Prisma.TransactionClient) => Promise<T>,
+  options?: RunAdminMutationPositionalOptions
+): Promise<T>;
+export async function runAdminMutation<T>(
+  arg1:
+    | {
+        adminId: string;
+        ip?: string | null;
+        userAgent?: string | null;
+      }
+    | RunAdminMutationObjectParams<T>
+    | string,
+  arg2?:
+    | ((tx: Prisma.TransactionClient) => Promise<{
+        result: T;
+        audit: Omit<WriteAdminAuditParams, "adminId" | "ip" | "userAgent">;
+      }>)
+    | AdminAuditAction,
+  arg3?: string,
+  arg4?: string,
+  arg5?: (tx: Prisma.TransactionClient) => Promise<T>,
+  arg6?: RunAdminMutationPositionalOptions
 ): Promise<T> {
+  // Overload 3: positional 6 arguments
+  if (typeof arg1 === "string") {
+    const adminId = arg1;
+    const action = arg2 as AdminAuditAction;
+    const targetType = arg3 as string;
+    const targetId = arg4 as string;
+    const fn = arg5 as (tx: Prisma.TransactionClient) => Promise<T>;
+    const options = arg6 ?? {};
+    const ip = options.ip ?? (options.req ? getClientIp(options.req) : null);
+    const userAgent =
+      options.userAgent ?? options.req?.headers.get("user-agent") ?? null;
+
+    return prisma.$transaction(async (tx) => {
+      const result = await fn(tx);
+      await writeAdminAudit(tx, {
+        adminId,
+        action,
+        targetType,
+        targetId,
+        previousState: options.previous_state ?? options.previousState,
+        newState: options.new_state ?? options.newState,
+        reason: options.reason,
+        ip,
+        userAgent,
+      });
+      return result;
+    });
+  }
+
+  // Overload 2: object parameter with mutation callback
+  if ("mutation" in arg1) {
+    const params = arg1;
+    const ip = params.ip ?? (params.req ? getClientIp(params.req) : null);
+    const userAgent =
+      params.userAgent ?? params.req?.headers.get("user-agent") ?? null;
+
+    return prisma.$transaction(async (tx) => {
+      const outcome = await params.mutation(tx);
+      await writeAdminAudit(tx, {
+        adminId: params.adminId,
+        action: params.action,
+        targetType: params.targetType,
+        targetId: outcome.targetId ?? params.targetId ?? "unknown",
+        previousState: outcome.previousState,
+        newState: outcome.newState,
+        reason: params.reason,
+        ip,
+        userAgent,
+      });
+      return outcome.result;
+    });
+  }
+
+  // Overload 1: (ctx, fn)
+  const ctx = arg1;
+  const fn = arg2 as (tx: Prisma.TransactionClient) => Promise<{
+    result: T;
+    audit: Omit<WriteAdminAuditParams, "adminId" | "ip" | "userAgent">;
+  }>;
+
   return prisma.$transaction(async (tx) => {
     const { result, audit } = await fn(tx);
     await writeAdminAudit(tx, {

@@ -1,6 +1,7 @@
-import type { ApiEnvironment } from "@prisma/client";
+import { LogLevel as PrismaLogLevel, type ApiEnvironment } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { redactSecrets } from "@/lib/crypto";
+import { redact } from "./redact";
 
 export type LogLevel = "debug" | "info" | "warn" | "error";
 
@@ -53,14 +54,17 @@ export const logger = {
   warn(event: string, meta?: Record<string, unknown>) {
     writeStructuredLog("warn", event, meta);
   },
+  warning(event: string, meta?: Record<string, unknown>) {
+    writeStructuredLog("warn", event, meta);
+  },
   error(event: string, meta?: Record<string, unknown>) {
     writeStructuredLog("error", event, meta);
   },
+  critical(event: string, meta?: Record<string, unknown>) {
+    writeStructuredLog("error", event, { severity: "critical", ...(meta || {}) });
+  },
 };
 
-/**
- * Vide immediatement la file d'insertion des logs API vers PostgreSQL.
- */
 export async function flushApiCallLogs(): Promise<void> {
   if (logBuffer.length === 0) return;
   const batch = logBuffer.splice(0, logBuffer.length);
@@ -88,9 +92,6 @@ export async function flushApiCallLogs(): Promise<void> {
   }
 }
 
-/**
- * Enregistre un appel API v1 en lot asynchrone (non bloquant pour la reponse client).
- */
 export function enqueueApiCallLog(entry: ApiCallLogInput): void {
   logBuffer.push(entry);
 
@@ -110,3 +111,102 @@ export function enqueueApiCallLog(entry: ApiCallLogInput): void {
     }
   }
 }
+
+// ─── AppLog Batch Logger (Jalon 3 Observability) ──────────────────────────────
+
+export interface LogEventInput {
+  level: PrismaLogLevel;
+  message: string;
+  source?: string | null;
+  http_status?: number | null;
+  route?: string | null;
+  company_id?: string | null;
+  user_id?: string | null;
+  request_id?: string | null;
+  context?: Record<string, any> | null;
+}
+
+interface BufferedAppLog extends LogEventInput {
+  created_at: Date;
+}
+
+let appLogBuffer: BufferedAppLog[] = [];
+let appFlushTimeout: NodeJS.Timeout | null = null;
+const APP_BUFFER_MAX_SIZE = 50;
+const APP_FLUSH_INTERVAL_MS = 2000;
+
+export async function flushLogs(): Promise<void> {
+  if (appFlushTimeout) {
+    clearTimeout(appFlushTimeout);
+    appFlushTimeout = null;
+  }
+
+  if (appLogBuffer.length === 0) return;
+
+  const logsToWrite = [...appLogBuffer];
+  appLogBuffer = [];
+
+  try {
+    const data = logsToWrite.map((log) => ({
+      level: log.level,
+      message: log.message,
+      source: log.source ?? null,
+      http_status: log.http_status ?? null,
+      route: log.route ?? null,
+      company_id: log.company_id ?? null,
+      user_id: log.user_id ?? null,
+      request_id: log.request_id ?? null,
+      context: log.context ? (redact(log.context) as any) : undefined,
+      created_at: log.created_at,
+    }));
+
+    await prisma.appLog.createMany({ data });
+  } catch (err) {
+    if (process.env.NODE_ENV !== "production") {
+      console.warn("[Observability Logger] Échec d'écriture AppLog (ignoré sans bloquer) :", err);
+    }
+  }
+}
+
+export function logEvent(input: LogEventInput): void {
+  try {
+    const redactedContext = input.context ? redact(input.context) : null;
+    const redactedMessage =
+      typeof input.message === "string" ? redact(input.message) : String(input.message);
+
+    appLogBuffer.push({
+      level: input.level,
+      message: redactedMessage,
+      source: input.source ?? null,
+      http_status: input.http_status ?? null,
+      route: input.route ?? null,
+      company_id: input.company_id ?? null,
+      user_id: input.user_id ?? null,
+      request_id: input.request_id ?? null,
+      context: redactedContext,
+      created_at: new Date(),
+    });
+
+    if (appLogBuffer.length >= APP_BUFFER_MAX_SIZE) {
+      void flushLogs();
+    } else if (!appFlushTimeout) {
+      appFlushTimeout = setTimeout(() => {
+        void flushLogs();
+      }, APP_FLUSH_INTERVAL_MS);
+    }
+  } catch {
+    // Non-blocking
+  }
+}
+
+export const appLogger = {
+  info: (message: string, extra?: Partial<LogEventInput>) =>
+    logEvent({ level: PrismaLogLevel.info, message, ...extra }),
+  warning: (message: string, extra?: Partial<LogEventInput>) =>
+    logEvent({ level: PrismaLogLevel.warning, message, ...extra }),
+  error: (message: string, extra?: Partial<LogEventInput>) =>
+    logEvent({ level: PrismaLogLevel.error, message, ...extra }),
+  critical: (message: string, extra?: Partial<LogEventInput>) =>
+    logEvent({ level: PrismaLogLevel.critical, message, ...extra }),
+  flush: flushLogs,
+};

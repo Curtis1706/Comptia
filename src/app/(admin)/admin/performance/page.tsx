@@ -211,7 +211,9 @@ export default function PerformanceMonitoringPage() {
           <div className="p-4 rounded border border-border bg-background">
             <div className="flex items-center justify-between text-xs text-muted">
               <span className="font-medium">Médiane (p50)</span>
-              <Info className="w-3.5 h-3.5 text-muted" title="50% des requêtes s'exécutent sous cette durée" />
+              <span title="50% des requêtes s'exécutent sous cette durée">
+                <Info className="w-3.5 h-3.5 text-muted" />
+              </span>
             </div>
             <div className="text-2xl font-bold font-mono text-ink tabular-nums mt-1">
               {latency.global.p50} ms
@@ -224,7 +226,9 @@ export default function PerformanceMonitoringPage() {
           <div className="p-4 rounded border border-border bg-background">
             <div className="flex items-center justify-between text-xs text-muted">
               <span className="font-medium">Percentile 95 (p95)</span>
-              <Info className="w-3.5 h-3.5 text-muted" title="95% des requêtes s'exécutent sous cette durée" />
+              <span title="95% des requêtes s'exécutent sous cette durée">
+                <Info className="w-3.5 h-3.5 text-muted" />
+              </span>
             </div>
             <div
               className={`text-2xl font-bold font-mono tabular-nums mt-1 ${getP95BadgeClass(
@@ -241,7 +245,9 @@ export default function PerformanceMonitoringPage() {
           <div className="p-4 rounded border border-border bg-background">
             <div className="flex items-center justify-between text-xs text-muted">
               <span className="font-medium">Percentile 99 (p99)</span>
-              <Info className="w-3.5 h-3.5 text-muted" title="Latence maximale subie par les 1% de requêtes les plus lentes" />
+              <span title="Latence maximale subie par les 1% de requêtes les plus lentes">
+                <Info className="w-3.5 h-3.5 text-muted" />
+              </span>
             </div>
             <div className="text-2xl font-bold font-mono text-ink tabular-nums mt-1">
               {latency.global.p99} ms
@@ -252,7 +258,9 @@ export default function PerformanceMonitoringPage() {
           <div className="p-4 rounded border border-border bg-background">
             <div className="flex items-center justify-between text-xs text-muted">
               <span className="font-medium">Taux d&apos;Erreurs 5xx</span>
-              <Info className="w-3.5 h-3.5 text-muted" title="Proportion des requêtes en code HTTP 500+" />
+              <span title="Proportion des requêtes en code HTTP 500+">
+                <Info className="w-3.5 h-3.5 text-muted" />
+              </span>
             </div>
             <div
               className={`text-2xl font-bold font-mono tabular-nums mt-1 ${

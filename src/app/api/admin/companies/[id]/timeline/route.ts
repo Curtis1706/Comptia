@@ -4,9 +4,9 @@ import { withAdmin } from "@/lib/admin/guard";
 
 export const GET = withAdmin(
   "companies:read",
-  async (req: NextRequest, { params }: { params: Promise<{ id: string }> }) => {
+  async (req: NextRequest, { params }) => {
     try {
-      const { id } = await params;
+      const { id } = params;
       const searchParams = req.nextUrl.searchParams;
       const cursorParam = searchParams.get("cursor");
       const limit = Math.min(Math.max(Number(searchParams.get("limit") || 20), 1), 100);

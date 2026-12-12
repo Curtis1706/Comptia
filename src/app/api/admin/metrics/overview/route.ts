@@ -35,6 +35,7 @@ export const GET = withAdmin("dashboard:read", async (req: NextRequest) => {
   // 1. Live Companies (last_activity_at >= now - 15min)
   const liveCompanies = await prisma.company.count({
     where: {
+      is_sandbox_tenant: false,
       is_suspended: false,
       last_activity_at: { gte: fifteenMinutesAgo },
     },
@@ -44,11 +45,11 @@ export const GET = withAdmin("dashboard:read", async (req: NextRequest) => {
   const todayMidnight = new Date(nowDate.getFullYear(), nowDate.getMonth(), nowDate.getDate());
 
   const [signupsToday, signups7d, signups30d, allSignups30d] = await Promise.all([
-    prisma.company.count({ where: { created_at: { gte: todayMidnight } } }),
-    prisma.company.count({ where: { created_at: { gte: sevenDaysAgo } } }),
-    prisma.company.count({ where: { created_at: { gte: thirtyDaysAgo } } }),
+    prisma.company.count({ where: { is_sandbox_tenant: false, created_at: { gte: todayMidnight } } }),
+    prisma.company.count({ where: { is_sandbox_tenant: false, created_at: { gte: sevenDaysAgo } } }),
+    prisma.company.count({ where: { is_sandbox_tenant: false, created_at: { gte: thirtyDaysAgo } } }),
     prisma.company.findMany({
-      where: { created_at: { gte: thirtyDaysAgo } },
+      where: { is_sandbox_tenant: false, created_at: { gte: thirtyDaysAgo } },
       select: { created_at: true },
     }),
   ]);
@@ -71,27 +72,35 @@ export const GET = withAdmin("dashboard:read", async (req: NextRequest) => {
   // 3. Factures sur 24h
   const [invoicesTotal24h, invoicesNorm24h, invoicesAwaiting24h, invoicesFailed24h] =
     await Promise.all([
-      prisma.invoice.count({ where: { created_at: { gte: twentyFourHoursAgo } } }),
       prisma.invoice.count({
-        where: { created_at: { gte: twentyFourHoursAgo }, mecef_status: "normalized" },
+        where: { created_at: { gte: twentyFourHoursAgo }, company: { is_sandbox_tenant: false } },
+      }),
+      prisma.invoice.count({
+        where: {
+          created_at: { gte: twentyFourHoursAgo },
+          mecef_status: "normalized",
+          company: { is_sandbox_tenant: false },
+        },
       }),
       prisma.invoice.count({
         where: {
           created_at: { gte: twentyFourHoursAgo },
           mecef_status: "awaiting_manual_normalization",
+          company: { is_sandbox_tenant: false },
         },
       }),
       prisma.invoice.count({
         where: {
           created_at: { gte: twentyFourHoursAgo },
           mecef_status: "verification_failed",
+          company: { is_sandbox_tenant: false },
         },
       }),
     ]);
 
   // 4. Taux de succès DGI 24h (% d'appels HTTP 200 sur MecefLog des 24h)
   const logs24h = await prisma.mecefLog.findMany({
-    where: { created_at: { gte: twentyFourHoursAgo } },
+    where: { created_at: { gte: twentyFourHoursAgo }, company: { is_sandbox_tenant: false } },
     select: { http_status: true, company_id: true },
   });
 
@@ -105,7 +114,7 @@ export const GET = withAdmin("dashboard:read", async (req: NextRequest) => {
 
   // 5. MRR mensualisé en FCFA (somme des Subscription actives)
   const activeSubscriptions = await prisma.subscription.findMany({
-    where: { status: "active" },
+    where: { status: "active", company: { is_sandbox_tenant: false } },
     select: { amount_xof: true, billing_frequency: true },
   });
 
@@ -195,6 +204,7 @@ export const GET = withAdmin("dashboard:read", async (req: NextRequest) => {
   if (mecefCfg.mode === "production") {
     const missingNimCount = await prisma.company.count({
       where: {
+        is_sandbox_tenant: false,
         is_suspended: false,
         mecef_nim_configured: null,
       },

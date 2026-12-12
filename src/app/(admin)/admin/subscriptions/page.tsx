@@ -309,7 +309,9 @@ export default function SubscriptionsAdminPage() {
           <div className="p-4 rounded border border-border bg-background">
             <div className="flex items-center justify-between text-xs text-muted">
               <span className="font-medium">MRR (Revenu Mensuel Récurrent)</span>
-              <Info className="w-3.5 h-3.5 text-muted" title="Somme mensualisée des abonnements actifs exclusivement (hors essais et impayés)" />
+              <span title="Somme mensualisée des abonnements actifs exclusivement (hors essais et impayés)">
+                <Info className="w-3.5 h-3.5 text-muted" />
+              </span>
             </div>
             <div className="text-2xl font-bold font-mono text-ink tabular-nums mt-1">
               {summary.metrics.mrrXof.toLocaleString("fr-FR")} FCFA
@@ -322,7 +324,9 @@ export default function SubscriptionsAdminPage() {
           <div className="p-4 rounded border border-border bg-background">
             <div className="flex items-center justify-between text-xs text-muted">
               <span className="font-medium">MRR à Risque</span>
-              <Info className="w-3.5 h-3.5 text-muted" title="Revenu récurrent des souscriptions actuellement en statut 'past_due' (impayé)" />
+              <span title="Revenu récurrent des souscriptions actuellement en statut 'past_due' (impayé)">
+                <Info className="w-3.5 h-3.5 text-muted" />
+              </span>
             </div>
             <div className="text-2xl font-bold font-mono text-error tabular-nums mt-1">
               {summary.metrics.mrrAtRiskXof.toLocaleString("fr-FR")} FCFA
@@ -335,7 +339,9 @@ export default function SubscriptionsAdminPage() {
           <div className="p-4 rounded border border-border bg-background">
             <div className="flex items-center justify-between text-xs text-muted">
               <span className="font-medium">ARPU (Revenu Moyen / Client)</span>
-              <Info className="w-3.5 h-3.5 text-muted" title="MRR divisé par le nombre de souscriptions actives payantes" />
+              <span title="MRR divisé par le nombre de souscriptions actives payantes">
+                <Info className="w-3.5 h-3.5 text-muted" />
+              </span>
             </div>
             <div className="text-2xl font-bold font-mono text-ink tabular-nums mt-1">
               {summary.metrics.arpuXof.toLocaleString("fr-FR")} FCFA
@@ -346,7 +352,9 @@ export default function SubscriptionsAdminPage() {
           <div className="p-4 rounded border border-border bg-background">
             <div className="flex items-center justify-between text-xs text-muted">
               <span className="font-medium">Attrition Mensuelle (Churn)</span>
-              <Info className="w-3.5 h-3.5 text-muted" title="Pourcentage des clients payants annulés au cours du mois en cours" />
+              <span title="Pourcentage des clients payants annulés au cours du mois en cours">
+                <Info className="w-3.5 h-3.5 text-muted" />
+              </span>
             </div>
             <div className="text-2xl font-bold font-mono text-ink tabular-nums mt-1">
               {summary.metrics.churnRateMonthly} %

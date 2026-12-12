@@ -12,6 +12,7 @@ import {
 } from "./permissions";
 import { getEffectiveMatrix } from "./effective-permissions";
 import { errorResponse } from "./api-response";
+import { isCompanySuspended } from "./company-suspension";
 
 export type PermissionCheckResult =
   | { ok: true; user: AuthenticatedUser; matrix: PermissionMatrix; response?: undefined }
@@ -32,6 +33,18 @@ export async function requirePermission(
     return {
       ok: false,
       response: errorResponse("Session invalide ou compte suspendu", 401),
+    };
+  }
+
+  // 1.1 Contrôle de suspension entreprise
+  const { suspended } = await isCompanySuspended(user.company_id);
+  if (suspended) {
+    return {
+      ok: false,
+      response: errorResponse(
+        "Compte entreprise suspendu. Veuillez contacter le support Ceilow.",
+        403
+      ),
     };
   }
 

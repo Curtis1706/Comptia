@@ -1,4 +1,3 @@
-import QRCode from "qrcode";
 import type { ApiEnvironment, MecefLifecycleState } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import {
@@ -10,7 +9,9 @@ import {
   getInvoiceTypes,
   getPaymentTypes,
   getTaxGroups,
+  parseMecefDateTime,
   postInvoice,
+  renderMecefQrDataUrl,
   resolveCompanyMecefConfig,
   type MecefSecurityElements,
 } from "@/lib/mecef";
@@ -313,7 +314,7 @@ export class MecefStateMachineService {
       });
 
       if (details && details.codeMECeFDGI) {
-        const qr = await normalizeQrDataUrl(details.qrCode, details.codeMECeFDGI, config.verificationUrl);
+        const qr = await renderMecefQrDataUrl(details.qrCode, details.codeMECeFDGI, config.verificationUrl);
         return {
           codeMECeFDGI: details.codeMECeFDGI,
           qrCode: qr,
@@ -358,7 +359,7 @@ export class MecefStateMachineService {
       timeoutMs: remainingMs(),
     });
 
-    const qrCodeDataUrl = await normalizeQrDataUrl(
+    const qrCodeDataUrl = await renderMecefQrDataUrl(
       confirmData.qrCode,
       confirmData.codeMECeFDGI,
       config.verificationUrl
@@ -401,7 +402,7 @@ export class MecefStateMachineService {
           mecef_qr_code: params.security.qrCode,
           mecef_nim: params.security.nim,
           mecef_counters: params.security.counters,
-          mecef_datetime: now,
+          mecef_datetime: parseMecefDateTime(params.security.dateTime),
           mecef_confirmed_at: now,
           mecef_last_error: null,
         },
@@ -499,26 +500,5 @@ export class MecefStateMachineService {
     }
 
     return { scanned: pending.length, confirmed, failed };
-  }
-}
-
-async function normalizeQrDataUrl(
-  rawQr: string | undefined,
-  codeDgi: string,
-  verificationUrl: string
-): Promise<string> {
-  if (rawQr && rawQr.startsWith("data:image")) return rawQr;
-  const input =
-    rawQr && rawQr.startsWith("http")
-      ? rawQr
-      : `${verificationUrl}?code=${encodeURIComponent(rawQr || codeDgi)}`;
-  try {
-    return await QRCode.toDataURL(input, {
-      margin: 1,
-      width: 220,
-      errorCorrectionLevel: "M",
-    });
-  } catch {
-    return input;
   }
 }

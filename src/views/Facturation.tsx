@@ -51,6 +51,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { useDebounce } from "@/hooks/use-debounce";
 import { InvoiceModal } from "@/components/invoices/InvoiceModal";
 import { DownloadPdfButton } from "@/components/invoices/DownloadPdfButton";
+import { InvoicePdfPreviewModal } from "@/components/invoices/InvoicePdfPreviewModal";
 import { PermissionGate } from "@/components/PermissionGate";
 import { StatsCard } from "@/components/ui/stats-card";
 import { DataTablePagination } from "@/components/ui/data-table-pagination";
@@ -75,6 +76,7 @@ export const Facturation = () => {
   const [pageSize, setPageSize] = useState(10);
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [selectedInvoiceDetail, setSelectedInvoiceDetail] = useState<any | null>(null);
+  const [previewInvoice, setPreviewInvoice] = useState<any | null>(null);
   const [isCopiedCode, setIsCopiedCode] = useState(false);
 
   const queryClient = useQueryClient();
@@ -674,7 +676,17 @@ export const Facturation = () => {
                             </PermissionGate>
                           )}
 
-                          {/* Téléchargement PDF */}
+                          {/* Prévisualisation & Téléchargement PDF */}
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            size="icon"
+                            className="h-8 w-8 text-muted hover:text-ink hover:bg-background-secondary rounded"
+                            onClick={() => setPreviewInvoice(inv)}
+                            title="Prévisualiser le PDF (A4 / Ticket 80mm)"
+                          >
+                            <Eye className="w-4 h-4" />
+                          </Button>
                           <DownloadPdfButton invoiceId={inv.id} />
 
                           {/* Menu d'actions complet */}
@@ -689,7 +701,14 @@ export const Facturation = () => {
                                 <MoreHorizontal className="w-4 h-4" />
                               </Button>
                             </DropdownMenuTrigger>
-                            <DropdownMenuContent align="end" className="w-48 bg-background border border-border">
+                            <DropdownMenuContent align="end" className="w-52 bg-background border border-border">
+                              <DropdownMenuItem
+                                onClick={() => setPreviewInvoice(inv)}
+                                className="text-xs cursor-pointer"
+                              >
+                                <FileText className="w-3.5 h-3.5 mr-2 text-muted" />
+                                <span>Aperçu PDF (A4 / Ticket)</span>
+                              </DropdownMenuItem>
                               <DropdownMenuItem
                                 onClick={() => setSelectedInvoiceDetail(inv)}
                                 className="text-xs cursor-pointer"
@@ -859,6 +878,19 @@ export const Facturation = () => {
                   type="button"
                   variant="outline"
                   size="sm"
+                  onClick={() => {
+                    const target = selectedInvoiceDetail;
+                    setSelectedInvoiceDetail(null);
+                    setPreviewInvoice(target);
+                  }}
+                >
+                  <FileText className="w-3.5 h-3.5 mr-1.5" />
+                  Aperçu PDF
+                </Button>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
                   onClick={() => setSelectedInvoiceDetail(null)}
                 >
                   Fermer
@@ -878,6 +910,15 @@ export const Facturation = () => {
           queryClient.invalidateQueries({ queryKey: ["invoice-stats"] });
         }}
         defaultType={tab === "devis" ? "quote" : tab === "avoirs" ? "credit_note" : "invoice"}
+      />
+
+      {/* 8. MODALE PRÉVISUALISATION PDF (A4 / TICKET 80MM) */}
+      <InvoicePdfPreviewModal
+        invoice={previewInvoice}
+        open={Boolean(previewInvoice)}
+        onOpenChange={(open) => {
+          if (!open) setPreviewInvoice(null);
+        }}
       />
     </div>
   );

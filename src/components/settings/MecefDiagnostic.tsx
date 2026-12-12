@@ -162,7 +162,7 @@ export function MecefDiagnostic({ canManage = true }: MecefDiagnosticProps) {
 
   const effectiveMode = settings?.mode_override || diag?.mode || "sandbox";
   const effectiveNim = settings?.nim || diag?.nim || "Non synchronise";
-  const isConfigured = Boolean(settings?.configured || diag?.token?.isValid);
+  const isConfigured = Boolean(settings?.configured);
 
   return (
     <div className="space-y-6 font-sans tabular-nums">

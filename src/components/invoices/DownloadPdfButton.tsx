@@ -3,69 +3,81 @@
 import { useState } from "react";
 import { Download, Loader2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { fetcher } from "@/lib/fetcher";
 import { toast } from "sonner";
 
-export const DownloadPdfButton = ({ invoiceId, variant = "ghost", className }: { invoiceId: string, variant?: any, className?: string }) => {
+export const DownloadPdfButton = ({
+  invoiceId,
+  variant = "ghost",
+  className,
+  format = "a4",
+}: {
+  invoiceId: string;
+  variant?: any;
+  className?: string;
+  format?: "a4" | "ticket";
+}) => {
   const [loading, setLoading] = useState(false);
 
   const handleDownload = async () => {
     if (loading) return;
     setLoading(true);
-    
-    try {
-      // 1. Fetch data
-      const [invoiceRes, companyRes] = await Promise.all([
-        fetcher(`/api/invoices/${invoiceId}`),
-        fetcher(`/api/company`)
-      ]);
-      
-      const invoice = invoiceRes.data || invoiceRes;
-      const company = companyRes.data || companyRes;
 
-      if (!invoice || !company) {
-        throw new Error("Données incomplètes");
+    try {
+      const qs = format === "ticket" ? "?format=ticket" : "";
+      const res = await fetch(`/api/invoices/${invoiceId}/pdf${qs}`, {
+        credentials: "include",
+      });
+
+      if (res.status === 401 || res.status === 403) {
+        if (typeof window !== "undefined") {
+          window.location.href = "/login";
+        }
+        throw new Error("Session expirée ou accès non autorisé");
       }
 
-      // 2. Dynamically import React-PDF to avoid SSR issues
-      const { pdf } = await import("@react-pdf/renderer");
-      const { InvoicePDF } = await import("@/lib/pdf-templates/InvoicePDF");
-      
-      // 3. Generate PDF Blob
-      const doc = <InvoicePDF invoice={invoice} company={company} />;
-      const asPdf = pdf();
-      asPdf.updateContainer(doc);
-      
-      const blob = await asPdf.toBlob();
+      if (!res.ok) {
+        const errJson = await res.json().catch(() => null);
+        throw new Error(
+          errJson?.error || `Erreur lors du téléchargement du PDF (${res.status})`
+        );
+      }
+
+      const blob = await res.blob();
+      const disposition = res.headers.get("content-disposition") || "";
+      const filenameMatch = disposition.match(/filename="?([^"]+)"?/i);
+      const filename = filenameMatch?.[1] || `facture-${invoiceId}.pdf`;
+
       const url = URL.createObjectURL(blob);
-      
-      // 4. Download
       const link = document.createElement("a");
       link.href = url;
-      link.download = `facture-${invoice.reference || 'document'}.pdf`;
+      link.download = filename;
       document.body.appendChild(link);
       link.click();
       document.body.removeChild(link);
-      
-      setTimeout(() => URL.revokeObjectURL(url), 100);
+
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
     } catch (err: any) {
       console.error(err);
-      toast.error("Échec de la génération du PDF");
+      toast.error(err?.message || "Échec de la génération du PDF");
     } finally {
       setLoading(false);
     }
   };
 
   return (
-    <Button 
-      variant={variant} 
-      size="icon" 
-      className={className || "h-8 w-8"} 
+    <Button
+      variant={variant}
+      size="icon"
+      className={className || "h-8 w-8"}
       onClick={handleDownload}
       disabled={loading}
       title="Télécharger le PDF"
     >
-      {loading ? <Loader2 className="h-4 w-4 animate-spin text-muted-foreground" /> : <Download className="h-4 w-4" />}
+      {loading ? (
+        <Loader2 className="h-4 w-4 animate-spin text-muted-foreground" />
+      ) : (
+        <Download className="h-4 w-4" />
+      )}
     </Button>
   );
 };

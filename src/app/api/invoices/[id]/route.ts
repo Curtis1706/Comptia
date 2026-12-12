@@ -50,6 +50,18 @@ export async function PUT(req: Request, context: { params: Promise<{ id: string 
     });
 
     if (!existing) return errorResponse("Facture introuvable", 404);
+    if (existing.mecef_status === "normalized" || existing.mecef_state === "confirmed") {
+      return errorResponse(
+        "Impossible de modifier une facture déjà normalisée par la DGI e-MECeF. Émettez une facture d'avoir (FA).",
+        403
+      );
+    }
+    if (existing.mecef_state === "submitting" || existing.mecef_state === "submitted") {
+      return errorResponse(
+        "Impossible de modifier une facture en cours de certification e-MECeF.",
+        409
+      );
+    }
     if (existing.status === "paid") {
       return errorResponse("Impossible de modifier une facture déjà payée", 403);
     }
@@ -144,6 +156,18 @@ export async function DELETE(req: Request, context: { params: Promise<{ id: stri
     });
 
     if (!existing) return errorResponse("Facture introuvable", 404);
+    if (existing.mecef_status === "normalized" || existing.mecef_state === "confirmed") {
+      return errorResponse(
+        "Impossible d'annuler directement une facture normalisée DGI. Émettez une facture d'avoir (FA) pour l'annuler.",
+        403
+      );
+    }
+    if (existing.mecef_state === "submitting" || existing.mecef_state === "submitted") {
+      return errorResponse(
+        "Impossible d'annuler une facture en cours de certification e-MECeF.",
+        409
+      );
+    }
     if (existing.status === "paid") {
       return errorResponse("Impossible d'annuler une facture déjà payée", 403);
     }

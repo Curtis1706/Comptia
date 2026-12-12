@@ -2,6 +2,22 @@
 
 Ce document trace l'historique continu des actions, décisions techniques et orientations du projet Ceilow (SaaS comptable, fiscal et social Bénin / SYSCOHADA).
 
+### 2026-12-13 : Refonte PDF A4 & Ticket 80mm SyGMEF, prévisualisation dans `/facturation` et badge `MecefDiagnostic`
+- **Ce qui a été fait** :
+  - [`pdf-utils.ts`](file:///e:/Comptia/src/lib/pdf-templates/pdf-utils.ts) & [`InvoicePDF.tsx`](file:///e:/Comptia/src/lib/pdf-templates/InvoicePDF.tsx) : suppression du doublon `F FCFA` via `formatAmountOnly()` ; refonte complète du Ticket 80mm en police `Courier` monospace fidèle au rendu officiel SyGMEF DGI (en-tête vendeur, encadré `--- FACTURE ---`, lignes TTC avec lettre de groupe, ventilation `Total H.T.` / `Total TVA`, règlement, bloc sécurité `Code MECeF/DGI` + QR centré `92x92pt` + heure WAT) et refonte du format A4 sobre aux couleurs Ceilow (`#332E29`, `#F5F4F2`, `#D8D5D0`, accent `#FFD946`).
+  - Création de [`InvoicePdfPreviewModal.tsx`](file:///e:/Comptia/src/components/invoices/InvoicePdfPreviewModal.tsx) et intégration dans [`Facturation.tsx`](file:///e:/Comptia/src/views/Facturation.tsx) (icône aperçu par ligne, entrée menu, bouton depuis la modale e-MECeF) permettant de basculer entre Format A4 et Ticket 80mm, imprimer et télécharger depuis le PDF serveur immuable.
+  - [`MecefDiagnostic.tsx`](file:///e:/Comptia/src/components/settings/MecefDiagnostic.tsx) : correction du badge `Configuré` basé uniquement sur `settings?.configured` (jeton propre de l'entreprise).
+- **Vérifications** : Regénération et contrôle des 2 PDFs (A4 et Ticket 80mm), `npx tsc --noEmit` et `pnpm build`.
+
+### 2026-12-12 : Conformité e-MECeF DGI (Production `/api`, QR `F;...`, PDF serveur Web & immutabilité)
+- **Ce qui a été fait** :
+  - [`mecef.ts`](file:///e:/Comptia/src/lib/mecef.ts), `.env` et `.env.example` : correction de `MECEF_PRODUCTION_URL` vers `https://sygmef.impots.bj/emcf/api` + garde automatique `normalizeMecefBaseUrl()` ajoutant `/api` si l'URL se termine par `/emcf` ou `/sygmef-emcf`.
+  - [`mecef.ts`](file:///e:/Comptia/src/lib/mecef.ts), [`mecef-state-machine.service.ts`](file:///e:/Comptia/src/lib/services/mecef-state-machine.service.ts) et [`invoice.service.ts`](file:///e:/Comptia/src/lib/services/invoice.service.ts) : encodage direct de la chaîne officielle DGI `F;<NIM>;<CODE>;<IFU>;<YYYYMMDDHHmmss>` dans le QR Code via `renderMecefQrDataUrl()`, parsing exact de `dateTime` DGI en fuseau WAT (`parseMecefDateTime()`), nettoyage de `client.ifu` / `issuer.ifu` et ajout de `aib_amount` dans le total paiement envoyé à la DGI.
+  - Création de [`GET /api/invoices/[id]/pdf`](file:///e:/Comptia/src/app/api/invoices/%5Bid%5D/pdf/route.ts) et mise à jour de [`DownloadPdfButton.tsx`](file:///e:/Comptia/src/components/invoices/DownloadPdfButton.tsx) pour servir le PDF serveur immuable (R2/S3 + SHA-256 + A4/ticket 80mm), avec correction du bandeau de simulation dans [`pdf.service.ts`](file:///e:/Comptia/src/lib/services/pdf.service.ts) et [`InvoicePDF.tsx`](file:///e:/Comptia/src/lib/pdf-templates/InvoicePDF.tsx) (jamais affiché sur une vraie facture de production non `SIM1-`/`TEST-`).
+  - [`src/app/api/invoices/[id]/route.ts`](file:///e:/Comptia/src/app/api/invoices/%5Bid%5D/route.ts) : verrouillage d'immutabilité fiscale sur `PUT` et `DELETE` pour toute facture normalisée (`403`) ou en cours de certification (`409`).
+- **Vérifications** : Test réel de bout en bout validé sur `developper.impots.bj` (code DGI `TEST-ZTGX-U3WK-UJIB-MWNL-A37D`, NIM `TS01019550`, compteurs `59/79 FV`, QR `F;...`, rendu PDF A4 10 699 octets et Ticket 80mm 7 357 octets), `testMecefEngine()`, `npx tsc --noEmit` et `pnpm build`.
+- **Reste à faire** : Mettre à jour `MECEF_PRODUCTION_URL="https://sygmef.impots.bj/emcf/api"` dans les variables d'environnement Vercel et pousser les commits sur `main`.
+
 ### 2026-12-12 : Fiabilisation API v1 (capture 500 `requireApiAuth` et rate limiter partagé multi-niveaux)
 - **Ce qui a été fait** :
   - [`withApiV1Handler`](file:///e:/Comptia/src/lib/api-v1-auth.ts) : enveloppement de `requireApiAuth()` dans un `try/catch` dédié pour ne plus jamais renvoyer de HTTP 500 brute non tracée lors d'une panne Prisma/sandbox, journalisation via `logger.error("api_v1.auth_unhandled_error", ...)` et `scheduleCaptureError` (`after()` -> `captureError()` + `flushLogs()` vers `ErrorGroup` / `ErrorOccurrence` / `AppLog`), et capture systématique des exceptions handler dans `ErrorGroup` / `AppLog`.

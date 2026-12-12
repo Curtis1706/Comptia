@@ -1125,7 +1125,11 @@ export class InvoiceService {
       );
     }
 
-    const isSandbox = Boolean(invoice.company?.is_sandbox_tenant);
+    const isSandbox = Boolean(
+      invoice.company?.is_sandbox_tenant ||
+        invoice.mecef_dgi_code.startsWith("SIM1-") ||
+        invoice.mecef_dgi_code.startsWith("TEST-")
+    );
     const baseVerify = isSandbox
       ? "https://developper.impots.bj/sygmef-test/verification"
       : "https://mecef.impots.bj/verify";
@@ -1133,14 +1137,30 @@ export class InvoiceService {
       invoice.mecef_dgi_code
     )}&nim=${encodeURIComponent(invoice.mecef_nim || "")}`;
 
+    let qrContent = verificationUrl;
+    if (
+      !invoice.mecef_dgi_code.startsWith("SIM1-") &&
+      invoice.mecef_nim &&
+      invoice.company?.ifu
+    ) {
+      const codeClean = invoice.mecef_dgi_code.replace(/-/g, "");
+      const dt = invoice.mecef_datetime ? new Date(invoice.mecef_datetime) : new Date();
+      const wat = new Date(dt.getTime() + 60 * 60 * 1000);
+      const pad = (n: number) => String(n).padStart(2, "0");
+      const tsWat = `${wat.getUTCFullYear()}${pad(wat.getUTCMonth() + 1)}${pad(wat.getUTCDate())}${pad(
+        wat.getUTCHours()
+      )}${pad(wat.getUTCMinutes())}${pad(wat.getUTCSeconds())}`;
+      qrContent = `F;${invoice.mecef_nim};${codeClean};${invoice.company.ifu};${tsWat}`;
+    }
+
     const qrDataUrl =
       invoice.mecef_qr_code ||
-      (await QRCode.toDataURL(verificationUrl, {
+      (await QRCode.toDataURL(qrContent, {
         margin: 1,
         width: 220,
         errorCorrectionLevel: "M",
       }));
-    const qrSvg = await QRCode.toString(verificationUrl, {
+    const qrSvg = await QRCode.toString(qrContent, {
       type: "svg",
       margin: 1,
       width: 220,

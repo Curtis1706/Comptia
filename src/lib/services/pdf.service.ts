@@ -31,10 +31,19 @@ export class PdfService {
       throw new ApiV1DomainError("Facture introuvable", "RESOURCE_NOT_FOUND", 404);
     }
 
-    const isSimulatedCode =
-      typeof invoice.mecef_dgi_code === "string" &&
-      invoice.mecef_dgi_code.startsWith("SIM1-");
-    const isSandbox = Boolean(invoice.company?.is_sandbox_tenant || isSimulatedCode);
+    const codeStr =
+      typeof invoice.mecef_dgi_code === "string" ? invoice.mecef_dgi_code : "";
+    const isTestOrSimulatedCode =
+      codeStr.startsWith("SIM1-") || codeStr.startsWith("TEST-");
+    const hasRealProdDgiCode =
+      Boolean(codeStr) && !isTestOrSimulatedCode && !invoice.company?.is_sandbox_tenant;
+    const isSandbox = hasRealProdDgiCode
+      ? false
+      : Boolean(
+          invoice.company?.is_sandbox_tenant ||
+            isTestOrSimulatedCode ||
+            invoice.company?.mecef_mode_override === "sandbox"
+        );
     const filename =
       format === "ticket" ? `${invoice.reference}-ticket.pdf` : `${invoice.reference}.pdf`;
     const isConfirmed =

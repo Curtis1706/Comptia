@@ -95,10 +95,21 @@ export interface ResolvedMecefConfig {
   forcePayloadIfu?: string;
 }
 
+export function normalizeMecefBaseUrl(url: string): string {
+  const clean = url.trim().replace(/\/+$/, "");
+  if (/\/(emcf|sygmef-emcf)$/i.test(clean)) {
+    return `${clean}/api`;
+  }
+  return clean;
+}
+
 function getUrlsForMode(mode: MecefMode): { baseUrl: string; verificationUrl: string } {
-  const sandboxUrl =
-    process.env.MECEF_SANDBOX_URL || "https://developper.impots.bj/sygmef-emcf/api";
-  const productionUrl = process.env.MECEF_PRODUCTION_URL || "https://sygmef.impots.bj/emcf";
+  const sandboxUrl = normalizeMecefBaseUrl(
+    process.env.MECEF_SANDBOX_URL || "https://developper.impots.bj/sygmef-emcf/api"
+  );
+  const productionUrl = normalizeMecefBaseUrl(
+    process.env.MECEF_PRODUCTION_URL || "https://sygmef.impots.bj/emcf/api"
+  );
   const verificationUrl =
     process.env.MECEF_VERIFICATION_URL ||
     (mode === "production"
@@ -455,6 +466,7 @@ export function buildMecefInvoicePayload(
     type: string;
     total_ttc: number | { toNumber(): number };
     aib_rate?: string | null;
+    aib_amount?: number | { toNumber(): number } | null;
     mecef_original_ref?: string | null;
     additional_description?: string | null;
     commercial_message?: string | null;
@@ -505,12 +517,19 @@ export function buildMecefInvoicePayload(
   }
 
   let clientPayload: MecefClient | undefined = undefined;
-  if (invoice.client?.name && invoice.client?.name !== "Client Comptant") {
+  const cleanClientName = invoice.client?.name?.trim();
+  if (cleanClientName && cleanClientName !== "Client Comptant") {
+    const cleanClientIfu = invoice.client.ifu
+      ? String(invoice.client.ifu).trim().replace(/\s+/g, "")
+      : "";
     clientPayload = {
-      name: invoice.client.name,
-      ifu: invoice.client.ifu || undefined,
-      address: invoice.client.address || undefined,
-      contact: invoice.client.phone || invoice.client.email || undefined,
+      name: cleanClientName,
+      ifu: /^\d{13}$/.test(cleanClientIfu) ? cleanClientIfu : undefined,
+      address: invoice.client.address?.trim() || undefined,
+      contact:
+        invoice.client.phone?.trim() ||
+        invoice.client.email?.trim() ||
+        undefined,
     };
   }
 
@@ -539,12 +558,17 @@ export function buildMecefInvoicePayload(
     other: "AUTRE",
   };
   const payType = (invoice.payment_method && paymentMap[invoice.payment_method]) || "ESPECES";
+  const aibAmount = aibVal ? Math.round(Number(invoice.aib_amount || 0)) : 0;
   const totalCalc = Math.round(
-    items.reduce((s, i) => s + i.price * i.quantity + (i.taxSpecific || 0), 0)
+    items.reduce((s, i) => s + i.price * i.quantity + (i.taxSpecific || 0), 0) +
+      (aibAmount > 0 ? aibAmount : 0)
   );
+  const issuerIfu = String(invoice.company?.ifu || fallbackIfu || "")
+    .trim()
+    .replace(/\s+/g, "");
 
   const payload: MecefInvoiceRequest = {
-    ifu: invoice.company?.ifu || fallbackIfu,
+    ifu: issuerIfu,
     type: mecefType,
     items,
     client: clientPayload,
@@ -564,6 +588,57 @@ export function buildMecefInvoicePayload(
   }
 
   return payload;
+}
+
+export async function renderMecefQrDataUrl(
+  rawQr: string | undefined,
+  fallbackCodeDgi: string,
+  verificationUrl: string
+): Promise<string> {
+  if (rawQr && rawQr.startsWith("data:image")) {
+    return rawQr;
+  }
+
+  const trimmed = rawQr?.trim();
+  const qrPayload =
+    trimmed && trimmed.length > 0
+      ? trimmed
+      : `${verificationUrl}?code=${encodeURIComponent(fallbackCodeDgi)}`;
+
+  try {
+    return await QRCode.toDataURL(qrPayload, {
+      margin: 1,
+      width: 220,
+      errorCorrectionLevel: "M",
+    });
+  } catch {
+    return qrPayload;
+  }
+}
+
+export function parseMecefDateTime(raw?: string | null): Date {
+  if (!raw) return new Date();
+  const clean = raw.trim();
+  const match = clean.match(
+    /^(\d{2})\/(\d{2})\/(\d{4})\s+(\d{2}):(\d{2}):(\d{2})$/
+  );
+  if (match) {
+    const [, dd, mm, yyyy, hh, min, ss] = match;
+    const utcMs = Date.UTC(
+      Number(yyyy),
+      Number(mm) - 1,
+      Number(dd),
+      Number(hh) - 1,
+      Number(min),
+      Number(ss)
+    );
+    const parsed = new Date(utcMs);
+    if (!Number.isNaN(parsed.getTime())) {
+      return parsed;
+    }
+  }
+  const fallback = new Date(clean);
+  return Number.isNaN(fallback.getTime()) ? new Date() : fallback;
 }
 
 export async function generateSimulatedSecurityElements(params: {
@@ -694,21 +769,11 @@ export async function normalizeInvoice(invoice: {
     config,
   });
 
-  let qrCodeDataUrl = confirmData.qrCode;
-  if (confirmData.qrCode && !confirmData.qrCode.startsWith("data:image")) {
-    try {
-      const qrInput = confirmData.qrCode.startsWith("http")
-        ? confirmData.qrCode
-        : `${config.verificationUrl}?code=${encodeURIComponent(confirmData.qrCode)}`;
-      qrCodeDataUrl = await QRCode.toDataURL(qrInput, {
-        margin: 1,
-        width: 220,
-        errorCorrectionLevel: "M",
-      });
-    } catch {
-      qrCodeDataUrl = confirmData.qrCode;
-    }
-  }
+  const qrCodeDataUrl = await renderMecefQrDataUrl(
+    confirmData.qrCode,
+    confirmData.codeMECeFDGI,
+    config.verificationUrl
+  );
 
   const normalizedResult: MecefSecurityElements = {
     codeMECeFDGI: confirmData.codeMECeFDGI,
@@ -735,7 +800,7 @@ export async function normalizeInvoice(invoice: {
           mecef_qr_code: normalizedResult.qrCode,
           mecef_nim: normalizedResult.nim,
           mecef_counters: normalizedResult.counters,
-          mecef_datetime: new Date(),
+          mecef_datetime: parseMecefDateTime(normalizedResult.dateTime),
           mecef_confirmed_at: new Date(),
         },
       })

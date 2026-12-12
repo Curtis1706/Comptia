@@ -1,4 +1,5 @@
 import { LogLevel as PrismaLogLevel, type ApiEnvironment } from "@prisma/client";
+import { after } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { redactSecrets } from "@/lib/crypto";
 import { redact } from "./redact";
@@ -98,6 +99,14 @@ export function enqueueApiCallLog(entry: ApiCallLogInput): void {
   if (logBuffer.length >= 25) {
     void flushApiCallLogs();
     return;
+  }
+
+  // En environnement Next.js (Vercel/Coolify), after() garantit le flush avant la fermeture du runtime
+  try {
+    after(() => flushApiCallLogs());
+    return;
+  } catch {
+    // Hors scope requete Next.js (scripts/tests) : repli setTimeout
   }
 
   if (!flushScheduled) {

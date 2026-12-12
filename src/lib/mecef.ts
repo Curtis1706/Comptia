@@ -92,6 +92,7 @@ export interface ResolvedMecefConfig {
   baseUrl: string;
   verificationUrl: string;
   isSandboxTenant: boolean;
+  forcePayloadIfu?: string;
 }
 
 function getUrlsForMode(mode: MecefMode): { baseUrl: string; verificationUrl: string } {
@@ -170,20 +171,28 @@ export async function resolveCompanyMecefConfig(
     return getMecefConfig();
   }
 
-  // En environnement Sandbox API, utiliser le simulateur deterministe si aucun jeton DGI Sandbox
-  // explicite n'est fourni, ou le jeton DGI Sandbox si present.
+  // En environnement Sandbox API (clw_test_...), utiliser par defaut le simulateur
+  // deterministe (codes SIM1-..., filigrane SIMULATION sur PDF) pour garantir 0 dependance
+  // externe et aucune collision d'IFU entre le jeton DGI plateforme et l'IFU locataire.
+  // L'appel reel a developper.impots.bj en sandbox reste activable explicitement via SANDBOX_USE_REAL_DGI="true".
   if (company.is_sandbox_tenant) {
     const envToken = process.env.MECEF_TOKEN || "";
+    const envIfu = process.env.MECEF_IFU || "";
     const envMode = (process.env.MECEF_MODE || "").toLowerCase();
     const useLiveDgiSandbox =
-      !options?.requireCompanyToken && Boolean(envToken) && envMode === "sandbox";
+      process.env.SANDBOX_USE_REAL_DGI === "true" &&
+      !options?.requireCompanyToken &&
+      Boolean(envToken) &&
+      Boolean(envIfu) &&
+      envMode === "sandbox";
 
     if (useLiveDgiSandbox) {
       const urls = getUrlsForMode("sandbox");
       return {
         mode: "sandbox",
         nim: company.mecef_nim_configured || process.env.MECEF_NIM || "TS01000001",
-        ifu: company.ifu,
+        ifu: envIfu,
+        forcePayloadIfu: envIfu,
         token: envToken,
         ...urls,
         isSandboxTenant: true,
@@ -194,7 +203,7 @@ export async function resolveCompanyMecefConfig(
     return {
       mode: "simulation",
       nim: company.mecef_nim_configured || process.env.MECEF_NIM || "TS01000001",
-      ifu: company.ifu,
+      ifu: company.ifu || envIfu || "0000000000000",
       token: "",
       ...urls,
       isSandboxTenant: true,

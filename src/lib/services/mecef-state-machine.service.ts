@@ -325,6 +325,9 @@ export class MecefStateMachineService {
       }
     } else {
       const payload = buildMecefInvoicePayload(invoice, config.ifu);
+      if (config.forcePayloadIfu) {
+        payload.ifu = config.forcePayloadIfu;
+      }
       const postData = await postInvoice(payload, {
         company_id: invoice.company_id,
         invoice_id: invoice.id,

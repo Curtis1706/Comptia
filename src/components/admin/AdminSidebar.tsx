@@ -16,6 +16,7 @@ import {
   BarChart3,
   Settings,
   Shield,
+  Webhook,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { AdminRole, AdminPermission, hasPermission } from "@/lib/admin/permissions";
@@ -111,6 +112,13 @@ const NAV_ITEMS: NavItem[] = [
     href: "/admin/metrics",
     icon: BarChart3,
     permission: "metrics:read",
+    isImplemented: true,
+  },
+  {
+    label: "API & Partenaires",
+    href: "/admin/api",
+    icon: Webhook,
+    permission: "system:read",
     isImplemented: true,
   },
   {

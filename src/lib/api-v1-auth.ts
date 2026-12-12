@@ -80,9 +80,22 @@ function checkMaintenanceMode(method: string, requestId: string): NextResponse |
   return null;
 }
 
+export interface ApiAuthFailureMeta {
+  companyId: string;
+  environment: ApiEnvironment;
+  apiKeyId?: string | null;
+  partnerAppId?: string | null;
+}
+
 export type ApiAuthResult =
   | { ok: true; ctx: ApiAuthContext }
-  | { ok: false; response: NextResponse; errorCode: ApiV1ErrorCode; status: number };
+  | {
+      ok: false;
+      response: NextResponse;
+      errorCode: ApiV1ErrorCode;
+      status: number;
+      meta?: ApiAuthFailureMeta;
+    };
 
 /**
  * Authentifie une requete /api/v1/* par cle API Bearer (clw_test_... / clw_live_...)
@@ -188,6 +201,11 @@ export async function requireApiAuth(
       ok: false,
       errorCode: "API_KEY_REVOKED",
       status: 401,
+      meta: {
+        companyId: apiKey.company_id,
+        environment: apiKey.environment,
+        apiKeyId: apiKey.id,
+      },
       response: apiV1Error({
         error: "Cette cle API a ete revoquee",
         error_code: "API_KEY_REVOKED",
@@ -202,6 +220,11 @@ export async function requireApiAuth(
       ok: false,
       errorCode: "API_KEY_EXPIRED",
       status: 401,
+      meta: {
+        companyId: apiKey.company_id,
+        environment: apiKey.environment,
+        apiKeyId: apiKey.id,
+      },
       response: apiV1Error({
         error: "Cette cle API est expiree",
         error_code: "API_KEY_EXPIRED",
@@ -216,6 +239,11 @@ export async function requireApiAuth(
       ok: false,
       errorCode: "UNAUTHORIZED",
       status: 401,
+      meta: {
+        companyId: apiKey.company_id,
+        environment: apiKey.environment,
+        apiKeyId: apiKey.id,
+      },
       response: apiV1Error({
         error: "Adresse IP non autorisee pour cette cle API",
         error_code: "UNAUTHORIZED",
@@ -231,6 +259,11 @@ export async function requireApiAuth(
       ok: false,
       errorCode: "COMPANY_SUSPENDED",
       status: 403,
+      meta: {
+        companyId: apiKey.company_id,
+        environment: apiKey.environment,
+        apiKeyId: apiKey.id,
+      },
       response: apiV1Error({
         error: suspension.reason
           ? `Acces API suspendu pour cette entreprise : ${suspension.reason}`
@@ -249,6 +282,11 @@ export async function requireApiAuth(
       ok: false,
       errorCode: "INSUFFICIENT_SCOPE",
       status: 403,
+      meta: {
+        companyId: apiKey.company_id,
+        environment: apiKey.environment,
+        apiKeyId: apiKey.id,
+      },
       response: apiV1Error({
         error: `Permission manquante : le scope '${missingScope}' est requis`,
         error_code: "INSUFFICIENT_SCOPE",
@@ -272,6 +310,11 @@ export async function requireApiAuth(
       ok: false,
       errorCode: "RATE_LIMIT_EXCEEDED",
       status: 429,
+      meta: {
+        companyId: apiKey.company_id,
+        environment: apiKey.environment,
+        apiKeyId: apiKey.id,
+      },
       response: apiV1Error({
         error: `Limite de debit depassee (${rpm} requetes/minute). Attendez avant de reessayer.`,
         error_code: "RATE_LIMIT_EXCEEDED",
@@ -524,6 +567,21 @@ export async function withApiV1Handler(
 
   const auth = await requireApiAuth(req, options.requiredScopes || []);
   if (!auth.ok) {
+    if (auth.meta) {
+      enqueueApiCallLog({
+        company_id: auth.meta.companyId,
+        api_key_id: auth.meta.apiKeyId ?? null,
+        partner_app_id: auth.meta.partnerAppId ?? null,
+        environment: auth.meta.environment,
+        method: req.method,
+        route: routeName,
+        status_code: auth.status,
+        duration_ms: Date.now() - startedAt,
+        ip_address: getClientIp(req),
+        request_id: resolveRequestId(req),
+        error_code: auth.errorCode,
+      });
+    }
     return auth.response;
   }
 

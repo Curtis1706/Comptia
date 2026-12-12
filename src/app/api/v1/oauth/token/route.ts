@@ -3,15 +3,55 @@ import { ApiV1DomainError } from "@/lib/api-v1-auth";
 import { V1OAuthTokenSchema } from "@/lib/validators/api-v1";
 import { PartnerOAuthService } from "@/lib/services/partner-oauth.service";
 
+async function parseOAuthTokenRequest(req: Request): Promise<Record<string, unknown> | null> {
+  const contentType = (req.headers.get("content-type") || "").toLowerCase();
+  const rawText = await req.text();
+  let params: Record<string, unknown> = {};
+
+  if (contentType.includes("application/x-www-form-urlencoded")) {
+    const form = new URLSearchParams(rawText);
+    for (const [k, v] of form.entries()) {
+      params[k] = v;
+    }
+  } else {
+    try {
+      const parsedJson = rawText.trim() ? JSON.parse(rawText) : {};
+      if (!parsedJson || typeof parsedJson !== "object" || Array.isArray(parsedJson)) {
+        return null;
+      }
+      params = parsedJson as Record<string, unknown>;
+    } catch {
+      return null;
+    }
+  }
+
+  // RFC 6749: client_id & client_secret peuvent etre transmis via Authorization: Basic base64(id:secret)
+  const authHeader = req.headers.get("authorization") || "";
+  if (authHeader.startsWith("Basic ")) {
+    try {
+      const decoded = Buffer.from(authHeader.slice(6).trim(), "base64").toString("utf8");
+      const sep = decoded.indexOf(":");
+      if (sep !== -1) {
+        const basicId = decodeURIComponent(decoded.slice(0, sep));
+        const basicSecret = decodeURIComponent(decoded.slice(sep + 1));
+        if (!params.client_id && basicId) params.client_id = basicId;
+        if (!params.client_secret && basicSecret) params.client_secret = basicSecret;
+      }
+    } catch {
+      // Ignore malformed Basic header
+    }
+  }
+
+  return params;
+}
+
 export async function POST(req: Request) {
   const requestId = resolveRequestId(req);
 
-  let body: unknown;
-  try {
-    body = await req.json();
-  } catch {
+  const body = await parseOAuthTokenRequest(req);
+  if (!body) {
     return apiV1Error({
-      error: "Corps JSON invalide",
+      error: "Corps de requete OAuth invalide (JSON ou application/x-www-form-urlencoded attendu)",
       error_code: "VALIDATION_ERROR",
       status: 400,
       request_id: requestId,

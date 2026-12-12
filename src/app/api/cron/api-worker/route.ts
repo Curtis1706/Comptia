@@ -30,23 +30,33 @@ export async function GET(req: Request) {
   const logsRetentionCutoff = new Date(now.getTime() - 90 * 24 * 60 * 60 * 1000);
 
   try {
-    const [mecefStats, webhookStats, delIdempotency, delAuthCodes, delApiLogs, purgedSandboxes] =
-      await Promise.all([
-        MecefStateMachineService.reconcilePendingInvoices(20),
-        WebhookOutboxService.processPendingDeliveries(30),
-        prisma.idempotencyRecord.deleteMany({
-          where: { expires_at: { lt: now } },
-        }),
-        prisma.partnerAuthCode.deleteMany({
-          where: {
-            OR: [{ expires_at: { lt: now } }, { used_at: { not: null } }],
-          },
-        }),
-        prisma.apiCallLog.deleteMany({
-          where: { created_at: { lt: logsRetentionCutoff } },
-        }),
-        purgeInactiveSandboxes(45),
-      ]);
+    const [
+      mecefStats,
+      webhookStats,
+      delIdempotency,
+      delAuthCodes,
+      delApiLogs,
+      delRateLimitBuckets,
+      purgedSandboxes,
+    ] = await Promise.all([
+      MecefStateMachineService.reconcilePendingInvoices(20),
+      WebhookOutboxService.processPendingDeliveries(30),
+      prisma.idempotencyRecord.deleteMany({
+        where: { expires_at: { lt: now } },
+      }),
+      prisma.partnerAuthCode.deleteMany({
+        where: {
+          OR: [{ expires_at: { lt: now } }, { used_at: { not: null } }],
+        },
+      }),
+      prisma.apiCallLog.deleteMany({
+        where: { created_at: { lt: logsRetentionCutoff } },
+      }),
+      prisma.rateLimitBucket.deleteMany({
+        where: { reset_at: { lt: now } },
+      }),
+      purgeInactiveSandboxes(45),
+    ]);
 
     logger.info("cron.api_worker_completed", {
       mecef: mecefStats,
@@ -54,6 +64,7 @@ export async function GET(req: Request) {
       purged_idempotency: delIdempotency.count,
       purged_auth_codes: delAuthCodes.count,
       purged_api_logs: delApiLogs.count,
+      purged_rate_limit_buckets: delRateLimitBuckets.count,
       purged_sandboxes: purgedSandboxes,
     });
 
@@ -66,6 +77,7 @@ export async function GET(req: Request) {
           idempotency_records: delIdempotency.count,
           partner_auth_codes: delAuthCodes.count,
           api_call_logs: delApiLogs.count,
+          rate_limit_buckets: delRateLimitBuckets.count,
           inactive_sandboxes: purgedSandboxes,
         },
       },

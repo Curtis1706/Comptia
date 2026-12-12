@@ -1,11 +1,53 @@
+import Redis from "ioredis";
+import { prisma } from "@/lib/prisma";
 import { logger } from "@/lib/observability/logger";
 
 /**
- * Rate limiter hybride :
- * - Utilise Upstash Redis REST si configure (UPSTASH_REDIS_REST_URL + TOKEN).
- * - Bascule automatiquement (fail-open) sur le stockage memoire local si Redis est absent ou injoignable.
+ * Rate limiter hybride multi-niveaux (fail-open) :
+ * 1. Upstash Redis REST si configure (UPSTASH_REDIS_REST_URL + TOKEN).
+ * 2. Redis / Valkey TCP via ioredis si configure (REDIS_URL).
+ * 3. PostgreSQL partage (table RateLimitBucket) pour coherence multi-instances.
+ * 4. Bascule sur la memoire locale uniquement si tous les stores partages echouent.
  * - Fournit egalement une file de concurrence bornee pour les appels DGI e-MECeF.
  */
+
+const REDIS_INCR_EXPIRE_LUA =
+  "local c = redis.call('INCR', KEYS[1]); if c == 1 then redis.call('PEXPIRE', KEYS[1], ARGV[1]) end; return c";
+
+const globalForRedis = globalThis as unknown as {
+  __ceilowRedisClient?: Redis;
+  __ceilowRedisUrl?: string;
+};
+
+function getRedisClient(): Redis | null {
+  const redisUrl = process.env.REDIS_URL?.trim();
+  if (!redisUrl) return null;
+
+  if (
+    globalForRedis.__ceilowRedisClient &&
+    globalForRedis.__ceilowRedisUrl === redisUrl
+  ) {
+    return globalForRedis.__ceilowRedisClient;
+  }
+
+  const client = new Redis(redisUrl, {
+    connectTimeout: 1500,
+    commandTimeout: 1500,
+    maxRetriesPerRequest: 1,
+    enableOfflineQueue: false,
+    lazyConnect: true,
+  });
+
+  client.on("error", (err) => {
+    logger.warn("rate_limit.redis_tcp_error", {
+      reason: err instanceof Error ? err.message : String(err),
+    });
+  });
+
+  globalForRedis.__ceilowRedisClient = client;
+  globalForRedis.__ceilowRedisUrl = redisUrl;
+  return client;
+}
 
 interface RateLimitEntry {
   count: number;
@@ -37,7 +79,7 @@ export interface RateLimitResult {
   limit: number;
   remaining: number;
   resetAt: number;
-  backend: "memory" | "redis";
+  backend: "memory" | "redis" | "postgres";
 }
 
 export function rateLimit(key: string, config: RateLimitConfig): RateLimitResult {
@@ -81,54 +123,106 @@ export function rateLimit(key: string, config: RateLimitConfig): RateLimitResult
 }
 
 /**
- * Rate limiter asynchrone distribue (Upstash Redis REST avec bascule memoire fail-open).
+ * Rate limiter asynchrone distribue (Upstash Redis REST -> Redis TCP -> PostgreSQL partage -> memoire locale).
  */
 export async function distributedRateLimit(
   key: string,
   config: RateLimitConfig
 ): Promise<RateLimitResult> {
+  const now = Date.now();
+  const windowSec = Math.max(1, Math.ceil(config.windowMs / 1000));
+  const bucketIndex = Math.floor(now / config.windowMs);
+  const bucketKey = `rl:${key}:${bucketIndex}`;
+  const resetAt = (bucketIndex + 1) * config.windowMs;
+
+  // 1. Upstash Redis REST
   const restUrl = process.env.UPSTASH_REDIS_REST_URL?.trim();
   const restToken = process.env.UPSTASH_REDIS_REST_TOKEN?.trim();
 
-  if (!restUrl || !restToken) {
-    return rateLimit(key, config);
+  if (restUrl && restToken) {
+    try {
+      const response = await fetch(`${restUrl.replace(/\/+$/, "")}/pipeline`, {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${restToken}`,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify([
+          ["INCR", bucketKey],
+          ["EXPIRE", bucketKey, windowSec, "NX"],
+        ]),
+        signal: AbortSignal.timeout(1500),
+      });
+
+      if (!response.ok) {
+        throw new Error(`HTTP ${response.status}`);
+      }
+
+      const results = (await response.json()) as Array<{ result?: number }>;
+      const count = Number(results?.[0]?.result ?? 1);
+      return {
+        success: count <= config.limit,
+        limit: config.limit,
+        remaining: Math.max(0, config.limit - count),
+        resetAt,
+        backend: "redis",
+      };
+    } catch (err) {
+      logger.warn("rate_limit.upstash_fallback", {
+        key,
+        reason: err instanceof Error ? err.message : String(err),
+      });
+    }
   }
 
-  const now = Date.now();
-  const windowSec = Math.max(1, Math.ceil(config.windowMs / 1000));
-  const redisKey = `rl:${key}:${Math.floor(now / config.windowMs)}`;
-  const resetAt = (Math.floor(now / config.windowMs) + 1) * config.windowMs;
-
-  try {
-    const response = await fetch(`${restUrl.replace(/\/+$/, "")}/pipeline`, {
-      method: "POST",
-      headers: {
-        Authorization: `Bearer ${restToken}`,
-        "Content-Type": "application/json",
-      },
-      body: JSON.stringify([
-        ["INCR", redisKey],
-        ["EXPIRE", redisKey, windowSec, "NX"],
-      ]),
-      signal: AbortSignal.timeout(1500),
-    });
-
-    if (!response.ok) {
-      throw new Error(`HTTP ${response.status}`);
+  // 2. Redis / Valkey TCP (REDIS_URL)
+  const redisClient = getRedisClient();
+  if (redisClient) {
+    try {
+      if (redisClient.status === "wait" || redisClient.status === "end") {
+        await redisClient.connect();
+      }
+      const rawCount = await redisClient.eval(
+        REDIS_INCR_EXPIRE_LUA,
+        1,
+        bucketKey,
+        String(config.windowMs)
+      );
+      const count = Number(rawCount ?? 1);
+      return {
+        success: count <= config.limit,
+        limit: config.limit,
+        remaining: Math.max(0, config.limit - count),
+        resetAt,
+        backend: "redis",
+      };
+    } catch (err) {
+      logger.warn("rate_limit.redis_tcp_fallback", {
+        key,
+        reason: err instanceof Error ? err.message : String(err),
+      });
     }
+  }
 
-    const results = (await response.json()) as Array<{ result?: number }>;
-    const count = Number(results?.[0]?.result ?? 1);
-    const allowed = count <= config.limit;
+  // 3. PostgreSQL partage (RateLimitBucket)
+  try {
+    const rows = await prisma.$queryRaw<Array<{ count: number | bigint }>>`
+      INSERT INTO "RateLimitBucket" ("bucket_key", "count", "reset_at")
+      VALUES (${bucketKey}, 1, ${new Date(resetAt)})
+      ON CONFLICT ("bucket_key")
+      DO UPDATE SET "count" = "RateLimitBucket"."count" + 1
+      RETURNING "count"
+    `;
+    const count = Number(rows?.[0]?.count ?? 1);
     return {
-      success: allowed,
+      success: count <= config.limit,
       limit: config.limit,
       remaining: Math.max(0, config.limit - count),
       resetAt,
-      backend: "redis",
+      backend: "postgres",
     };
   } catch (err) {
-    logger.warn("rate_limit.redis_fallback_memory", {
+    logger.warn("rate_limit.postgres_fallback_memory", {
       key,
       reason: err instanceof Error ? err.message : String(err),
     });

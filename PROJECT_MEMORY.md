@@ -2,6 +2,20 @@
 
 Ce document trace l'historique continu des actions, décisions techniques et orientations du projet Ceilow (SaaS comptable, fiscal et social Bénin / SYSCOHADA).
 
+### 2026-12-12 : Fiabilisation API v1 (capture 500 `requireApiAuth` et rate limiter partagé multi-niveaux)
+- **Ce qui a été fait** :
+  - [`withApiV1Handler`](file:///e:/Comptia/src/lib/api-v1-auth.ts) : enveloppement de `requireApiAuth()` dans un `try/catch` dédié pour ne plus jamais renvoyer de HTTP 500 brute non tracée lors d'une panne Prisma/sandbox, journalisation via `logger.error("api_v1.auth_unhandled_error", ...)` et `scheduleCaptureError` (`after()` -> `captureError()` + `flushLogs()` vers `ErrorGroup` / `ErrorOccurrence` / `AppLog`), et capture systématique des exceptions handler dans `ErrorGroup` / `AppLog`.
+  - [`rate-limit.ts`](file:///e:/Comptia/src/lib/rate-limit.ts) : architecture partagée multi-niveaux fail-open (Upstash Redis REST -> Redis/Valkey TCP via `ioredis` si `REDIS_URL` est défini -> PostgreSQL partagé via table `"RateLimitBucket"` -> mémoire locale en dernier recours), avec ajout du modèle `RateLimitBucket`, migration `20261212_add_rate_limit_bucket` appliquée sur Coolify, purge des buckets expirés dans [`api-worker/route.ts`](file:///e:/Comptia/src/app/api/cron/api-worker/route.ts) et déclaration de `"ioredis"` dans `serverExternalPackages` ([`next.config.ts`](file:///e:/Comptia/next.config.ts)).
+- **Pourquoi / Décision** : Supprimer les erreurs 500 silencieuses sur l'API publique v1 et éliminer l'oscillation de `X-RateLimit-Remaining` entre instances serverless Vercel sans dépendre obligatoirement d'un service Redis tiers (basculable à tout moment par simple variable `REDIS_URL` ou `UPSTASH_REDIS_REST_*`). Aucune modification de la documentation `/developers` nécessaire.
+- **Vérifications** : Test fonctionnel validé (`distributedRateLimit` sur PostgreSQL Coolify avec décrémentation `119 -> 118 -> 117`, et HTTP 500 JSON structurée sur panne simulée dans `requireApiAuth`), `npx tsc --noEmit` et `pnpm build`.
+
+### 2026-12-12 : Nettoyage des comptes de test AdminUser et réinitialisation de `superadmin@ceilow.com`
+- **Ce qui a été fait** :
+  - Suppression atomique sur PostgreSQL Coolify (`191.218.165.180:5435/postgres`) des 5 comptes de test `immutability_*@ceilow.com` et de leurs 5 entrées liées dans `"AdminAuditLog"`, avec désactivation temporaire puis réactivation vérifiée (`tgenabled = "O"`) du trigger `trg_prevent_admin_audit_log_mutation`.
+  - Réinitialisation du mot de passe (hash bcrypt), remise à zéro de `failed_login_count` / `locked_until` et incrémentation de `session_version` (à `2`) pour `superadmin@ceilow.com`, seul compte restant dans `"AdminUser"`.
+- **Pourquoi / Décision** : Supprimer les comptes résiduels issus des tests d'immuabilité et rétablir un accès propre pour l'administrateur principal.
+- **Reste à faire** : Vérifier que `ADMIN_AUTH_SECRET` est bien défini dans Vercel (et en `.env` pour tout test de production local), puis remplacer le mot de passe temporaire par un mot de passe fort après connexion.
+
 ### 2026-12-11 : Parité stricte Web vs API v1 sur le jeton DGI e-MECeF (zéro simulation silencieuse en Live)
 - **Ce qui a été fait** :
   - Passage à `requireCompanyTokenInLive: true` sur les routes Web [`POST /api/invoices/[id]/validate`](file:///c:/Projects/brightbook-studio/src/app/api/invoices/%5Bid%5D/validate/route.ts), [`POST /api/invoices/[id]/retry-mecef`](file:///c:/Projects/brightbook-studio/src/app/api/invoices/%5Bid%5D/retry-mecef/route.ts), [`POST /api/invoices/[id]/convert`](file:///c:/Projects/brightbook-studio/src/app/api/invoices/%5Bid%5D/convert/route.ts), [`POST /api/invoices`](file:///c:/Projects/brightbook-studio/src/app/api/invoices/route.ts) et sur le worker cron [`reconcilePendingInvoices`](file:///c:/Projects/brightbook-studio/src/lib/services/mecef-state-machine.service.ts).

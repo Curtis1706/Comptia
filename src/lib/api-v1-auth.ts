@@ -1,5 +1,5 @@
 import type { ApiEnvironment } from "@prisma/client";
-import { NextResponse } from "next/server";
+import { NextResponse, after } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { hashApiKey, sha256Hex } from "@/lib/crypto";
 import { isCompanySuspended } from "@/lib/company-suspension";
@@ -14,7 +14,8 @@ import {
   getClientIp,
   RATE_LIMITS,
 } from "@/lib/rate-limit";
-import { logger, enqueueApiCallLog } from "@/lib/observability/logger";
+import { logger, enqueueApiCallLog, flushLogs } from "@/lib/observability/logger";
+import { captureError, type CaptureErrorContext } from "@/lib/observability/capture-error";
 import { getOrCreateSandboxCompany } from "@/lib/services/sandbox-provisioner.service";
 import type { ApiScope } from "@/lib/validators/api-v1";
 
@@ -103,9 +104,10 @@ export type ApiAuthResult =
  */
 export async function requireApiAuth(
   req: Request,
-  requiredScopes: ApiScope[] = []
+  requiredScopes: ApiScope[] = [],
+  requestIdOverride?: string
 ): Promise<ApiAuthResult> {
-  const requestId = resolveRequestId(req);
+  const requestId = requestIdOverride || resolveRequestId(req);
   const ipAddress = getClientIp(req);
 
   const maintResponse = checkMaintenanceMode(req.method, requestId);
@@ -553,6 +555,19 @@ export class ApiV1DomainError extends Error {
   }
 }
 
+function scheduleCaptureError(err: unknown, ctx: CaptureErrorContext): void {
+  const run = () =>
+    captureError(err, ctx)
+      .then(() => flushLogs())
+      .catch(() => {});
+
+  try {
+    after(run);
+  } catch {
+    void run();
+  }
+}
+
 /**
  * Enveloppe standard d'execution des endpoints /api/v1/* :
  * authentification, gestion d'erreurs metier, headers X-RateLimit-*, X-Request-Id et ApiCallLog.
@@ -563,9 +578,58 @@ export async function withApiV1Handler(
   fn: (ctx: ApiAuthContext) => Promise<NextResponse>
 ): Promise<NextResponse> {
   const startedAt = Date.now();
-  const routeName = options.routeName || new URL(req.url).pathname;
+  const requestId = resolveRequestId(req);
+  const ipAddress = getClientIp(req);
+  let routeName = options.routeName;
+  if (!routeName) {
+    try {
+      routeName = new URL(req.url).pathname;
+    } catch {
+      routeName = "/api/v1/unknown";
+    }
+  }
 
-  const auth = await requireApiAuth(req, options.requiredScopes || []);
+  let auth: ApiAuthResult;
+  try {
+    auth = await requireApiAuth(req, options.requiredScopes || [], requestId);
+  } catch (err) {
+    if (err instanceof ApiV1DomainError) {
+      return apiV1Error({
+        error: err.message,
+        error_code: err.errorCode,
+        status: err.status,
+        request_id: requestId,
+        headers: err.headers,
+      });
+    }
+
+    logger.error("api_v1.auth_unhandled_error", {
+      route: routeName,
+      request_id: requestId,
+      ip_address: ipAddress,
+      method: req.method,
+      reason: err instanceof Error ? err.message : String(err),
+    });
+
+    scheduleCaptureError(err, {
+      route: routeName,
+      request_id: requestId,
+      source: "api_v1_auth",
+      http_status: 500,
+      extra: {
+        method: req.method,
+        ip_address: ipAddress,
+      },
+    });
+
+    return apiV1Error({
+      error: "Erreur interne du serveur. Contactez le support avec votre X-Request-Id.",
+      error_code: "INTERNAL_ERROR",
+      status: 500,
+      request_id: requestId,
+    });
+  }
+
   if (!auth.ok) {
     if (auth.meta) {
       enqueueApiCallLog({
@@ -577,8 +641,8 @@ export async function withApiV1Handler(
         route: routeName,
         status_code: auth.status,
         duration_ms: Date.now() - startedAt,
-        ip_address: getClientIp(req),
-        request_id: resolveRequestId(req),
+        ip_address: ipAddress,
+        request_id: requestId,
         error_code: auth.errorCode,
       });
     }
@@ -641,6 +705,19 @@ export async function withApiV1Handler(
       request_id: ctx.requestId,
       company_id: ctx.ownerCompanyId,
       reason: err instanceof Error ? err.message : String(err),
+    });
+
+    scheduleCaptureError(err, {
+      company_id: ctx.ownerCompanyId,
+      route: routeName,
+      request_id: ctx.requestId,
+      source: "api_v1_handler",
+      http_status: 500,
+      extra: {
+        method: req.method,
+        actor_type: ctx.actorType,
+        environment: ctx.environment,
+      },
     });
 
     enqueueApiCallLog({

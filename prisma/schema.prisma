@@ -1433,3 +1433,12 @@ model SlowQuery {
   @@index([created_at])
 }
 
+model RateLimitBucket {
+  bucket_key String   @id
+  count      Int      @default(1)
+  reset_at   DateTime
+
+  @@index([reset_at])
+}
+
+

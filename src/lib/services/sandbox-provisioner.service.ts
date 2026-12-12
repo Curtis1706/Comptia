@@ -58,6 +58,7 @@ export async function getOrCreateSandboxCompany(liveCompanyId: string) {
           phone: liveCompany.phone,
           email: liveCompany.email,
           website: liveCompany.website,
+          logo_url: liveCompany.logo_url,
           fiscal_year_end: liveCompany.fiscal_year_end,
           is_sandbox_tenant: true,
           parent_company_id: liveCompany.id,

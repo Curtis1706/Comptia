@@ -60,6 +60,12 @@ const styles = StyleSheet.create({
   companyBlock: {
     width: "55%",
   },
+  companyLogo: {
+    maxWidth: 96,
+    maxHeight: 36,
+    objectFit: "contain",
+    marginBottom: 5,
+  },
   companyName: {
     fontSize: 16,
     fontWeight: "bold",
@@ -268,16 +274,46 @@ const styles = StyleSheet.create({
     marginTop: 4,
     marginBottom: 4,
   },
+  ticketPage: {
+    padding: 12,
+    fontFamily: "Helvetica",
+    fontSize: 7.5,
+    color: "#111827",
+    backgroundColor: "#ffffff",
+  },
+  ticketCenter: {
+    alignItems: "center",
+    textAlign: "center",
+    marginBottom: 6,
+  },
+  ticketDivider: {
+    borderBottomWidth: 0.75,
+    borderBottomColor: "#9ca3af",
+    borderStyle: "dashed",
+    marginVertical: 5,
+  },
+  ticketRow: {
+    flexDirection: "row",
+    justifyContent: "space-between",
+    marginBottom: 2,
+  },
+  ticketQr: {
+    width: 78,
+    height: 78,
+    marginVertical: 4,
+  },
 });
 
 export const InvoicePDF = ({
   invoice,
   company,
   isSandbox,
+  format = "a4",
 }: {
   invoice: any;
   company: any;
   isSandbox?: boolean;
+  format?: "a4" | "ticket";
 }) => {
   const effectiveMode = (
     company?.mecef_mode_override ||
@@ -301,7 +337,17 @@ export const InvoicePDF = ({
   else if (invoice.type === "export_credit_note") docTitle = "FACTURE D'AVOIR À L'EXPORTATION";
   else if (isQuote) docTitle = "DEVIS";
 
-  const nim = invoice.mecef_nim || process.env.MECEF_NIM || "TS01019550";
+  const nim =
+    invoice.mecef_nim ||
+    company?.mecef_nim_configured ||
+    (sandboxMode ? "TS01000001" : "En attente");
+  const safeLogoUrl =
+    typeof company?.logo_url === "string" &&
+    (company.logo_url.startsWith("https://") ||
+      company.logo_url.startsWith("http://") ||
+      company.logo_url.startsWith("data:image/"))
+      ? company.logo_url
+      : null;
   const invoiceSeq = invoice.mecef_counters?.split(" ")?.[0]?.replace("/", "-") || "1";
   const invoiceNumFormatted = invoice.reference?.includes("-")
     ? invoice.reference
@@ -374,6 +420,145 @@ export const InvoicePDF = ({
 
   const paymentMethodLabel = invoice.payment_method?.toUpperCase() || "ESPECES";
 
+  if (format === "ticket") {
+    return (
+      <Document>
+        <Page size={[226, 680]} style={styles.ticketPage}>
+          {!isProduction && (
+            <Text style={[styles.testBanner, { fontSize: 7, letterSpacing: 1, marginBottom: 6 }]}>
+              SIMULATION — SANS VALEUR FISCALE
+            </Text>
+          )}
+
+          <View style={styles.ticketCenter}>
+            {safeLogoUrl && (
+              <Image src={safeLogoUrl} style={{ maxWidth: 80, maxHeight: 28, marginBottom: 4 }} />
+            )}
+            <Text style={{ fontSize: 10, fontWeight: "bold", color: "#111827" }}>
+              {company?.name || "ENTREPRISE"}
+            </Text>
+            {company?.ifu && <Text style={{ fontSize: 7 }}>IFU : {company.ifu}</Text>}
+            {company?.rccm && <Text style={{ fontSize: 7 }}>RCCM : {company.rccm}</Text>}
+            {company?.address && (
+              <Text style={{ fontSize: 7 }}>
+                {company.address}
+                {company?.city ? `, ${company.city}` : ""}
+              </Text>
+            )}
+            {(company?.phone || company?.email) && (
+              <Text style={{ fontSize: 7 }}>
+                {[company.phone, company.email].filter(Boolean).join(" · ")}
+              </Text>
+            )}
+          </View>
+
+          <View style={styles.ticketDivider} />
+
+          <View style={styles.ticketCenter}>
+            <Text style={{ fontSize: 8.5, fontWeight: "bold" }}>{docTitle}</Text>
+            <Text style={{ fontSize: 7.5 }}>N° {invoiceNumFormatted} · {issueDateStr}</Text>
+            {invoice.client?.name && (
+              <Text style={{ fontSize: 7 }}>
+                Client : {invoice.client.name}
+                {invoice.client.ifu ? ` (IFU ${invoice.client.ifu})` : ""}
+              </Text>
+            )}
+          </View>
+
+          <View style={styles.ticketDivider} />
+
+          {processedLines.map((line: any) => (
+            <View key={line.index} style={{ marginBottom: 3 }}>
+              <Text style={{ fontSize: 7.5, fontWeight: "bold" }}>
+                {line.name} [{line.taxGroup}]
+              </Text>
+              <View style={styles.ticketRow}>
+                <Text style={{ fontSize: 7, color: "#4b5563" }}>
+                  {line.qty} x {formatCFA_simple(line.priceTTC)} F
+                </Text>
+                <Text style={{ fontSize: 7.5, fontWeight: "bold" }}>
+                  {formatCFA_simple(line.totalTTC)} F
+                </Text>
+              </View>
+            </View>
+          ))}
+
+          <View style={styles.ticketDivider} />
+
+          {Object.keys(groupAgg).map((g) => {
+            const row = groupAgg[g];
+            return (
+              <View key={g} style={styles.ticketRow}>
+                <Text style={{ fontSize: 6.8, color: "#4b5563" }}>
+                  Grp {g} ({row.rate}%)
+                </Text>
+                <Text style={{ fontSize: 6.8 }}>
+                  TTC {formatCFA_simple(row.total)} · TVA {formatCFA_simple(row.vat)}
+                </Text>
+              </View>
+            );
+          })}
+
+          {aibAmount > 0 && (
+            <View style={styles.ticketRow}>
+              <Text style={{ fontSize: 7 }}>AIB</Text>
+              <Text style={{ fontSize: 7 }}>{formatCFA_simple(aibAmount)} FCFA</Text>
+            </View>
+          )}
+
+          <View style={[styles.ticketRow, { marginTop: 4 }]}>
+            <Text style={{ fontSize: 9, fontWeight: "bold" }}>NET À PAYER</Text>
+            <Text style={{ fontSize: 9.5, fontWeight: "bold" }}>
+              {formatCFA_simple(netToPay)} FCFA
+            </Text>
+          </View>
+          <View style={styles.ticketRow}>
+            <Text style={{ fontSize: 7, color: "#4b5563" }}>Règlement</Text>
+            <Text style={{ fontSize: 7 }}>{paymentMethodLabel}</Text>
+          </View>
+
+          <View style={styles.ticketDivider} />
+
+          <View style={styles.ticketCenter}>
+            <Text style={{ fontSize: 7, fontWeight: "bold", marginBottom: 2 }}>
+              ÉLÉMENTS DE SÉCURITÉ e-MECeF DGI
+            </Text>
+            {invoice.mecef_dgi_code ? (
+              <>
+                {invoice.mecef_qr_code && (
+                  <Image src={invoice.mecef_qr_code} style={styles.ticketQr} />
+                )}
+                <Text style={{ fontSize: 7.2, fontWeight: "bold" }}>
+                  Code : {invoice.mecef_dgi_code}
+                </Text>
+                <Text style={{ fontSize: 7 }}>NIM : {invoice.mecef_nim || nim}</Text>
+                <Text style={{ fontSize: 7 }}>
+                  Compteurs : {invoice.mecef_counters || "1/1 FV"}
+                </Text>
+                <Text style={{ fontSize: 7 }}>
+                  Date :{" "}
+                  {invoice.mecef_datetime
+                    ? new Date(invoice.mecef_datetime).toLocaleString("fr-FR")
+                    : issueDateStr}
+                </Text>
+              </>
+            ) : (
+              <Text style={{ fontSize: 7.5, color: "#dc2626", fontWeight: "bold" }}>
+                Facture non certifiée DGI
+              </Text>
+            )}
+          </View>
+
+          {invoice.commercial_message && (
+            <Text style={[styles.commercialMessage, { fontSize: 7 }]}>
+              « {invoice.commercial_message} »
+            </Text>
+          )}
+        </Page>
+      </Document>
+    );
+  }
+
   return (
     <Document>
       <Page size="A4" style={styles.page}>
@@ -390,12 +575,15 @@ export const InvoicePDF = ({
         {/* HEADER / ÉMETTEUR & DOCUMENT */}
         <View style={styles.header}>
           <View style={styles.companyBlock}>
+            {safeLogoUrl && <Image src={safeLogoUrl} style={styles.companyLogo} />}
             <Text style={styles.companyName}>{company?.name || "ENTREPRISE"}</Text>
             {company?.ifu && <Text style={styles.companyText}>IFU : {company.ifu}</Text>}
             {company?.rccm && <Text style={styles.companyText}>RCCM : {company.rccm}</Text>}
             {company?.address && <Text style={styles.companyText}>Adresse : {company.address}</Text>}
             {company?.city && <Text style={styles.companyText}>Ville : {company.city} (Bénin)</Text>}
             {company?.phone && <Text style={styles.companyText}>Contact : {company.phone}</Text>}
+            {company?.email && <Text style={styles.companyText}>Email : {company.email}</Text>}
+            {company?.website && <Text style={styles.companyText}>Site : {company.website}</Text>}
             <Text style={styles.companyText}>e-MCF NIM : {nim}</Text>
           </View>
 

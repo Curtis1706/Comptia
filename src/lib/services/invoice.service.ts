@@ -126,6 +126,21 @@ function computeInvoiceTotals(
   };
 }
 
+const COMPANY_ISSUER_SELECT = {
+  id: true,
+  name: true,
+  ifu: true,
+  rccm: true,
+  address: true,
+  city: true,
+  country: true,
+  phone: true,
+  email: true,
+  website: true,
+  logo_url: true,
+  is_sandbox_tenant: true,
+} as const;
+
 export function serializeInvoiceV1(invoice: any) {
   const payments = invoice.payments || [];
   const paidAmount = Math.round(
@@ -179,7 +194,23 @@ export function serializeInvoiceV1(invoice: any) {
       last_error: invoice.mecef_last_error ?? null,
       is_sandbox: isSandbox,
     },
+    issuer: invoice.company?.name
+      ? {
+          id: invoice.company.id,
+          name: invoice.company.name,
+          ifu: invoice.company.ifu ?? null,
+          rccm: invoice.company.rccm ?? null,
+          address: invoice.company.address ?? null,
+          city: invoice.company.city ?? null,
+          country: invoice.company.country ?? null,
+          phone: invoice.company.phone ?? null,
+          email: invoice.company.email ?? null,
+          website: invoice.company.website ?? null,
+          logo_url: invoice.company.logo_url ?? null,
+        }
+      : undefined,
     pdf_url: `/api/v1/invoices/${invoice.id}/pdf`,
+    ticket_pdf_url: `/api/v1/invoices/${invoice.id}/pdf?format=ticket`,
     qrcode_url: `/api/v1/invoices/${invoice.id}/qrcode`,
     lines: (invoice.lines || []).map((l: any) => ({
       id: l.id,
@@ -247,7 +278,7 @@ export class InvoiceService {
           lines: true,
           client: true,
           payments: true,
-          company: { select: { is_sandbox_tenant: true } },
+          company: { select: COMPANY_ISSUER_SELECT },
         },
         orderBy: { created_at: "desc" },
         skip: (page - 1) * limit,
@@ -498,7 +529,7 @@ export class InvoiceService {
           lines: true,
           client: true,
           payments: true,
-          company: { select: { is_sandbox_tenant: true } },
+          company: { select: COMPANY_ISSUER_SELECT },
         },
       });
 
@@ -662,7 +693,7 @@ export class InvoiceService {
           lines: true,
           client: true,
           payments: true,
-          company: { select: { is_sandbox_tenant: true } },
+          company: { select: COMPANY_ISSUER_SELECT },
         },
       });
     });
@@ -803,7 +834,7 @@ export class InvoiceService {
           lines: true,
           client: true,
           payments: true,
-          company: { select: { is_sandbox_tenant: true } },
+          company: { select: COMPANY_ISSUER_SELECT },
         },
       });
 

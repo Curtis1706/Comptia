@@ -14,7 +14,8 @@ export class PdfService {
    */
   static async getOrGenerateInvoicePdf(
     companyId: string,
-    invoiceId: string
+    invoiceId: string,
+    format: "a4" | "ticket" = "a4"
   ): Promise<{ buffer: Buffer; sha256: string; filename: string; immutable: boolean }> {
     const invoice = await prisma.invoice.findFirst({
       where: { id: invoiceId, company_id: companyId },
@@ -34,11 +35,12 @@ export class PdfService {
       typeof invoice.mecef_dgi_code === "string" &&
       invoice.mecef_dgi_code.startsWith("SIM1-");
     const isSandbox = Boolean(invoice.company?.is_sandbox_tenant || isSimulatedCode);
-    const filename = `${invoice.reference}.pdf`;
+    const filename =
+      format === "ticket" ? `${invoice.reference}-ticket.pdf` : `${invoice.reference}.pdf`;
     const isConfirmed =
       invoice.mecef_state === "confirmed" || invoice.mecef_status === "normalized";
 
-    if (isConfirmed && invoice.pdf_storage_key && invoice.pdf_sha256) {
+    if (format === "a4" && isConfirmed && invoice.pdf_storage_key && invoice.pdf_sha256) {
       try {
         const cached = await storage.getFileBuffer(invoice.pdf_storage_key);
         if (cached && cached.length > 0) {
@@ -62,12 +64,13 @@ export class PdfService {
       invoice,
       company: invoice.company,
       isSandbox,
+      format,
     });
     const rawBuffer = await renderToBuffer(element as React.ReactElement<any>);
     const buffer = Buffer.isBuffer(rawBuffer) ? rawBuffer : Buffer.from(rawBuffer);
     const sha256 = sha256Hex(buffer);
 
-    if (isConfirmed && !invoice.pdf_storage_key) {
+    if (format === "a4" && isConfirmed && !invoice.pdf_storage_key) {
       try {
         const storageUrl = await storage.uploadFile(
           buffer,

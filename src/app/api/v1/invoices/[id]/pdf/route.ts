@@ -10,7 +10,9 @@ export async function GET(req: Request, context: { params: Promise<{ id: string 
     req,
     { requiredScopes: ["invoices:read"], routeName: "/api/v1/invoices/[id]/pdf" },
     async (ctx) => {
-      const pdf = await PdfService.getOrGenerateInvoicePdf(ctx.companyId, id);
+      const formatParam = new URL(req.url).searchParams.get("format");
+      const format: "a4" | "ticket" = formatParam === "ticket" ? "ticket" : "a4";
+      const pdf = await PdfService.getOrGenerateInvoicePdf(ctx.companyId, id, format);
       const etag = `"${pdf.sha256}"`;
       const ifNoneMatch = req.headers.get("if-none-match");
 

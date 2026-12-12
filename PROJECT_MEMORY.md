@@ -2615,3 +2615,7 @@ Ce document trace l'historique continu des actions, décisions techniques et ori
 - **Désactivation temporaire de la 2FA à la connexion Admin (`2026-12-12`)** :
   - [src/app/api/admin/auth/login/route.ts](file:///c:/Projects/brightbook-studio/src/app/api/admin/auth/login/route.ts) : mise en commentaire de l'étape `pre2faToken` (`2fa-verify` / `2fa-enroll`) et émission directe du cookie de session `admin-session-token` (`twoFactorVerified: true`) avec journalisation `ADMIN_LOGIN`.
   - [src/app/(admin)/admin/login/page.tsx](file:///c:/Projects/brightbook-studio/src/app/(admin)/admin/login/page.tsx) : redirection directe vers `/admin` et libellé du bouton mis à jour (« Se connecter »).
+
+- **Correction middleware `/api/system/status` + Diagnostic 500 login prod (`2026-12-12`)** :
+  - Vérification Coolify : lors de la tentative sur `ceilow.com/admin/login`, `last_login_at` et `AdminAuditLog` (`ADMIN_LOGIN`) ont bien été écrits en base ; l'erreur HTTP 500 provient exclusivement de l'absence de `ADMIN_AUTH_SECRET` dans les variables d'environnement Vercel (`getAdminSecret()` lève une exception en production).
+  - [src/middleware.ts](file:///c:/Projects/brightbook-studio/src/middleware.ts) : exclusion de `/api/system/status` de `isProtectedApi` pour corriger les réponses HTTP `401` sur les pages publiques (`/admin/login`, `/login`).

@@ -282,7 +282,9 @@ export async function middleware(req: NextRequest) {
   }
 
   const isProtectedApi =
-    pathname.startsWith("/api/") && !pathname.startsWith("/api/auth");
+    pathname.startsWith("/api/") &&
+    !pathname.startsWith("/api/auth") &&
+    pathname !== "/api/system/status";
 
   const isProtectedPage = PROTECTED_APP_PREFIXES.some((prefix) =>
     isPathMatch(pathname, prefix)

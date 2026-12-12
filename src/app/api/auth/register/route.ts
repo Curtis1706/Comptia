@@ -1,16 +1,28 @@
 import { NextRequest, NextResponse, after } from "next/server";
+import { z } from "zod";
 import { prisma } from "@/lib/prisma";
 import { successJson, errorResponse, zodErrorResponse, handlePrismaError } from "@/lib/api-response";
 import { RegisterSchema } from "@/lib/validators";
 import { logAction } from "@/lib/audit";
-import { rateLimit, RATE_LIMITS, getClientIp } from "@/lib/rate-limit";
+import { rateLimit, distributedRateLimit, RATE_LIMITS, getClientIp } from "@/lib/rate-limit";
 import { seedAccountsForCompany } from "@/lib/syscohada-seed";
 import { sendWelcomeEmail } from "@/lib/email";
+import { verifySignupOtpChallenge } from "@/lib/otp";
 import bcrypt from "bcryptjs";
+
+const RegisterWithOtpSchema = RegisterSchema.extend({
+  otp_code: z
+    .string({ required_error: "Code de verification a 6 chiffres obligatoire" })
+    .trim()
+    .regex(/^\d{6}$/, "Le code de verification doit comporter 6 chiffres"),
+  otp_token: z
+    .string({ required_error: "Jeton de verification manquant" })
+    .min(16, "Jeton de verification invalide"),
+});
 
 /**
  * POST /api/auth/register
- * Creates a new Company + Admin user and seeds the SYSCOHADA chart of accounts in a single transaction.
+ * Verifies signup OTP, creates a new Company + Admin user and seeds the SYSCOHADA chart of accounts in a single transaction.
  */
 export async function POST(req: NextRequest) {
   // Rate limit: 5 registrations per IP per 15 minutes
@@ -22,12 +34,32 @@ export async function POST(req: NextRequest) {
 
   try {
     const body = await req.json();
-    const parsed = RegisterSchema.safeParse(body);
+    const parsed = RegisterWithOtpSchema.safeParse(body);
     if (!parsed.success) return zodErrorResponse(parsed.error);
 
-    const { email, password, name, company: companyData } = parsed.data;
+    const { email, password, name, company: companyData, otp_code, otp_token } = parsed.data;
     const normalizedEmail = email.toLowerCase().trim();
     const companyEmail = (companyData.email ?? normalizedEmail).toLowerCase().trim();
+
+    const rlVerify = await distributedRateLimit(`register_otp_verify:${normalizedEmail}`, {
+      limit: 5,
+      windowMs: 10 * 60 * 1000,
+    });
+    if (!rlVerify.success) {
+      return errorResponse(
+        "Trop de tentatives de code incorrect. Demandez un nouveau code dans quelques minutes.",
+        429
+      );
+    }
+
+    const otpCheck = verifySignupOtpChallenge({
+      email: normalizedEmail,
+      otpCode: otp_code,
+      otpToken: otp_token,
+    });
+    if (!otpCheck.valid) {
+      return errorResponse(otpCheck.error, 400);
+    }
 
     // Check for duplicate email (case-insensitive)
     const existingUser = await prisma.user.findFirst({

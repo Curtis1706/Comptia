@@ -11,6 +11,16 @@ Ce document trace l'historique continu des actions, décisions techniques et ori
   - Ajout d'un test dédié sur les codes `SIM1-...` dans [`us1-invoicing-mecef.test.ts`](file:///c:/Projects/brightbook-studio/src/test/api-v1/us1-invoicing-mecef.test.ts).
 - **Pourquoi / Décision** : Éviter qu'un abonné Web sans jeton DGI configuré ne valide par erreur des factures `SIM1-...` affichées comme certifiées lorsque `MECEF_MODE="simulation"` est actif sur l'hébergeur, et aligner le comportement réel sur la promesse affichée dans `MecefDiagnostic.tsx`.
 
+### 2026-12-11 : Documentation Développeurs `/developers` complète & pédagogique
+- **Ce qui a été fait** : Refonte complète de `src/app/developers/page.tsx` et création de `src/components/features/developers/DeveloperGuideInteractive.tsx` (guide de démarrage rapide sans jargon comptable, glossaire DGI/SYSCOHADA/AIB/e-MECeF, comparatif Sandbox vs Live, exemples interactifs copiables en 4 langages et 5 scénarios, référentiels exacts des groupes de taxes/paiements/profils, vérification HMAC Webhooks + OAuth 2.0, troubleshooting HTTP et explorateur OpenAPI filtrable).
+- **Conformité** : zéro caractère cadratin, zéro emoji, tokens sémantiques Ceilow uniquement.
+
+### 2026-12-11 : OTP 6 chiffres à l'inscription, Refonte Templates E-mail & Encart Connexion ERP
+- **Ce qui a été fait** :
+  - **Templates E-mail (`src/lib/email.ts`)** : refonte HTML sans glassmorphisme ni transparence (`color-scheme: light only`, `bgcolor` et contrastes explicites lisibles en thème clair et sombre Gmail/Outlook), zéro emoji, logos SVG officiels `ceilow_web_jaune.svg` dimensionnés en en-tête et pied sans répétition textuelle du nom, coordonnées de support en pied (`Cotonou`, `contact@ceilow.com`, `+229 01 97 55 49 53`).
+  - **OTP 6 chiffres à l'inscription** : création de `src/lib/otp.ts` (challenge HMAC signé 10 min), `POST /api/auth/register/send-otp` (vérification préalable doublons e-mail/IFU + envoi de 6 cases carrées par Resend), validation obligatoire dans `POST /api/auth/register` (max 5 essais/10 min), et Étape 3 avec 6 cases carrées (`InputOTP`) + renvoi temporisé 60s sur `src/app/register/page.tsx`.
+  - **Clarté connexion ERP (`src/components/features/api/ApiKeysManager.tsx`)** : ajout d'un encart explicatif en haut de la section Clés API affichant l'URL de base `https://ceilow.com/api/v1` (avec bouton Copier), l'en-tête `Authorization: Bearer`, les liens `/developers` et `/api/v1/openapi.json` et la bascule `Sandbox (Test)` / `Production (Live)`.
+
 ### 2026-12-11 : Intégration Emails Transactionnels Resend (`ceilow.com`)
 - **Ce qui a été fait** :
   - Ajout de `RESEND_API_KEY`, `EMAIL_FROM` (`Ceilow <noreply@ceilow.com>`) et `CONTACT_ALERT_EMAIL` dans `.env` et `.env.example`, puis création du service centralisé `src/lib/email.ts` (API REST Resend avec échappement HTML, timeout 10s, non-bloquant et logs structurés).

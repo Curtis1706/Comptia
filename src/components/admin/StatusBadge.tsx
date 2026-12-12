@@ -23,12 +23,18 @@ export function StatusBadge({
   icon,
 }: StatusBadgeProps) {
   const variantStyles: Record<StatusVariant, string> = {
-    success: "bg-success/15 text-success border-success/30",
-    warning: "bg-warning/15 text-warning border-warning/30",
-    error: "bg-error/15 text-error border-error/30",
-    primary: "bg-primary/15 text-primary border-primary/30",
-    info: "bg-primary/10 text-ink border-primary/30",
-    neutral: "bg-background-secondary text-muted border-border",
+    success:
+      "bg-success/20 text-success-deep border-success/40 font-semibold dark:text-success",
+    warning:
+      "bg-warning/20 text-warning-deep border-warning/40 font-semibold dark:text-warning",
+    error:
+      "bg-destructive/15 text-destructive-deep border-destructive/35 font-semibold dark:text-error",
+    primary:
+      "bg-primary/30 text-ink border-primary/60 font-semibold dark:text-foreground",
+    info:
+      "bg-primary/20 text-ink border-primary/40 font-semibold dark:text-foreground",
+    neutral:
+      "bg-background-secondary text-muted border-border font-medium",
   };
 
   return (

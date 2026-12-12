@@ -29,10 +29,10 @@ export function StatCard({
 }: StatCardProps) {
   const borderStyles = {
     default: "border-border",
-    warning: "border-warning/40",
-    error: "border-error/40",
-    success: "border-success/40",
-    primary: "border-primary/40",
+    warning: "border-warning/50",
+    error: "border-destructive/40",
+    success: "border-border",
+    primary: "border-border",
   };
   const displayExplanation = explanation ?? subtitle ?? "";
 
@@ -58,8 +58,10 @@ export function StatCard({
         {change && (
           <span
             className={cn(
-              "inline-flex items-center text-xs font-medium tabular-nums",
-              change.isPositive ? "text-success" : "text-error"
+              "inline-flex items-center text-xs font-semibold tabular-nums",
+              change.isPositive
+                ? "text-success-deep dark:text-success"
+                : "text-destructive-deep dark:text-error"
             )}
           >
             {change.isPositive ? (

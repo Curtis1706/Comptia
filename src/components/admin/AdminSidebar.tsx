@@ -135,15 +135,23 @@ export function AdminSidebar({ role }: AdminSidebarProps) {
       <div className="h-16 px-5 flex items-center justify-between border-b border-border">
         <Link href="/admin" className="flex items-center gap-2">
           <Image
+            src="/logo/ceilow_web_sombre.svg"
+            alt="Ceilow"
+            width={110}
+            height={26}
+            className="h-6 w-auto dark:hidden"
+            priority
+          />
+          <Image
             src="/logo/ceilow_web_jaune.svg"
             alt="Ceilow"
             width={110}
             height={26}
-            className="h-6 w-auto"
+            className="h-6 w-auto hidden dark:block"
             priority
           />
         </Link>
-        <span className="inline-flex items-center gap-1 text-[10px] font-semibold tracking-wider uppercase px-2 py-0.5 rounded bg-primary/20 text-primary border border-primary/30">
+        <span className="inline-flex items-center gap-1 text-[10px] font-semibold tracking-wider uppercase px-2 py-0.5 rounded bg-primary/25 text-ink border border-primary/50 dark:text-primary">
           <Shield className="w-3 h-3" />
           Admin
         </span>
@@ -191,11 +199,11 @@ export function AdminSidebar({ role }: AdminSidebarProps) {
               className={cn(
                 "flex items-center gap-2.5 px-3 py-2 rounded-lg text-xs font-medium transition-colors",
                 isActive
-                  ? "bg-primary/10 text-primary font-semibold"
-                  : "text-muted hover:text-ink hover:bg-background/60"
+                  ? "bg-primary/20 text-ink font-semibold dark:text-primary"
+                  : "text-muted hover:text-ink hover:bg-background"
               )}
             >
-              <Icon className={cn("w-4 h-4", isActive ? "text-primary" : "text-muted")} />
+              <Icon className={cn("w-4 h-4", isActive ? "text-ink dark:text-primary" : "text-muted")} />
               <span>{item.label}</span>
             </Link>
           );
@@ -212,7 +220,7 @@ export function AdminSidebar({ role }: AdminSidebarProps) {
         </div>
         <div className="flex items-center justify-between">
           <span>Auth & 2FA</span>
-          <span className="text-success font-medium">Actif (RFC 6238)</span>
+          <span className="text-success-deep font-semibold dark:text-success">Actif (RFC 6238)</span>
         </div>
       </div>
     </aside>

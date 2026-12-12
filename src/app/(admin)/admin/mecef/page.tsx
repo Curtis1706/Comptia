@@ -212,7 +212,7 @@ export default function AdminMecefPage() {
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
         <div className="rounded-xl border border-border bg-background-secondary p-5 space-y-1">
           <div className="flex items-center gap-2 text-muted text-xs">
-            <CheckCircle className="h-4 w-4 text-success" />
+            <CheckCircle className="h-4 w-4 text-success-deep dark:text-success" />
             Normalisées ({range})
           </div>
           <div className="text-2xl font-bold tracking-tight text-ink tabular-nums">
@@ -223,10 +223,10 @@ export default function AdminMecefPage() {
 
         <div className="rounded-xl border border-border bg-background-secondary p-5 space-y-1">
           <div className="flex items-center gap-2 text-muted text-xs">
-            <Clock className="h-4 w-4 text-warning" />
+            <Clock className="h-4 w-4 text-warning-deep dark:text-warning" />
             En attente manuelle
           </div>
-          <div className="text-2xl font-bold tracking-tight text-warning tabular-nums">
+          <div className="text-2xl font-bold tracking-tight text-warning-deep dark:text-warning tabular-nums">
             {stats?.flows.awaiting_manual_normalization ?? 0}
           </div>
           <p className="text-2xs text-muted">Nécessitent une régulation administrative</p>
@@ -234,10 +234,10 @@ export default function AdminMecefPage() {
 
         <div className="rounded-xl border border-border bg-background-secondary p-5 space-y-1">
           <div className="flex items-center gap-2 text-muted text-xs">
-            <AlertTriangle className="h-4 w-4 text-error" />
+            <AlertTriangle className="h-4 w-4 text-destructive-deep dark:text-error" />
             Échecs de vérification
           </div>
-          <div className="text-2xl font-bold tracking-tight text-error tabular-nums">
+          <div className="text-2xl font-bold tracking-tight text-destructive-deep dark:text-error tabular-nums">
             {stats?.flows.verification_failed ?? 0}
           </div>
           <p className="text-2xs text-muted">Rejets techniques ou timeouts DGI</p>

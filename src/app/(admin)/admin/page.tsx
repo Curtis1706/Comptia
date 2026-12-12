@@ -126,8 +126,8 @@ export default function AdminDashboardPage() {
                 key={alert.id}
                 className={`flex items-start justify-between rounded-lg border p-4 text-xs transition-colors ${
                   isCritical
-                    ? "border-error/40 bg-error/10 text-error"
-                    : "border-warning/40 bg-warning/10 text-warning"
+                    ? "border-destructive/40 bg-destructive/15 text-destructive-deep dark:text-error"
+                    : "border-warning/40 bg-warning/15 text-warning-deep dark:text-warning"
                 }`}
               >
                 <div className="flex items-start gap-2.5">
@@ -192,13 +192,13 @@ export default function AdminDashboardPage() {
             {data?.invoices24h.total ?? 0}
           </div>
           <div className="grid grid-cols-3 gap-1 text-3xs text-muted pt-1 border-t border-border/50 tabular-nums">
-            <span className="text-success font-medium">
+            <span className="text-success-deep font-semibold dark:text-success">
               {data?.invoices24h.normalized ?? 0} cert.
             </span>
-            <span className="text-warning font-medium">
+            <span className="text-warning-deep font-semibold dark:text-warning">
               {data?.invoices24h.awaiting_manual_normalization ?? 0} att.
             </span>
-            <span className="text-error font-medium">
+            <span className="text-destructive-deep font-semibold dark:text-error">
               {data?.invoices24h.verification_failed ?? 0} éch.
             </span>
           </div>
@@ -262,7 +262,7 @@ export default function AdminDashboardPage() {
                     {s.date} : {s.count}
                   </div>
                   <div
-                    className="w-full bg-primary/70 hover:bg-primary transition-colors rounded-t"
+                    className="w-full bg-primary/80 hover:bg-primary transition-colors rounded-t"
                     style={{ height: `${Math.max(heightPct, s.count > 0 ? 8 : 2)}%` }}
                   />
                 </div>

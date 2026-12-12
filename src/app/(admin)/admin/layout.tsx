@@ -50,18 +50,18 @@ export default async function AdminRootLayout({
   }
 
   return (
-    <div className="min-h-screen bg-ink text-ink font-sans flex">
-      {/* Sidebar with 10 modules */}
+    <div className="min-h-screen bg-background text-ink font-sans flex">
+      {/* Sidebar with modules */}
       <AdminSidebar role={admin.role} />
 
       {/* Main Content Area */}
-      <div className="flex-1 flex flex-col min-w-0">
+      <div className="flex-1 flex flex-col min-w-0 bg-background">
         <AdminHeader
           adminName={admin.name}
           adminEmail={admin.email}
           adminRole={admin.role}
         />
-        <main className="flex-1 p-6 overflow-y-auto bg-background/50">
+        <main className="flex-1 p-6 overflow-y-auto bg-background">
           {children}
         </main>
       </div>

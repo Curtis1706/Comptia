@@ -42,7 +42,7 @@ export function AdminHeader({
   };
 
   return (
-    <header className="h-16 px-6 bg-background-secondary border-b border-border flex items-center justify-between shrink-0">
+    <header className="h-16 px-6 bg-background border-b border-border flex items-center justify-between shrink-0">
       <div className="flex items-center gap-3">
         <h1 className="text-sm font-semibold text-ink">
           Console d&apos;Administration Centrale
@@ -57,10 +57,10 @@ export function AdminHeader({
             </p>
             <p className="text-[11px] text-muted leading-tight">{adminEmail}</p>
           </div>
-          <span className="text-[10px] font-mono uppercase font-semibold px-2 py-0.5 rounded bg-background border border-border text-ink">
+          <span className="text-[10px] font-mono uppercase font-semibold px-2 py-0.5 rounded bg-background-secondary border border-border text-ink">
             {roleLabels[adminRole] ?? adminRole}
           </span>
-          <div className="w-8 h-8 rounded-full bg-primary/20 text-primary border border-primary/30 flex items-center justify-center font-semibold text-xs">
+          <div className="w-8 h-8 rounded-full bg-primary/25 text-ink border border-primary/50 dark:text-primary flex items-center justify-center font-semibold text-xs">
             {adminName.slice(0, 2).toUpperCase() || <User className="w-4 h-4" />}
           </div>
         </div>
@@ -71,7 +71,7 @@ export function AdminHeader({
           type="button"
           onClick={handleLogout}
           disabled={isLoggingOut}
-          className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-muted hover:text-error rounded-lg border border-border hover:border-error/40 transition-colors"
+          className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-ink hover:text-destructive-deep dark:text-muted dark:hover:text-error rounded-lg border border-border hover:border-destructive/40 transition-colors"
           title="Fermer la session administrateur"
         >
           {isLoggingOut ? (

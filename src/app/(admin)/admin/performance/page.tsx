@@ -138,16 +138,16 @@ export default function PerformanceMonitoringPage() {
 
   // Seuils visuels pour les percentiles
   const getP95BadgeClass = (p95: number) => {
-    if (p95 > 3000) return "text-error";
-    if (p95 > 1000) return "text-warning";
+    if (p95 > 3000) return "text-destructive-deep dark:text-error";
+    if (p95 > 1000) return "text-warning-deep dark:text-warning";
     return "text-ink";
   };
 
   // Seuils visuels pour le pool de connexions
   const getPoolStatusClass = (usage: number) => {
-    if (usage > 90) return "text-error";
-    if (usage > 70) return "text-warning";
-    return "text-success";
+    if (usage > 90) return "text-destructive-deep dark:text-error";
+    if (usage > 70) return "text-warning-deep dark:text-warning";
+    return "text-success-deep dark:text-success";
   };
 
   return (

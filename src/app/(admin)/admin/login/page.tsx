@@ -55,15 +55,23 @@ export default function AdminLoginPage() {
       <div className="text-center space-y-2">
         <div className="flex justify-center mb-3">
           <Image
+            src="/logo/ceilow_web_sombre.svg"
+            alt="Ceilow"
+            width={120}
+            height={30}
+            className="h-8 w-auto dark:hidden"
+            priority
+          />
+          <Image
             src="/logo/ceilow_web_jaune.svg"
             alt="Ceilow"
             width={120}
             height={30}
-            className="h-8 w-auto"
+            className="h-8 w-auto hidden dark:block"
             priority
           />
         </div>
-        <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-semibold uppercase tracking-wider bg-primary/20 text-primary border border-primary/30">
+        <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-semibold uppercase tracking-wider bg-primary/25 text-ink border border-primary/50 dark:text-primary">
           <Shield className="w-3.5 h-3.5" />
           Accès Réservé Super-Admin
         </div>

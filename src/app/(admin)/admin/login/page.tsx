@@ -31,6 +31,8 @@ export default function AdminLoginPage() {
         return;
       }
 
+      /*
+      // [2FA TEMPORAIREMENT EN COMMENTAIRE]
       if (data.data?.next === "2fa-verify") {
         router.push("/admin/login/2fa");
       } else if (data.data?.next === "2fa-enroll") {
@@ -38,6 +40,9 @@ export default function AdminLoginPage() {
       } else {
         router.push("/admin");
       }
+      */
+      router.push("/admin");
+      router.refresh();
     } catch {
       setError("Erreur de connexion au serveur d'administration.");
     } finally {
@@ -126,7 +131,8 @@ export default function AdminLoginPage() {
           className="w-full py-2.5 px-4 text-sm font-semibold rounded-lg bg-primary text-ink hover:bg-primary/90 transition-colors disabled:opacity-50 flex items-center justify-center gap-2 mt-2"
         >
           {isLoading && <Loader2 className="w-4 h-4 animate-spin" />}
-          <span>Continuer vers la vérification 2FA</span>
+          {/* <span>Continuer vers la vérification 2FA</span> */}
+          <span>Se connecter</span>
         </button>
       </form>
 

@@ -1,7 +1,13 @@
 import { prisma } from "@/lib/prisma";
 import { adminLoginSchema } from "@/lib/admin/validators";
 import { ok, fail } from "@/lib/admin/api-response";
-import { signPre2faToken, setPre2faCookie } from "@/lib/admin/auth";
+import {
+  signAdminToken,
+  setAdminSessionCookie,
+  clearPre2faCookie,
+  // signPre2faToken,
+  // setPre2faCookie,
+} from "@/lib/admin/auth";
 import { rateLimit, getClientIp } from "@/lib/rate-limit";
 import { writeAdminAudit } from "@/lib/admin/audit";
 import bcrypt from "bcryptjs";
@@ -103,7 +109,47 @@ export async function POST(req: Request) {
       return fail("Identifiants administrateur invalides.", 401);
     }
 
-    // Password is valid -> reset fail count and issue pre2fa token
+    // Password is valid -> reset fail count & issue direct admin session (2FA temporairement commentée)
+    await prisma.$transaction(async (tx) => {
+      await tx.adminUser.update({
+        where: { id: admin.id },
+        data: {
+          failed_login_count: 0,
+          locked_until: null,
+          last_login_at: new Date(),
+          last_login_ip: ip,
+        },
+      });
+
+      await writeAdminAudit(tx, {
+        adminId: admin.id,
+        action: "ADMIN_LOGIN",
+        targetType: "AdminUser",
+        targetId: admin.id,
+        reason: "Connexion administrateur (2FA temporairement désactivée)",
+        ip,
+        userAgent: req.headers.get("user-agent"),
+      });
+    });
+
+    const sessionToken = await signAdminToken({
+      adminId: admin.id,
+      email: admin.email,
+      name: admin.name,
+      role: admin.role,
+      sessionVersion: admin.session_version,
+      twoFactorVerified: true,
+    });
+
+    const response = ok({
+      next: "dashboard",
+    });
+
+    setAdminSessionCookie(response, sessionToken);
+    clearPre2faCookie(response);
+
+    /*
+    // [2FA TEMPORAIREMENT EN COMMENTAIRE]
     await prisma.adminUser.update({
       where: { id: admin.id },
       data: {
@@ -124,6 +170,7 @@ export async function POST(req: Request) {
     });
 
     setPre2faCookie(response, pre2faToken);
+    */
 
     return response;
   } catch (err) {

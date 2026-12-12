@@ -2601,3 +2601,17 @@ Ce document trace l'historique continu des actions, décisions techniques et ori
   - Constat critique : `.env` local pointe encore vers Neon (`ep-odd-darkness...`), qui contient une ligne `SystemConfig` défigurée (`.onion`) et n'a pas les colonnes API v1 (`is_sandbox_tenant`).
   - Création d'un compte `super_admin` (`superadmin@ceilow.com`, `two_factor_enabled: false`) sur cette base pour test d'authentification.
   - Reste à faire : basculer `.env` sur PostgreSQL Coolify (ou appliquer `npx prisma db push` sur la base cible), nettoyer l'enregistrement `.onion` si Neon est conservée, puis commiter/pousser les modifications sur `main`.
+
+- **Correction build Vercel — Dépendance `jose` explicite (`2026-12-12`)** :
+  - **Cause** : Vercel avec `pnpm` strict refusait `import ... from "jose"` dans [src/lib/admin/auth.ts](file:///c:/Projects/brightbook-studio/src/lib/admin/auth.ts) et [src/middleware.ts](file:///c:/Projects/brightbook-studio/src/middleware.ts) car `jose` n'était pas déclaré directement dans [package.json](file:///c:/Projects/brightbook-studio/package.json).
+  - **Résolution** : ajout de `jose` (`6.3.1`) via `pnpm add jose`, mise à jour de `pnpm-lock.yaml`, et audit de tous les imports de `src/` confirmant qu'aucune autre dépendance externe ne manque.
+  - **Validations** : `npx tsc --noEmit` (code 0) et `pnpm build` (code 0, 176/176 pages statiques + routes API/Admin).
+
+- **Vérification Coolify PostgreSQL & Provisionnement Super-Admin (`2026-12-12`)** :
+  - Vérification directe de la base Coolify (`191.218.165.180:5435`) : les 48 tables (Admin, Observabilité, API v1, `Company.is_sandbox_tenant`, `SystemConfig` sain sur `"singleton"`, trigger `trg_prevent_admin_audit_log_mutation`) sont bien présentes.
+  - Aucun compte `super_admin` opérationnel n'existait encore dans `AdminUser` (uniquement 5 comptes de test `immutability_*`). Création du compte `superadmin@ceilow.com` (`role: super_admin`, `two_factor_enabled: false` pour enrôlement QR 2FA initial).
+  - Audit des logs `ApiCallLog` sur Coolify : appels sandbox (`test lovable`) en `200`/`201` sur `GET /api/v1/company` et `POST /api/v1/invoices`, ainsi qu'un `422` sur `POST /api/v1/invoices`. Constat : `PartnerApp` est vide (`0` application OAuth2) et 2 entreprises sur 7 n'ont pas encore de ligne `Subscription`.
+
+- **Désactivation temporaire de la 2FA à la connexion Admin (`2026-12-12`)** :
+  - [src/app/api/admin/auth/login/route.ts](file:///c:/Projects/brightbook-studio/src/app/api/admin/auth/login/route.ts) : mise en commentaire de l'étape `pre2faToken` (`2fa-verify` / `2fa-enroll`) et émission directe du cookie de session `admin-session-token` (`twoFactorVerified: true`) avec journalisation `ADMIN_LOGIN`.
+  - [src/app/(admin)/admin/login/page.tsx](file:///c:/Projects/brightbook-studio/src/app/(admin)/admin/login/page.tsx) : redirection directe vers `/admin` et libellé du bouton mis à jour (« Se connecter »).

@@ -9,7 +9,7 @@ import { getSandboxDailyLimit } from "@/lib/services/api-access.service";
 import { countSandboxInvoicesToday } from "@/lib/services/api-usage.service";
 import { AccountingService } from "@/lib/services/accounting.service";
 import { MecefStateMachineService } from "@/lib/services/mecef-state-machine.service";
-import { enqueueWebhookEvent } from "@/lib/services/webhook-outbox.service";
+import { enqueueWebhookEvent, triggerWebhookDispatchAfterCommit } from "@/lib/services/webhook-outbox.service";
 import { redactSecrets } from "@/lib/crypto";
 
 export interface InvoiceActorContext {
@@ -993,7 +993,7 @@ export class InvoiceService {
       toNumber(quote.tourist_tax_amount)
     );
 
-    const converted = await prisma.$transaction(async (tx) => {
+    const convertedTx = await prisma.$transaction(async (tx) => {
       const reference = await nextFormattedReference(tx, ctx.companyId, "FAC", issueDate);
 
       const newInv = await tx.invoice.create({
@@ -1052,7 +1052,7 @@ export class InvoiceService {
         data: { status: "sent" },
       });
 
-      await enqueueWebhookEvent(tx, {
+      const enqueued = await enqueueWebhookEvent(tx, {
         companyId: ctx.companyId,
         environment: ctx.environment,
         event: "invoice.converted",
@@ -1066,8 +1066,11 @@ export class InvoiceService {
         },
       });
 
-      return newInv;
+      return { newInv, enqueued };
     });
+
+    const converted = convertedTx.newInv;
+    triggerWebhookDispatchAfterCommit(convertedTx.enqueued);
 
     await logAction({
       company_id: ctx.companyId,
@@ -1186,7 +1189,7 @@ export class InvoiceService {
       );
     }
 
-    const payment = await prisma.$transaction(async (tx) => {
+    const paymentTx = await prisma.$transaction(async (tx) => {
       if (input.external_ref) {
         const dup = await tx.invoicePayment.findUnique({
           where: {
@@ -1239,7 +1242,7 @@ export class InvoiceService {
         });
       }
 
-      await enqueueWebhookEvent(tx, {
+      const enqueued = await enqueueWebhookEvent(tx, {
         companyId: ctx.companyId,
         environment: ctx.environment,
         event: "invoice.paid",
@@ -1254,8 +1257,11 @@ export class InvoiceService {
         },
       });
 
-      return createdPayment;
+      return { createdPayment, enqueued };
     });
+
+    const payment = paymentTx.createdPayment;
+    triggerWebhookDispatchAfterCommit(paymentTx.enqueued);
 
     await logAction({
       company_id: ctx.companyId,

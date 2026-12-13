@@ -67,6 +67,7 @@ export const DOC_PAGES: DocPageMeta[] = [
     toc: [
       { id: "apercu", label: "Ce que fait l'API pour vous" },
       { id: "url-base", label: "URL de base et prerequis" },
+      { id: "sonde-sante", label: "Verifier que l'API repond" },
       { id: "aide-support", label: "Aide et support" },
     ],
   },
@@ -91,10 +92,11 @@ export const DOC_PAGES: DocPageMeta[] = [
     title: "Format des reponses",
     subtitle:
       "Toutes les reponses JSON de l'API v1 suivent une enveloppe uniforme facile a analyser dans votre application.",
-    searchKeywords: "json structure success data error error_code request_id 201 202 asynchrone",
+    searchKeywords: "json structure success data error error_code request_id 201 202 asynchrone pagination page limit cursor next_cursor filtres from to",
     toc: [
       { id: "enveloppe", label: "Structure standard JSON" },
       { id: "synchrone-async", label: "Reponses 201 (immediat) vs 202 (asynchrone)" },
+      { id: "pagination", label: "Pagination, filtres et dates" },
       { id: "en-tetes", label: "En-tetes HTTP renvoyes" },
     ],
   },
@@ -132,11 +134,11 @@ export const DOC_PAGES: DocPageMeta[] = [
     title: "Webhooks (Notifications temps reel)",
     subtitle:
       "Recevez automatiquement une requete HTTPS signee HMAC-SHA256 sur votre serveur des qu'une facture est certifiee par la DGI ou payee.",
-    searchKeywords: "webhook endpoint hmac sha256 x-ceilow-signature ssrf localhost ngrok webhook.site retry dead_letter deliveries",
+    searchKeywords: "webhook endpoint hmac sha256 x-ceilow-signature ssrf localhost ngrok webhook.site retry dead_letter deliveries payload invoice.paid invoice.converted mecef_failed ping delete",
     toc: [
       { id: "role-webhooks", label: "A quoi sert un webhook ?" },
-      { id: "gestion-api", label: "Creer, tester et lister un endpoint" },
-      { id: "evenements", label: "Evenements disponibles & payload recu" },
+      { id: "gestion-api", label: "Creer, tester, lister et supprimer un endpoint" },
+      { id: "evenements", label: "Evenements disponibles et payloads exacts" },
       { id: "verification-hmac", label: "Verifier la signature HMAC-SHA256" },
       { id: "test-local-retry", label: "Tester en local (HTTPS) & reprises automatiques" },
     ],
@@ -148,11 +150,14 @@ export const DOC_PAGES: DocPageMeta[] = [
     title: "Creer et certifier une facture DGI",
     subtitle:
       "Envoyez une vente avec vos lignes TTC ou HT, le nom de boutique et le caissier ; Ceilow calcule TVA, AIB et certifie aupres de la DGI e-MECeF.",
-    searchKeywords: "post /api/v1/invoices auto_normalize branch_name operator_name cashier_name validate retry-mecef",
+    searchKeywords: "post /api/v1/invoices auto_normalize branch_name operator_name cashier_name validate retry-mecef champs unit_price HT TVA aib tax_specific tourist_tax patch delete brouillon mecef-logs",
     toc: [
       { id: "flux-creation", label: "Creer et certifier en 1 appel" },
+      { id: "champs-facture", label: "Tous les champs d'une facture" },
+      { id: "calcul-montants", label: "Calcul HT, TVA et arrondis" },
       { id: "champs-caisse", label: "Nom de filiale et de caissier" },
       { id: "validation-reprise", label: "Valider un brouillon ou reprendre apres delai DGI" },
+      { id: "modifier-supprimer", label: "Modifier ou supprimer un brouillon" },
     ],
   },
   {
@@ -162,10 +167,11 @@ export const DOC_PAGES: DocPageMeta[] = [
     title: "Tickets thermiques, QR & Partage client",
     subtitle:
       "Generez des tickets pre-formates en 80 mm, 58 mm ou A4, recuperez la chaine QR brute ESC/POS, creez des liens publics temporaires ou envoyez par e-mail.",
-    searchKeywords: "pdf format ticket ticket58 a4 qrcode raw esc/pos public-link send-email resend",
+    searchKeywords: "pdf format ticket ticket58 a4 qrcode raw esc/pos public-link send-email resend imprimante thermique kiosk-printing windows revoquer",
     toc: [
       { id: "formats-disponibles", label: "Choisir le bon format ou canal" },
       { id: "exemples-impression", label: "Telecharger PDF, QR brut, lien client & e-mail" },
+      { id: "imprimante-thermique", label: "Imprimante thermique et caisse Windows" },
       { id: "liens-publics", label: "Cycle de vie des liens publics temporaires" },
     ],
   },
@@ -218,10 +224,12 @@ export const DOC_PAGES: DocPageMeta[] = [
     title: "Comptabilite SYSCOHADA & Tiers",
     subtitle:
       "Synchronisez vos clients/fournisseurs, consultez le plan comptable, passez des ecritures en partie double ou lisez bilan, resultat et TVA.",
-    searchKeywords: "syscohada third-parties accounts accounting entries balance-sheet profit-loss vat",
+    searchKeywords: "syscohada third-parties accounts accounting entries balance-sheet profit-loss vat batch validate reverse extourne",
     toc: [
       { id: "tiers-plan", label: "Clients, fournisseurs et comptes" },
+      { id: "imports-lot", label: "Imports par lot (100 maximum)" },
       { id: "ecritures", label: "Passer une ecriture en partie double" },
+      { id: "cycle-ecritures", label: "Valider ou extourner une ecriture" },
       { id: "etats-tva", label: "TVA, Bilan & Compte de resultat" },
     ],
   },
@@ -232,9 +240,10 @@ export const DOC_PAGES: DocPageMeta[] = [
     title: "Partenaires SaaS OAuth 2.0",
     subtitle:
       "Permettez a vos clients de connecter leur compte Ceilow a votre logiciel SaaS en quelques clics sans copier-coller de cle API.",
-    searchKeywords: "oauth2 pkce authorize token x-ceilow-company-id partner companies",
+    searchKeywords: "oauth2 pkce authorize token refresh_token x-ceilow-company-id partner companies",
     toc: [
       { id: "flux-oauth", label: "Flux d'autorisation OAuth 2.0 + PKCE" },
+      { id: "exemples-oauth", label: "Echanger, renouveler et rattacher (code)" },
       { id: "appel-delegue", label: "Appeler l'API au nom d'un client" },
     ],
   },
@@ -317,8 +326,8 @@ export const ERROR_CODE_ROWS = [
   {
     status: "422",
     code: "MISSING_CLIENT_EMAIL",
-    cause: "Appel de POST /send-email sans champ to alors que le client n'a pas d'e-mail.",
-    fix: "Passez une adresse e-mail valide dans le champ to de la requete /send-email.",
+    cause: "Appel de POST /send-email sans champ to alors que le client de la facture n'a pas d'e-mail.",
+    fix: "Passez une adresse valide dans le champ to (cc accepte jusqu'a 5 adresses) ou renseignez l'e-mail du client.",
   },
   {
     status: "410",
@@ -635,7 +644,11 @@ curl -X POST https://ceilow.com/api/v1/webhooks/WH_ID/test \\
 
 # 3. Consulter l'historique des livraisons et erreurs eventuelles
 curl -H "Authorization: Bearer clw_test_VOTRE_CLE" \\
-  https://ceilow.com/api/v1/webhooks/WH_ID/deliveries`,
+  https://ceilow.com/api/v1/webhooks/WH_ID/deliveries
+
+# 4. Supprimer l'endpoint
+curl -X DELETE https://ceilow.com/api/v1/webhooks/WH_ID \\
+  -H "Authorization: Bearer clw_test_VOTRE_CLE"`,
   node: `// Creer l'endpoint HTTPS (le secret signing_secret n'est affiche qu'une seule fois)
 const created = await fetch("https://ceilow.com/api/v1/webhooks", {
   method: "POST",
@@ -652,8 +665,14 @@ const created = await fetch("https://ceilow.com/api/v1/webhooks", {
 const signingSecret = created.data.signing_secret;
 
 // Declencher un ping de test immediat
-await fetch(\`https://ceilow.com/api/v1/webhooks/\${created.data.endpoint.id}/test\`, {
+await fetch(\`https://ceilow.com/api/v1/webhooks/\${created.data.id}/test\`, {
   method: "POST",
+  headers: { Authorization: \`Bearer \${process.env.CEILOW_API_KEY}\` },
+});
+
+// Supprimer l'endpoint quand vous n'en avez plus besoin
+await fetch(\`https://ceilow.com/api/v1/webhooks/\${created.data.id}\`, {
+  method: "DELETE",
   headers: { Authorization: \`Bearer \${process.env.CEILOW_API_KEY}\` },
 });`,
   python: `# Creer un endpoint HTTPS webhook
@@ -817,9 +836,13 @@ export const CODE_MECEF_USAGE: CodeSnippetMap = {
 curl -X PUT https://ceilow.com/api/v1/company/mecef \\
   -H "Authorization: Bearer clw_live_VOTRE_CLE" \\
   -H "Content-Type: application/json" \\
-  -d '{ "token": "VOTRE_JETON_SYGMEF_DGI", "mode": "production" }'
+  -d '{ "mecef_token": "VOTRE_JETON_SYGMEF_DGI", "mode": "production" }'
 
-# 2. Consulter la consommation mensuelle et le statut du profil actif
+# 2. Tester le jeton deja enregistre, sans le reecrire
+curl -X POST https://ceilow.com/api/v1/company/mecef/test \\
+  -H "Authorization: Bearer clw_live_VOTRE_CLE"
+
+# 3. Consulter la consommation mensuelle et le statut du profil actif
 curl -H "Authorization: Bearer clw_live_VOTRE_CLE" \\
   https://ceilow.com/api/v1/usage`,
   node: `// Mettre a jour le jeton DGI + verifier la concordance IFU
@@ -830,23 +853,53 @@ const mecef = await fetch("https://ceilow.com/api/v1/company/mecef", {
     "Content-Type": "application/json",
   },
   body: JSON.stringify({
-    token: process.env.DGI_SYGMEF_TOKEN,
+    mecef_token: process.env.DGI_SYGMEF_TOKEN,
     mode: "production",
   }),
+}).then((r) => r.json());
+
+// Tester le jeton deja enregistre (sans le reecrire)
+const test = await fetch("https://ceilow.com/api/v1/company/mecef/test", {
+  method: "POST",
+  headers: { Authorization: \`Bearer \${process.env.CEILOW_API_KEY}\` },
 }).then((r) => r.json());
 
 // Lire le quota du mois en cours
 const usage = await fetch("https://ceilow.com/api/v1/usage", {
   headers: { Authorization: \`Bearer \${process.env.CEILOW_API_KEY}\` },
 }).then((r) => r.json());`,
-  python: `usage = requests.get(
+  python: `headers = {"Authorization": f"Bearer {os.environ['CEILOW_API_KEY']}"}
+
+# 1. Enregistrer le jeton SyGMEF
+requests.put(
+    "https://ceilow.com/api/v1/company/mecef",
+    headers=headers,
+    json={"mecef_token": os.environ["DGI_SYGMEF_TOKEN"], "mode": "production"},
+    timeout=20,
+)
+
+# 2. Tester le jeton sans le reecrire
+requests.post("https://ceilow.com/api/v1/company/mecef/test", headers=headers, timeout=20)
+
+# 3. Lire le quota du mois
+usage = requests.get(
     "https://ceilow.com/api/v1/usage",
     headers={"Authorization": f"Bearer {os.environ['CEILOW_API_KEY']}"},
     timeout=15,
 ).json()`,
-  php: `$usage = Http::withToken(config('services.ceilow.key'))
-    ->get('https://ceilow.com/api/v1/usage')
-    ->json('data');`,
+  php: `$http = Http::withToken(config('services.ceilow.key'));
+
+// 1. Enregistrer le jeton SyGMEF
+$http->put('https://ceilow.com/api/v1/company/mecef', [
+    'mecef_token' => config('services.ceilow.dgi_token'),
+    'mode' => 'production',
+]);
+
+// 2. Tester le jeton sans le reecrire
+$http->post('https://ceilow.com/api/v1/company/mecef/test');
+
+// 3. Lire le quota du mois
+$usage = $http->get('https://ceilow.com/api/v1/usage')->json('data');`,
 };
 
 export const CODE_ACCOUNTING: CodeSnippetMap = {
@@ -917,3 +970,583 @@ export const CODE_ACCOUNTING: CodeSnippetMap = {
         ],
     ]);`,
 };
+
+
+// ---------------------------------------------------------------------------
+// Pagination, filtres et champs de reference
+// ---------------------------------------------------------------------------
+
+export const PAGINATION_ROWS = [
+  {
+    route: "GET /api/v1/invoices",
+    mode: "Par page",
+    params: "page, limit (25 par defaut, 100 max)",
+    filters: "type, status, mecef_state, client_id, external_ref, search, from, to",
+  },
+  {
+    route: "GET /api/v1/third-parties",
+    mode: "Par page",
+    params: "page, limit (25 par defaut, 100 max)",
+    filters: "type, ifu, external_ref, search",
+  },
+  {
+    route: "GET /api/v1/accounting/entries",
+    mode: "Par curseur",
+    params: "cursor, limit (50 par defaut, 100 max)",
+    filters: "journal, status, from, to",
+  },
+  {
+    route: "GET /api/v1/third-parties/{id}/ledger",
+    mode: "Par curseur",
+    params: "cursor, limit (50 par defaut, 100 max), envelope=cursor",
+    filters: "aucun",
+  },
+  {
+    route: "GET /api/v1/webhooks/{id}/deliveries",
+    mode: "Par curseur",
+    params: "cursor, limit (50 par defaut, 100 max)",
+    filters: "aucun",
+  },
+];
+
+export const DATE_FILTER_ROWS = [
+  { route: "GET /api/v1/vat/preview", params: "from, to (AAAA-MM-JJ)" },
+  { route: "GET /api/v1/reporting/profit-loss", params: "from, to (AAAA-MM-JJ)" },
+  { route: "GET /api/v1/reporting/balance-sheet", params: "as_of (AAAA-MM-JJ)" },
+  { route: "GET /api/v1/accounts/{code}/balance", params: "from, to (AAAA-MM-JJ)" },
+];
+
+export const CODE_PAGINATION: CodeSnippetMap = {
+  curl: `# Pagination par page : 2e page de 50 factures certifiees de decembre
+curl -H "Authorization: Bearer clw_test_VOTRE_CLE" \\
+  "https://ceilow.com/api/v1/invoices?page=2&limit=50&mecef_state=confirmed&from=2026-12-01&to=2026-12-31"
+
+# Pagination par curseur : reprenez next_cursor tant que has_more vaut true
+curl -H "Authorization: Bearer clw_test_VOTRE_CLE" \\
+  "https://ceilow.com/api/v1/accounting/entries?limit=50&cursor=CURSEUR_RECU"`,
+  node: `const headers = { Authorization: "Bearer " + process.env.CEILOW_API_KEY };
+
+// Parcourir toutes les ecritures (pagination par curseur)
+let cursor = undefined;
+do {
+  const url = new URL("https://ceilow.com/api/v1/accounting/entries");
+  url.searchParams.set("limit", "100");
+  if (cursor) url.searchParams.set("cursor", cursor);
+
+  const json = await fetch(url, { headers }).then((r) => r.json());
+  for (const entry of json.data) {
+    console.log(entry.reference);
+  }
+  cursor = json.meta?.has_more ? json.meta.next_cursor : undefined;
+} while (cursor);`,
+  python: `import os, requests
+
+headers = {"Authorization": f"Bearer {os.environ['CEILOW_API_KEY']}"}
+
+# Parcourir toutes les factures certifiees (pagination par page)
+page = 1
+while True:
+    res = requests.get(
+        "https://ceilow.com/api/v1/invoices",
+        headers=headers,
+        params={"page": page, "limit": 100, "mecef_state": "confirmed"},
+        timeout=20,
+    ).json()
+    for invoice in res["data"]:
+        print(invoice["reference"])
+    meta = res.get("meta", {})
+    if page * meta.get("limit", 100) >= meta.get("total", 0):
+        break
+    page += 1`,
+  php: `$http = Http::withToken(config('services.ceilow.key'));
+
+// Parcourir toutes les ecritures (pagination par curseur)
+$cursor = null;
+do {
+    $json = $http->get('https://ceilow.com/api/v1/accounting/entries', array_filter([
+        'limit' => 100,
+        'cursor' => $cursor,
+    ]))->json();
+
+    foreach ($json['data'] as $entry) {
+        // traiter $entry['reference']
+    }
+    $cursor = ($json['meta']['has_more'] ?? false) ? $json['meta']['next_cursor'] : null;
+} while ($cursor);`,
+};
+
+export const INVOICE_FIELD_ROWS = [
+  { field: "type", kind: "texte", required: "Non", rule: "invoice (defaut), quote (proforma) ou credit_note (avoir).", example: "invoice" },
+  { field: "external_ref", kind: "texte", required: "Non", rule: "Votre numero de ticket ou de commande, 120 caracteres max. Utile pour retrouver la facture.", example: "POS-TICKET-0042" },
+  { field: "client_id", kind: "texte", required: "Oui, sauf si client", rule: "Identifiant d'un tiers deja cree via /third-parties. A utiliser quand le client revient souvent.", example: "cm4xcli0001" },
+  { field: "client", kind: "objet", required: "Oui, sauf si client_id", rule: "Client cree ou retrouve a la volee. name et email sont obligatoires, ifu (13 chiffres) conseille pour une entreprise.", example: "{ name, email, ifu }" },
+  { field: "reference_invoice_id", kind: "texte", required: "Avoir uniquement", rule: "Identifiant de la facture certifiee d'origine. Le cumul des avoirs ne peut pas depasser son montant.", example: "cm4xinv0042" },
+  { field: "issue_date", kind: "date", required: "Oui", rule: "Date d'emission au format AAAA-MM-JJ.", example: "2026-12-13" },
+  { field: "due_date", kind: "date", required: "Oui", rule: "Date d'echeance, egale ou posterieure a issue_date. Pour une vente comptoir, mettez la meme date.", example: "2026-12-13" },
+  { field: "lines[].description", kind: "texte", required: "Oui", rule: "Libelle imprime sur le ticket, 300 caracteres max.", example: "Assortiment boulangerie" },
+  { field: "lines[].quantity", kind: "nombre", required: "Oui", rule: "Strictement positive, jusqu'a 4 decimales.", example: "2" },
+  { field: "lines[].unit_price", kind: "nombre", required: "Oui", rule: "Prix unitaire HORS TAXE (HT), jusqu'a 4 decimales. Ceilow calcule la TVA a partir de ce prix.", example: "5000" },
+  { field: "lines[].tax_group", kind: "lettre", required: "Non", rule: "Groupe de taxation DGI A a F. B (TVA 18 %) par defaut. Voir le tableau des referentiels.", example: "B" },
+  { field: "lines[].vat_rate", kind: "nombre", required: "Non", rule: "Taux en pourcentage, deduit du groupe de taxation si absent.", example: "18" },
+  { field: "lines[].tax_specific", kind: "nombre", required: "Non", rule: "Taxe specifique de la ligne, en FCFA, pour les groupes qui la prevoient.", example: "500" },
+  { field: "lines[].accounting_account", kind: "texte", required: "Non", rule: "Compte SYSCOHADA de produit pour l'ecriture comptable (ex: 7011).", example: "7011" },
+  { field: "payment_method", kind: "texte", required: "Non", rule: "Moyen de reglement (voir tableau des moyens de paiement).", example: "mobile_money_mtn" },
+  { field: "aib_rate", kind: "texte", required: "Non", rule: "none (defaut), rate_1 ou rate_5. Ceilow calcule l'AIB sur le total HT.", example: "none" },
+  { field: "aib_amount", kind: "entier", required: "Non", rule: "Montant AIB impose en FCFA, a n'utiliser que si vous calculez vous-meme l'AIB.", example: "0" },
+  { field: "tourist_tax_amount", kind: "entier", required: "Non", rule: "Taxe de sejour en FCFA, ajoutee au total TTC (hotellerie). 0 par defaut.", example: "0" },
+  { field: "operator_name / cashier_name", kind: "texte", required: "Non", rule: "Nom du caissier, transmis a la DGI et imprime sur le ticket. Les deux champs sont equivalents.", example: "Caissier Mireille" },
+  { field: "branch_name", kind: "texte", required: "Non", rule: "Nom de la boutique ou filiale imprime sur le ticket.", example: "Boutique Akpakpa" },
+  { field: "notes", kind: "texte", required: "Non", rule: "Note interne ou visible sur la facture A4, 1000 caracteres max.", example: "Livraison avant 17h" },
+  { field: "additional_description", kind: "texte", required: "Non", rule: "Texte complementaire sous les lignes, 500 caracteres max.", example: "Commande speciale" },
+  { field: "commercial_message", kind: "texte", required: "Non", rule: "Message de bas de ticket, 300 caracteres max.", example: "Merci de votre visite" },
+  { field: "auto_normalize", kind: "booleen", required: "Non", rule: "true pour certifier tout de suite aupres de la DGI. false cree un brouillon a valider plus tard.", example: "true" },
+  { field: "normalization_mode", kind: "texte", required: "Non", rule: "sync (defaut) attend la DGI jusqu'a 15 s, async repond tout de suite en HTTP 202.", example: "sync" },
+];
+
+export const AMOUNT_RULES = [
+  "unit_price est toujours hors taxe. Ceilow ajoute la TVA ligne par ligne selon le groupe de taxation.",
+  "Le montant d'une ligne vaut quantite x prix unitaire, arrondi au FCFA entier. Le total HT est la somme des lignes.",
+  "Total TTC = total HT + TVA + taxe de sejour. Tous les montants renvoyes par l'API sont des entiers en FCFA.",
+  "Exemple : 2 x 5 000 HT en groupe B = 10 000 HT + 1 800 de TVA = 11 800 TTC.",
+  "Votre caisse vend en TTC ? Divisez le prix TTC par 1,18 et arrondissez, ou envoyez le prix HT avec 4 decimales.",
+];
+
+export const CODE_INVOICE_EDIT: CodeSnippetMap = {
+  curl: `# Modifier un BROUILLON (auto_normalize=false a la creation)
+curl -X PATCH https://ceilow.com/api/v1/invoices/INV_ID \\
+  -H "Authorization: Bearer clw_test_VOTRE_CLE" \\
+  -H "Content-Type: application/json" \\
+  -d '{ "notes": "Livraison avant 17h", "lines": [{ "description": "Baguette", "quantity": 10, "unit_price": 400, "tax_group": "B" }] }'
+
+# Supprimer un BROUILLON
+curl -X DELETE https://ceilow.com/api/v1/invoices/INV_ID \\
+  -H "Authorization: Bearer clw_test_VOTRE_CLE"
+
+# Consulter l'historique des echanges avec la DGI
+curl -H "Authorization: Bearer clw_test_VOTRE_CLE" \\
+  https://ceilow.com/api/v1/invoices/INV_ID/mecef-logs`,
+  node: `const base = "https://ceilow.com/api/v1/invoices/INV_ID";
+const headers = {
+  Authorization: "Bearer " + process.env.CEILOW_API_KEY,
+  "Content-Type": "application/json",
+};
+
+// Modifier un brouillon
+await fetch(base, {
+  method: "PATCH",
+  headers,
+  body: JSON.stringify({ notes: "Livraison avant 17h" }),
+});
+
+// Supprimer un brouillon
+await fetch(base, { method: "DELETE", headers });
+
+// Historique DGI
+const logs = await fetch(base + "/mecef-logs", { headers }).then((r) => r.json());`,
+  python: `import os, requests
+
+base = "https://ceilow.com/api/v1/invoices/INV_ID"
+headers = {"Authorization": f"Bearer {os.environ['CEILOW_API_KEY']}"}
+
+requests.patch(base, headers=headers, json={"notes": "Livraison avant 17h"}, timeout=15)
+requests.delete(base, headers=headers, timeout=15)
+logs = requests.get(base + "/mecef-logs", headers=headers, timeout=15).json()`,
+  php: `$http = Http::withToken(config('services.ceilow.key'));
+$base = 'https://ceilow.com/api/v1/invoices/INV_ID';
+
+$http->patch($base, ['notes' => 'Livraison avant 17h']);
+$http->delete($base);
+$logs = $http->get($base . '/mecef-logs')->json('data');`,
+};
+
+export const CODE_HEALTH: CodeSnippetMap = {
+  curl: `# Sonde de sante : aucune cle requise
+curl https://ceilow.com/api/v1/health`,
+  node: `// Sonde de monitoring pour votre ERP : alerte si l'API ne repond pas 200
+const res = await fetch("https://ceilow.com/api/v1/health");
+if (!res.ok) {
+  console.error("API Ceilow indisponible, HTTP " + res.status);
+}`,
+  python: `import requests
+
+res = requests.get("https://ceilow.com/api/v1/health", timeout=5)
+print("OK" if res.ok else f"Indisponible: HTTP {res.status_code}")`,
+  php: `$ok = Http::timeout(5)->get('https://ceilow.com/api/v1/health')->successful();`,
+};
+
+export const CODE_PUBLIC_LINKS: CodeSnippetMap = {
+  curl: `# Lister les liens publics d'une facture
+curl -H "Authorization: Bearer clw_test_VOTRE_CLE" \\
+  https://ceilow.com/api/v1/invoices/INV_ID/public-link
+
+# Revoquer un lien immediatement (le client verra une page "lien expire")
+curl -X DELETE https://ceilow.com/api/v1/invoices/INV_ID/public-link/LINK_ID \\
+  -H "Authorization: Bearer clw_test_VOTRE_CLE"`,
+  node: `const headers = { Authorization: "Bearer " + process.env.CEILOW_API_KEY };
+const base = "https://ceilow.com/api/v1/invoices/INV_ID/public-link";
+
+const links = await fetch(base, { headers }).then((r) => r.json());
+await fetch(base + "/" + links.data[0].id, { method: "DELETE", headers });`,
+  python: `import os, requests
+
+headers = {"Authorization": f"Bearer {os.environ['CEILOW_API_KEY']}"}
+base = "https://ceilow.com/api/v1/invoices/INV_ID/public-link"
+
+links = requests.get(base, headers=headers, timeout=15).json()["data"]
+requests.delete(f"{base}/{links[0]['id']}", headers=headers, timeout=15)`,
+  php: `$http = Http::withToken(config('services.ceilow.key'));
+$base = 'https://ceilow.com/api/v1/invoices/INV_ID/public-link';
+
+$links = $http->get($base)->json('data');
+$http->delete($base . '/' . $links[0]['id']);`,
+};
+
+export const THERMAL_NODE_SNIPPET = `// Imprimer la ligne QR sur une imprimante thermique ESC/POS (Node.js)
+// 1. Recuperez la chaine QR brute de la facture certifiee
+const qrRaw = await fetch(
+  "https://ceilow.com/api/v1/invoices/INV_ID/qrcode?format=raw",
+  { headers: { Authorization: "Bearer " + process.env.CEILOW_API_KEY } }
+).then((r) => r.text());
+
+// 2. Construisez la commande ESC/POS "QR Code" (GS ( k) avec cette chaine
+const data = Buffer.from(qrRaw, "utf8");
+const len = data.length + 3;
+const qr = Buffer.concat([
+  Buffer.from([0x1d, 0x28, 0x6b, 0x04, 0x00, 0x31, 0x41, 0x32, 0x00]), // modele 2
+  Buffer.from([0x1d, 0x28, 0x6b, 0x03, 0x00, 0x31, 0x43, 0x06]),       // taille module 6
+  Buffer.from([0x1d, 0x28, 0x6b, 0x03, 0x00, 0x31, 0x45, 0x31]),       // correction M
+  Buffer.from([0x1d, 0x28, 0x6b, len & 0xff, len >> 8, 0x31, 0x50, 0x30]),
+  data,
+  Buffer.from([0x1d, 0x28, 0x6b, 0x03, 0x00, 0x31, 0x51, 0x30]),       // imprimer
+]);
+
+// 3. Envoyez les octets a votre imprimante (USB, reseau ou Bluetooth)
+//    ex: net.createConnection({ host: "192.168.1.50", port: 9100 }).end(qr);`;
+
+export const KIOSK_WINDOWS_SNIPPET = `:: Caisse Windows : Chrome imprime sans fenetre de confirmation
+:: Creez un raccourci avec cette cible, puis definissez votre imprimante
+:: thermique comme imprimante par defaut de Windows.
+"C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe" --kiosk-printing --app=https://ceilow.com/facturation`;
+
+export const THERMAL_PRINT_STEPS = [
+  "Creez la facture avec auto_normalize: true. La reponse contient ticket_pdf_url (80 mm) et ticket_58mm_pdf_url (58 mm).",
+  "Telechargez le PDF avec votre cle (GET .../pdf?format=ticket) et envoyez-le a l'imprimante, ou ouvrez le lien public sur la caisse.",
+  "Pour piloter l'imprimante en ESC/POS pur, recuperez la chaine QR brute (GET .../qrcode?format=raw) et imprimez-la avec la commande QR de l'imprimante.",
+  "Sur une caisse Windows sans developpement, lancez Chrome avec --kiosk-printing : le ticket sort en un clic, sans fenetre de confirmation.",
+];
+
+export const CODE_BATCH_IMPORT: CodeSnippetMap = {
+  curl: `# Importer jusqu'a 100 clients ou fournisseurs en un appel
+curl -X POST https://ceilow.com/api/v1/third-parties/batch \\
+  -H "Authorization: Bearer clw_test_VOTRE_CLE" \\
+  -H "Content-Type: application/json" \\
+  -d '{ "items": [
+    { "external_ref": "CLI-001", "name": "Boulangerie Kilimandjaro", "type": "client", "email": "compta@exemple.bj" },
+    { "external_ref": "FOU-014", "name": "Grossiste Cotonou", "type": "supplier", "email": "achats@exemple.bj" }
+  ] }'
+
+# Creer jusqu'a 100 comptes SYSCOHADA en un appel
+curl -X POST https://ceilow.com/api/v1/accounts/batch \\
+  -H "Authorization: Bearer clw_test_VOTRE_CLE" \\
+  -H "Content-Type: application/json" \\
+  -d '{ "items": [
+    { "code": "7011", "name": "Ventes de marchandises", "type": "revenue" },
+    { "code": "6055", "name": "Fournitures de bureau", "type": "expense" }
+  ] }'`,
+  node: `const headers = {
+  Authorization: "Bearer " + process.env.CEILOW_API_KEY,
+  "Content-Type": "application/json",
+};
+
+// Maximum 100 elements par appel : decoupez vos listes plus longues
+const tiers = await fetch("https://ceilow.com/api/v1/third-parties/batch", {
+  method: "POST",
+  headers,
+  body: JSON.stringify({
+    items: [
+      { external_ref: "CLI-001", name: "Boulangerie Kilimandjaro", type: "client", email: "compta@exemple.bj" },
+    ],
+  }),
+}).then((r) => r.json());
+
+const comptes = await fetch("https://ceilow.com/api/v1/accounts/batch", {
+  method: "POST",
+  headers,
+  body: JSON.stringify({
+    items: [{ code: "7011", name: "Ventes de marchandises", type: "revenue" }],
+  }),
+}).then((r) => r.json());`,
+  python: `import os, requests
+
+headers = {"Authorization": f"Bearer {os.environ['CEILOW_API_KEY']}"}
+
+requests.post(
+    "https://ceilow.com/api/v1/third-parties/batch",
+    headers=headers,
+    json={"items": [
+        {"external_ref": "CLI-001", "name": "Boulangerie Kilimandjaro", "type": "client", "email": "compta@exemple.bj"},
+    ]},
+    timeout=30,
+)
+
+requests.post(
+    "https://ceilow.com/api/v1/accounts/batch",
+    headers=headers,
+    json={"items": [{"code": "7011", "name": "Ventes de marchandises", "type": "revenue"}]},
+    timeout=30,
+)`,
+  php: `$http = Http::withToken(config('services.ceilow.key'));
+
+$http->post('https://ceilow.com/api/v1/third-parties/batch', [
+    'items' => [
+        ['external_ref' => 'CLI-001', 'name' => 'Boulangerie Kilimandjaro', 'type' => 'client', 'email' => 'compta@exemple.bj'],
+    ],
+]);
+
+$http->post('https://ceilow.com/api/v1/accounts/batch', [
+    'items' => [['code' => '7011', 'name' => 'Ventes de marchandises', 'type' => 'revenue']],
+]);`,
+};
+
+export const CODE_ENTRY_LIFECYCLE: CodeSnippetMap = {
+  curl: `# Valider une ecriture brouillon (irreversible)
+curl -X POST https://ceilow.com/api/v1/accounting/entries/ENTRY_ID/validate \\
+  -H "Authorization: Bearer clw_test_VOTRE_CLE"
+
+# Extourner une ecriture : cree l'ecriture inverse EXT-<reference> en brouillon
+curl -X POST https://ceilow.com/api/v1/accounting/entries/ENTRY_ID/reverse \\
+  -H "Authorization: Bearer clw_test_VOTRE_CLE"`,
+  node: `const headers = { Authorization: "Bearer " + process.env.CEILOW_API_KEY };
+const base = "https://ceilow.com/api/v1/accounting/entries/ENTRY_ID";
+
+await fetch(base + "/validate", { method: "POST", headers });
+
+// Une ecriture ne peut etre extournee qu'une seule fois (409 sinon)
+const reversal = await fetch(base + "/reverse", { method: "POST", headers }).then((r) => r.json());`,
+  python: `import os, requests
+
+headers = {"Authorization": f"Bearer {os.environ['CEILOW_API_KEY']}"}
+base = "https://ceilow.com/api/v1/accounting/entries/ENTRY_ID"
+
+requests.post(base + "/validate", headers=headers, timeout=15)
+reversal = requests.post(base + "/reverse", headers=headers, timeout=15).json()`,
+  php: `$http = Http::withToken(config('services.ceilow.key'));
+$base = 'https://ceilow.com/api/v1/accounting/entries/ENTRY_ID';
+
+$http->post($base . '/validate');
+$reversal = $http->post($base . '/reverse')->json('data');`,
+};
+
+export const CODE_OAUTH_FLOW: CodeSnippetMap = {
+  curl: `# 1. Echanger le code d'autorisation contre un access_token
+curl -X POST https://ceilow.com/api/v1/oauth/token \\
+  -H "Content-Type: application/json" \\
+  -d '{
+    "grant_type": "authorization_code",
+    "client_id": "clw_app_VOTRE_ID",
+    "client_secret": "VOTRE_SECRET",
+    "code": "CODE_RECU_SUR_VOTRE_CALLBACK",
+    "redirect_uri": "https://votre-saas.com/callback",
+    "code_verifier": "VERIFIER_PKCE"
+  }'
+
+# 2. Renouveler l'acces avec le refresh_token
+curl -X POST https://ceilow.com/api/v1/oauth/token \\
+  -H "Content-Type: application/json" \\
+  -d '{ "grant_type": "refresh_token", "client_id": "clw_app_VOTRE_ID", "client_secret": "VOTRE_SECRET", "refresh_token": "REFRESH_TOKEN" }'
+
+# 3. Appeler l'API au nom d'une entreprise cliente
+curl -H "Authorization: Bearer ACCESS_TOKEN" \\
+  -H "X-Ceilow-Company-Id: COMPANY_ID" \\
+  https://ceilow.com/api/v1/company
+
+# 4. (Partenaire verifie) Rattacher une nouvelle entreprise cliente
+curl -X POST https://ceilow.com/api/v1/partner/companies \\
+  -H "Authorization: Bearer ACCESS_TOKEN" \\
+  -H "Content-Type: application/json" \\
+  -d '{ "name": "Boulangerie Kilimandjaro", "ifu": "3202612345678", "email": "contact@kilimandjaro.bj", "scopes": ["invoices:write", "invoices:validate"] }'`,
+  node: `// 1. Echange du code (cote serveur uniquement : le client_secret ne doit jamais quitter votre serveur)
+const tokens = await fetch("https://ceilow.com/api/v1/oauth/token", {
+  method: "POST",
+  headers: { "Content-Type": "application/json" },
+  body: JSON.stringify({
+    grant_type: "authorization_code",
+    client_id: process.env.CEILOW_CLIENT_ID,
+    client_secret: process.env.CEILOW_CLIENT_SECRET,
+    code,
+    redirect_uri: "https://votre-saas.com/callback",
+    code_verifier,
+  }),
+}).then((r) => r.json());
+
+// 2. Renouvellement
+const renewed = await fetch("https://ceilow.com/api/v1/oauth/token", {
+  method: "POST",
+  headers: { "Content-Type": "application/json" },
+  body: JSON.stringify({
+    grant_type: "refresh_token",
+    client_id: process.env.CEILOW_CLIENT_ID,
+    client_secret: process.env.CEILOW_CLIENT_SECRET,
+    refresh_token: tokens.data.refresh_token,
+  }),
+}).then((r) => r.json());
+
+// 3. Appel delegue
+const company = await fetch("https://ceilow.com/api/v1/company", {
+  headers: {
+    Authorization: "Bearer " + tokens.data.access_token,
+    "X-Ceilow-Company-Id": companyId,
+  },
+}).then((r) => r.json());`,
+  python: `import os, requests
+
+token_url = "https://ceilow.com/api/v1/oauth/token"
+app = {"client_id": os.environ["CEILOW_CLIENT_ID"], "client_secret": os.environ["CEILOW_CLIENT_SECRET"]}
+
+tokens = requests.post(token_url, json={
+    **app,
+    "grant_type": "authorization_code",
+    "code": code,
+    "redirect_uri": "https://votre-saas.com/callback",
+    "code_verifier": code_verifier,
+}, timeout=15).json()["data"]
+
+renewed = requests.post(token_url, json={
+    **app,
+    "grant_type": "refresh_token",
+    "refresh_token": tokens["refresh_token"],
+}, timeout=15).json()
+
+company = requests.get(
+    "https://ceilow.com/api/v1/company",
+    headers={
+        "Authorization": f"Bearer {tokens['access_token']}",
+        "X-Ceilow-Company-Id": company_id,
+    },
+    timeout=15,
+).json()`,
+  php: `$app = [
+    'client_id' => config('services.ceilow.client_id'),
+    'client_secret' => config('services.ceilow.client_secret'),
+];
+
+$tokens = Http::post('https://ceilow.com/api/v1/oauth/token', $app + [
+    'grant_type' => 'authorization_code',
+    'code' => $code,
+    'redirect_uri' => 'https://votre-saas.com/callback',
+    'code_verifier' => $codeVerifier,
+])->json('data');
+
+$renewed = Http::post('https://ceilow.com/api/v1/oauth/token', $app + [
+    'grant_type' => 'refresh_token',
+    'refresh_token' => $tokens['refresh_token'],
+])->json();
+
+$company = Http::withToken($tokens['access_token'])
+    ->withHeaders(['X-Ceilow-Company-Id' => $companyId])
+    ->get('https://ceilow.com/api/v1/company')
+    ->json();`,
+};
+
+const WEBHOOK_ENVELOPE_HEAD = (event: string, id: string) => `{
+  "id": "whdel_${id}",
+  "event": "${event}",
+  "environment": "live",
+  "company_id": "cm4xcomp001",
+  "created_at": "2026-12-13T09:15:02.000Z",
+  "data": `;
+
+export const WEBHOOK_PAYLOAD_EXAMPLES: Array<{ event: string; label: string; json: string }> = [
+  {
+    event: "invoice.normalized",
+    label: "Facture certifiee",
+    json:
+      WEBHOOK_ENVELOPE_HEAD("invoice.normalized", "a1b2c3") +
+      `{
+    "invoice_id": "cm4xinv0042",
+    "reference": "FAC-2026-00042",
+    "external_ref": "POS-TICKET-0042",
+    "type": "invoice",
+    "currency": "XOF",
+    "total_ttc": 11800,
+    "mecef": {
+      "state": "confirmed",
+      "dgi_code": "LIVE-ABCD-EFGH-1234-5678",
+      "nim": "IN01009999",
+      "counters": "42/42 FV",
+      "is_sandbox": false
+    }
+  }
+}`,
+  },
+  {
+    event: "invoice.mecef_failed",
+    label: "Rejet definitif DGI",
+    json:
+      WEBHOOK_ENVELOPE_HEAD("invoice.mecef_failed", "d4e5f6") +
+      `{
+    "invoice_id": "cm4xinv0043",
+    "reference": "FAC-2026-00043",
+    "external_ref": "POS-TICKET-0043",
+    "mecef_uid": "1ce7924b-ad17-4413-ad09-52a3cdf66767",
+    "error": "Jeton e-MECeF invalide ou expire"
+  }
+}`,
+  },
+  {
+    event: "invoice.paid",
+    label: "Paiement enregistre",
+    json:
+      WEBHOOK_ENVELOPE_HEAD("invoice.paid", "g7h8i9") +
+      `{
+    "invoice_id": "cm4xinv0042",
+    "reference": "FAC-2026-00042",
+    "payment_id": "cm4xpay0007",
+    "amount": 11800,
+    "payment_method": "mobile_money_mtn",
+    "is_fully_paid": true,
+    "currency": "XOF"
+  }
+}`,
+  },
+  {
+    event: "invoice.converted",
+    label: "Devis converti",
+    json:
+      WEBHOOK_ENVELOPE_HEAD("invoice.converted", "j1k2l3") +
+      `{
+    "quote_id": "cm4xqte0011",
+    "quote_reference": "DEV-2026-00011",
+    "invoice_id": "cm4xinv0044",
+    "invoice_reference": "FAC-2026-00044",
+    "total_ttc": 59000,
+    "currency": "XOF"
+  }
+}`,
+  },
+  {
+    event: "accounting_entry.validated",
+    label: "Ecriture validee",
+    json:
+      WEBHOOK_ENVELOPE_HEAD("accounting_entry.validated", "m4n5o6") +
+      `{
+    "entry_id": "cm4xent0101",
+    "reference": "VTE-FAC-2026-00042",
+    "journal": "sales",
+    "date": "2026-12-13T00:00:00.000Z",
+    "invoice_id": "cm4xinv0042"
+  }
+}`,
+  },
+  {
+    event: "webhook.ping",
+    label: "Test de connexion",
+    json:
+      WEBHOOK_ENVELOPE_HEAD("webhook.ping", "p7q8r9") +
+      `{
+    "message": "Test de connectivite webhook Ceilow v1",
+    "endpoint_id": "cm4xwh0001"
+  }
+}`,
+  },
+];

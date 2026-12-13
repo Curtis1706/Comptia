@@ -1614,66 +1614,243 @@ const Audit = () => {
 };
 
 // =============================================================================
-// ONGLET 8 : FACTURATION STUDIO
+// ONGLET 8 : ABONNEMENT ET FACTURATION (donnees reelles)
 // =============================================================================
+const PLAN_LABELS: Record<string, string> = {
+  gratuit: "Gratuit",
+  pro: "Pro",
+  entreprise: "Entreprise",
+  cabinet: "Cabinet",
+};
+
+const SUBSCRIPTION_STATUS_LABELS: Record<string, { label: string; tone: string }> = {
+  trialing: { label: "Essai gratuit", tone: "bg-warning/15 text-warning-deep" },
+  active: { label: "Actif", tone: "bg-success/15 text-success-deep" },
+  past_due: { label: "Paiement en retard", tone: "bg-destructive/15 text-destructive-deep" },
+  canceled: { label: "Annule", tone: "bg-background-secondary text-muted" },
+  incomplete: { label: "Incomplet", tone: "bg-warning/15 text-warning-deep" },
+};
+
+const PAYMENT_STATUS_LABELS: Record<string, string> = {
+  paid: "Paye",
+  succeeded: "Paye",
+  pending: "En attente",
+  failed: "Echoue",
+  refunded: "Rembourse",
+};
+
+const PAYMENT_METHOD_LABELS: Record<string, string> = {
+  cash: "Especes",
+  bank_transfer: "Virement bancaire",
+  check: "Cheque",
+  mobile_money_mtn: "MTN Mobile Money",
+  mobile_money_moov: "Moov Money",
+  mobile_money_celtiis: "Celtiis Cash",
+  credit_card: "Carte bancaire",
+  western_union: "Transfert",
+  other: "Autre",
+};
+
+function formatBytes(bytes: number): string {
+  if (bytes < 1024) return `${bytes} o`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} Ko`;
+  if (bytes < 1024 * 1024 * 1024) return `${(bytes / (1024 * 1024)).toFixed(1)} Mo`;
+  return `${(bytes / (1024 * 1024 * 1024)).toFixed(2)} Go`;
+}
+
+const WHATSAPP_BILLING_URL =
+  "https://wa.me/2290162789305?text=Bonjour%20l%27%C3%A9quipe%20Ceilow%2C%20je%20souhaite%20changer%20ma%20formule%20d%27abonnement.";
+
 const Billing = () => {
+  const { data, isLoading, isError, error, refetch } = useQuery<any>({
+    queryKey: ["settings-billing"],
+    queryFn: () => fetcher("/api/settings/billing"),
+  });
+
+  if (isLoading) {
+    return (
+      <div className="flex flex-col p-6 gap-4" aria-busy="true">
+        <Skeleton className="h-6 w-56" />
+        <Skeleton className="h-48 w-full" />
+        <Skeleton className="h-32 w-full" />
+      </div>
+    );
+  }
+
+  if (isError || !data) {
+    return (
+      <div className="flex flex-col items-start gap-3 p-6">
+        <h2 className="text-base font-semibold text-ink">Abonnement et facturation</h2>
+        <p className="text-xs text-muted">
+          {(error as Error | null)?.message || "Impossible de charger votre abonnement."} Reessayez dans un instant.
+        </p>
+        <button
+          type="button"
+          onClick={() => void refetch()}
+          className="min-h-[44px] px-4 bg-background border border-border text-ink hover:bg-background-secondary rounded text-xs font-semibold transition-colors cursor-pointer"
+        >
+          Reessayer
+        </button>
+      </div>
+    );
+  }
+
+  const sub = data.subscription;
+  const usage = data.usage;
+  const payments: any[] = data.payments || [];
+  const instructions = data.payment_instructions;
+  const statusMeta = sub ? SUBSCRIPTION_STATUS_LABELS[sub.status] : null;
+  const endDate = sub?.status === "trialing" && sub?.trial_ends_at ? sub.trial_ends_at : sub?.current_period_end;
+
   return (
-    <div className="flex flex-col p-6 gap-6">
+    <div className="flex flex-col p-4 sm:p-6 gap-6">
       <div>
-        <h2 className="text-base font-semibold text-ink">Abonnement & Facturation</h2>
+        <h2 className="text-base font-semibold text-ink">Abonnement et facturation</h2>
         <p className="text-xs text-muted mt-0.5">
-          Consultez votre formule active et gérez les modes de paiement de votre espace Comptia.
+          Votre formule Ceilow, votre consommation du mois et l&apos;historique de vos reglements. La facturation de l&apos;API se gere dans l&apos;onglet Integrations.
         </p>
       </div>
 
-      {/* Grande carte PLAN ACTUEL */}
-      <div className="p-6 bg-[#FAF8F5] border border-border rounded flex flex-col gap-4">
-        <div className="flex items-center justify-between">
-          <span className="text-xs uppercase tracking-wider text-muted font-semibold">PLAN ACTUEL</span>
-          <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded bg-[#DCFCE7] text-[#166534] text-xs font-semibold">
-            <span className="w-2 h-2 rounded-full bg-[#166534]"></span>
-            ACTIF JUSQU'AU 31 DÉC. 2026
-          </span>
-        </div>
-
-        <div className="flex flex-col gap-1">
-          <h3 className="text-2xl font-bold text-ink tracking-tight">Studio Enterprise</h3>
+      {!sub ? (
+        <div className="p-6 bg-background-secondary border border-border rounded flex flex-col gap-3">
+          <h3 className="text-sm font-semibold text-ink">Aucun abonnement enregistre</h3>
           <p className="text-xs text-muted">
-            Abonnement annuel premium · Inclus support prioritaire 24/7 et exportations illimitées.
+            Votre entreprise n&apos;a pas encore de formule active. Contactez l&apos;equipe Ceilow pour en definir une.
+          </p>
+          <a
+            href={WHATSAPP_BILLING_URL}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="min-h-[44px] self-start px-5 inline-flex items-center bg-primary text-ink rounded text-xs font-semibold hover:bg-primary/90 transition-colors"
+          >
+            Ecrire sur WhatsApp
+          </a>
+        </div>
+      ) : (
+        <div className="p-4 sm:p-6 bg-background-secondary border border-border rounded flex flex-col gap-4">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <span className="text-xs uppercase tracking-wider text-muted font-semibold">Formule actuelle</span>
+            {statusMeta && (
+              <span className={cn("inline-flex items-center px-3 py-1 rounded text-xs font-semibold", statusMeta.tone)}>
+                {statusMeta.label}
+              </span>
+            )}
+          </div>
+
+          <div className="flex flex-col gap-1">
+            <h3 className="text-2xl font-bold text-ink tracking-tight">
+              {PLAN_LABELS[sub.plan] || sub.plan}
+            </h3>
+            <p className="text-xs text-muted">
+              {sub.amount_xof > 0
+                ? `${sub.amount_xof.toLocaleString("fr-FR")} F CFA, facturation ${sub.billing_frequency === "yearly" ? "annuelle" : "mensuelle"}`
+                : "Formule sans frais d'abonnement."}
+              {sub.is_custom_price ? " Tarif personnalise par l'equipe Ceilow." : ""}
+            </p>
+            {endDate && (
+              <p className="text-xs text-ink">
+                {sub.status === "trialing" ? "Fin de l'essai gratuit : " : "Prochaine echeance : "}
+                <span className="font-semibold">{formatDateLong(endDate)}</span>
+              </p>
+            )}
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 py-3 border-y border-border">
+            <div className="flex flex-col">
+              <span className="text-xs text-muted">Collaborateurs</span>
+              <span className="font-mono text-lg font-bold text-ink tabular-nums">{usage.collaborators}</span>
+              <span className="text-[11px] text-muted">Comptes utilisateurs de votre espace.</span>
+            </div>
+            <div className="flex flex-col">
+              <span className="text-xs text-muted">Factures certifiees ce mois</span>
+              <span className="font-mono text-lg font-bold text-ink tabular-nums">{usage.certified_invoices_this_month}</span>
+              <span className="text-[11px] text-muted">Confirmees par la DGI depuis le 1er du mois.</span>
+            </div>
+            <div className="flex flex-col">
+              <span className="text-xs text-muted">Stockage des pieces</span>
+              <span className="font-mono text-lg font-bold text-ink tabular-nums">{formatBytes(usage.storage_bytes)}</span>
+              <span className="text-[11px] text-muted">{usage.documents} document(s) archive(s).</span>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-3">
+            <a
+              href={WHATSAPP_BILLING_URL}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="min-h-[44px] px-5 inline-flex items-center bg-primary text-ink rounded text-xs font-semibold hover:bg-primary/90 transition-colors"
+            >
+              Changer de formule
+            </a>
+            <a
+              href="/parametres?tab=integrations"
+              className="min-h-[44px] px-4 inline-flex items-center bg-background border border-border text-ink hover:bg-background-secondary rounded text-xs font-semibold transition-colors"
+            >
+              Facturation de l&apos;API
+            </a>
+          </div>
+        </div>
+      )}
+
+      {instructions?.mobile_number && (
+        <div className="p-4 bg-background border border-border rounded flex flex-col gap-1 text-xs">
+          <span className="font-semibold text-ink">Comment regler votre abonnement</span>
+          <p className="text-muted">
+            Envoyez le montant par Mobile Money ({(instructions.networks || []).join(", ") || "MTN, Moov, Celtiis"}) au{" "}
+            <span className="font-mono text-ink">{instructions.mobile_number}</span>
+            {instructions.holder_name ? ` (${instructions.holder_name})` : ""}, puis prevenez l&apos;equipe Ceilow avec la reference de la transaction.
           </p>
         </div>
+      )}
 
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 py-3 border-y border-border">
-          <div className="flex flex-col">
-            <span className="text-xs text-muted">Collaborateurs</span>
-            <span className="font-mono text-lg font-bold text-ink">7 / Illimité</span>
+      <div className="flex flex-col gap-3">
+        <h3 className="text-sm font-semibold text-ink">Historique des reglements</h3>
+        {payments.length === 0 ? (
+          <div className="p-6 bg-background-secondary border border-border rounded text-xs text-muted">
+            Aucun reglement enregistre pour le moment. Vos paiements apparaitront ici des que l&apos;equipe Ceilow les aura confirmes.
           </div>
-          <div className="flex flex-col">
-            <span className="text-xs text-muted">Factures e-MECeF</span>
-            <span className="font-mono text-lg font-bold text-ink">Illimitées</span>
-          </div>
-          <div className="flex flex-col">
-            <span className="text-xs text-muted">Stockage GED Pièces</span>
-            <span className="font-mono text-lg font-bold text-ink">18.4 GB / 50 GB</span>
-          </div>
-        </div>
-
-        <div className="flex flex-wrap items-center gap-3 pt-2">
-          <button
-            type="button"
-            onClick={() => toast.info("Portail de facturation en cours d'ouverture")}
-            className="h-10 px-5 bg-primary text-ink rounded text-xs font-semibold hover:bg-[#F0CB3A] transition-colors cursor-pointer"
-          >
-            Gérer mon abonnement
-          </button>
-          <button
-            type="button"
-            onClick={() => toast.info("Historique des factures disponible")}
-            className="h-10 px-4 bg-background border border-border text-ink hover:bg-background-secondary rounded text-xs font-semibold transition-colors cursor-pointer"
-          >
-            Historique factures
-          </button>
-        </div>
+        ) : (
+          <>
+            <div className="flex flex-col gap-2 md:hidden">
+              {payments.map((p) => (
+                <div key={p.id} className="p-3 bg-background-secondary border border-border rounded text-xs flex flex-col gap-1">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-mono font-semibold text-ink tabular-nums">
+                      {p.amount_xof.toLocaleString("fr-FR")} F CFA
+                    </span>
+                    <span className="text-muted">{PAYMENT_STATUS_LABELS[p.status] || p.status}</span>
+                  </div>
+                  <span className="text-muted">{PAYMENT_METHOD_LABELS[p.payment_method] || p.payment_method}</span>
+                  <span className="text-muted">{formatDateLong(p.paid_at || p.created_at)}</span>
+                </div>
+              ))}
+            </div>
+            <div className="hidden md:block border border-border rounded overflow-hidden">
+              <table className="w-full text-left text-xs">
+                <thead>
+                  <tr className="bg-background-secondary text-muted uppercase font-semibold border-b border-border">
+                    <th className="px-4 py-2.5">Date</th>
+                    <th className="px-4 py-2.5">Moyen</th>
+                    <th className="px-4 py-2.5">Statut</th>
+                    <th className="px-4 py-2.5 text-right">Montant</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-border">
+                  {payments.map((p) => (
+                    <tr key={p.id}>
+                      <td className="px-4 py-2.5 text-ink">{formatDateLong(p.paid_at || p.created_at)}</td>
+                      <td className="px-4 py-2.5 text-muted">{PAYMENT_METHOD_LABELS[p.payment_method] || p.payment_method}</td>
+                      <td className="px-4 py-2.5 text-muted">{PAYMENT_STATUS_LABELS[p.status] || p.status}</td>
+                      <td className="px-4 py-2.5 text-right font-mono tabular-nums text-ink">
+                        {p.amount_xof.toLocaleString("fr-FR")} F CFA
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </>
+        )}
       </div>
     </div>
   );

@@ -340,6 +340,7 @@ export const V1PublicLinkCreateSchema = z.object({
 });
 
 export const V1InvoiceSendEmailSchema = z.object({
+  to: z.string().trim().email("Adresse e-mail destinataire invalide").optional(),
   subject: z.string().trim().min(1).max(200).optional(),
   message: z.string().trim().min(1).max(4000).optional(),
   format: z.enum(["a4", "ticket", "ticket58"]).default("a4"),

@@ -10,19 +10,34 @@ import {
   type OpenApiPathItem,
 } from "@/components/features/developers/DeveloperGuideInteractive";
 import {
+  AMOUNT_RULES,
   CODE_ACCOUNTING,
   CODE_AUTH_GET,
+  CODE_BATCH_IMPORT,
   CODE_CREATE_INVOICE,
+  CODE_ENTRY_LIFECYCLE,
+  CODE_HEALTH,
+  CODE_INVOICE_EDIT,
   CODE_MECEF_USAGE,
+  CODE_OAUTH_FLOW,
+  CODE_PAGINATION,
   CODE_PAYMENTS_CREDITS,
   CODE_PRINT_SHARE,
+  CODE_PUBLIC_LINKS,
   CODE_WEBHOOK_MANAGE,
   CODE_WEBHOOK_VERIFY,
+  DATE_FILTER_ROWS,
   ERROR_CODE_ROWS,
   HTTP_STATUS_ROWS,
+  INVOICE_FIELD_ROWS,
+  KIOSK_WINDOWS_SNIPPET,
+  PAGINATION_ROWS,
   PAYMENT_METHOD_ROWS,
   PRINT_CAPABILITY_ROWS,
+  THERMAL_NODE_SNIPPET,
+  THERMAL_PRINT_STEPS,
   WEBHOOK_EVENTS_DETAILS,
+  WEBHOOK_PAYLOAD_EXAMPLES,
   WEBHOOK_RETRY_SCHEDULE,
   type CodeSnippetMap,
   type DocPageId,
@@ -191,6 +206,81 @@ function CalloutBox({
   );
 }
 
+function WebhookPayloadTabs() {
+  const [selected, setSelected] = useState(WEBHOOK_PAYLOAD_EXAMPLES[0].event);
+  const current =
+    WEBHOOK_PAYLOAD_EXAMPLES.find((p) => p.event === selected) ?? WEBHOOK_PAYLOAD_EXAMPLES[0];
+
+  return (
+    <div className="space-y-3">
+      <div role="tablist" aria-label="Evenements webhook" className="flex flex-wrap gap-2">
+        {WEBHOOK_PAYLOAD_EXAMPLES.map((p) => (
+          <button
+            key={p.event}
+            type="button"
+            role="tab"
+            aria-selected={p.event === selected}
+            onClick={() => setSelected(p.event)}
+            className={cn(
+              "min-h-[44px] px-3 rounded-lg border text-xs font-mono transition-colors cursor-pointer",
+              p.event === selected
+                ? "border-ink bg-primary/20 text-ink font-semibold"
+                : "border-border text-muted hover:text-ink"
+            )}
+          >
+            {p.event}
+          </button>
+        ))}
+      </div>
+      <RawCodeBlock label={current.label + " : corps envoye a votre URL"} code={current.json} />
+    </div>
+  );
+}
+
+function InvoiceFieldTable() {
+  return (
+    <>
+      <div className="space-y-2.5 lg:hidden">
+        {INVOICE_FIELD_ROWS.map((r) => (
+          <div key={r.field} className="rounded-xl border border-border bg-background-secondary p-4 space-y-1.5 text-xs">
+            <div className="flex flex-wrap items-center gap-2">
+              <code className="font-mono font-bold text-ink break-all">{r.field}</code>
+              <span className="rounded border border-border bg-background px-1.5 py-0.5 text-[11px] text-muted">{r.kind}</span>
+              <span className="text-[11px] font-semibold text-ink">Obligatoire : {r.required}</span>
+            </div>
+            <p className="text-muted">{r.rule}</p>
+            <code className="block font-mono text-[11px] text-ink break-all">Exemple : {r.example}</code>
+          </div>
+        ))}
+      </div>
+      <div className="hidden lg:block rounded-xl border border-border bg-background overflow-hidden">
+        <table className="w-full text-left text-xs">
+          <thead>
+            <tr className="border-b border-border bg-background-secondary text-muted uppercase font-semibold">
+              <th className="px-4 py-3">Champ</th>
+              <th className="px-4 py-3">Type</th>
+              <th className="px-4 py-3">Obligatoire</th>
+              <th className="px-4 py-3">Regle</th>
+              <th className="px-4 py-3">Exemple</th>
+            </tr>
+          </thead>
+          <tbody className="divide-y divide-border align-top">
+            {INVOICE_FIELD_ROWS.map((r) => (
+              <tr key={r.field}>
+                <td className="px-4 py-2.5 font-mono font-semibold text-ink">{r.field}</td>
+                <td className="px-4 py-2.5 text-muted">{r.kind}</td>
+                <td className="px-4 py-2.5 text-ink">{r.required}</td>
+                <td className="px-4 py-2.5 text-muted">{r.rule}</td>
+                <td className="px-4 py-2.5 font-mono text-ink">{r.example}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </>
+  );
+}
+
 export function DeveloperDocsContent({
   pageId,
   openApiVersion,
@@ -258,6 +348,14 @@ export function DeveloperDocsContent({
               C&apos;est le prefixe de votre cle (<code className="font-mono text-ink">clw_test_...</code> vs <code className="font-mono text-ink">clw_live_...</code>) qui oriente automatiquement votre requete vers l&apos;espace de test ou vers le serveur officiel de la DGI. Vous ne changez jamais l&apos;URL ni le code.
             </p>
           </CalloutBox>
+        </section>
+
+        <section id="sonde-sante" className="space-y-3 scroll-mt-24">
+          <h2 className="text-lg font-bold text-ink">Verifier que l&apos;API repond</h2>
+          <p>
+            <code className="font-mono text-ink">GET /api/v1/health</code> ne demande aucune cle. Il repond HTTP 200 quand la plateforme et sa base de donnees sont operationnelles, et HTTP 503 sinon. Branchez-le sur la sonde de supervision de votre ERP ou de votre caisse pour savoir si un incident vient de votre cote ou du notre.
+          </p>
+          <CodeBlockTabs snippets={CODE_HEALTH} title="GET /api/v1/health" />
         </section>
 
         <section id="aide-support" className="space-y-4 scroll-mt-24">
@@ -419,6 +517,34 @@ export function DeveloperDocsContent({
           <p>
             Si le serveur DGI est ralenti au moment de la vente, Ceilow ne bloque pas votre caisse : il repond <strong className="text-ink">HTTP 202 Accepted</strong> avec <code className="font-mono text-ink">mecef.state = &quot;submitted&quot;</code>, verifie automatiquement en arriere-plan et vous notifie via le webhook <code className="font-mono text-ink">invoice.normalized</code> (ou via <code className="font-mono text-ink">GET /api/v1/invoices/&#123;id&#125;</code>).
           </p>
+        </section>
+
+        <section id="pagination" className="space-y-3 scroll-mt-24">
+          <h2 className="text-lg font-bold text-ink">Pagination, filtres et dates</h2>
+          <p>
+            Les listes ne renvoient jamais tout d&apos;un coup. L&apos;API utilise deux modes. En mode <strong className="text-ink">par page</strong>, vous demandez <code className="font-mono text-ink">page</code> et <code className="font-mono text-ink">limit</code> et la reponse indique <code className="font-mono text-ink">meta.total</code>. En mode <strong className="text-ink">par curseur</strong>, vous relancez la requete avec <code className="font-mono text-ink">cursor=meta.next_cursor</code> tant que <code className="font-mono text-ink">meta.has_more</code> vaut true.
+          </p>
+          <div className="space-y-2.5">
+            {PAGINATION_ROWS.map((r) => (
+              <div key={r.route} className="rounded-xl border border-border bg-background-secondary p-4 text-xs space-y-1">
+                <div className="flex flex-wrap items-center gap-2">
+                  <code className="font-mono font-bold text-ink break-all">{r.route}</code>
+                  <span className="rounded border border-border bg-background px-1.5 py-0.5 text-[11px] text-ink">{r.mode}</span>
+                </div>
+                <p className="text-muted">Parametres : {r.params}</p>
+                <p className="text-muted">Filtres : {r.filters}</p>
+              </div>
+            ))}
+          </div>
+          <p className="text-xs">Les dates s&apos;ecrivent AAAA-MM-JJ. Les routes de comptabilite et de reporting acceptent :</p>
+          <ul className="list-disc list-inside space-y-1 text-xs text-ink">
+            {DATE_FILTER_ROWS.map((r) => (
+              <li key={r.route}>
+                <code className="font-mono">{r.route}</code> : <code className="font-mono">{r.params}</code>
+              </li>
+            ))}
+          </ul>
+          <CodeBlockTabs snippets={CODE_PAGINATION} title="Parcourir une liste complete" />
         </section>
 
         <section id="en-tetes" className="space-y-3 scroll-mt-24">
@@ -592,24 +718,20 @@ Idempotency-Replayed: true`}
             ))}
           </div>
           <RawCodeBlock
-            label="Exemple de payload POST envoye par Ceilow vers votre URL"
+            label="Enveloppe commune a tous les evenements"
             code={`{
   "id": "whdel_9f8a7b6c5d4e...",
   "event": "invoice.normalized",
   "environment": "live",
   "company_id": "cm4xcomp001...",
   "created_at": "2026-12-13T09:15:02.000Z",
-  "data": {
-    "invoice_id": "cm4xinv0042...",
-    "reference": "FAC-2026-00042",
-    "external_ref": "POS-TICKET-0042",
-    "mecef_dgi_code": "LIVE-ABCD-EFGH-1234-5678",
-    "mecef_nim": "IN01009999",
-    "mecef_counters": "42/42 FV",
-    "total_ttc": 11800
-  }
+  "data": { }
 }`}
           />
+          <p className="text-xs">
+            Le champ <code className="font-mono text-ink">data</code> change selon l&apos;evenement. Choisissez un evenement pour voir le corps exact envoye a votre URL :
+          </p>
+          <WebhookPayloadTabs />
         </section>
 
         <section id="verification-hmac" className="space-y-3 scroll-mt-24">
@@ -657,6 +779,23 @@ Idempotency-Replayed: true`}
           <CodeBlockTabs snippets={CODE_CREATE_INVOICE} title="POST /api/v1/invoices" />
         </section>
 
+        <section id="champs-facture" className="space-y-3 scroll-mt-24">
+          <h2 className="text-lg font-bold text-ink">Tous les champs d&apos;une facture</h2>
+          <p>
+            Voici chaque champ de <code className="font-mono text-ink">POST /api/v1/invoices</code>. Seuls les champs marques obligatoires doivent etre envoyes, les autres ont une valeur par defaut. Pour le client, envoyez soit <code className="font-mono text-ink">client_id</code> (un tiers deja cree), soit un objet <code className="font-mono text-ink">client</code> dont l&apos;e-mail est obligatoire.
+          </p>
+          <InvoiceFieldTable />
+        </section>
+
+        <section id="calcul-montants" className="space-y-3 scroll-mt-24">
+          <h2 className="text-lg font-bold text-ink">Calcul HT, TVA et arrondis</h2>
+          <ul className="list-disc list-inside space-y-1.5 text-xs text-ink">
+            {AMOUNT_RULES.map((rule) => (
+              <li key={rule}>{rule}</li>
+            ))}
+          </ul>
+        </section>
+
         <section id="champs-caisse" className="space-y-3 scroll-mt-24">
           <h2 className="text-lg font-bold text-ink">Nom de filiale et de caissier</h2>
           <p>
@@ -671,6 +810,14 @@ Idempotency-Replayed: true`}
             <li><code className="font-mono">POST /api/v1/invoices/&#123;id&#125;/retry-mecef</code> : reprend et finalise en toute securite une facture restee en attente (<code className="font-mono">submitted</code> / <code className="font-mono">unknown</code>) sans jamais creer de doublon DGI.</li>
             <li><code className="font-mono">GET /api/v1/invoices/&#123;id&#125;/mecef-logs</code> : consulte les echanges DGI (sans secrets).</li>
           </ul>
+        </section>
+
+        <section id="modifier-supprimer" className="space-y-3 scroll-mt-24">
+          <h2 className="text-lg font-bold text-ink">Modifier ou supprimer un brouillon</h2>
+          <p>
+            Tant qu&apos;une facture n&apos;est pas certifiee (creee avec <code className="font-mono text-ink">auto_normalize: false</code>), vous pouvez la corriger avec <code className="font-mono text-ink">PATCH</code> ou la supprimer avec <code className="font-mono text-ink">DELETE</code>. Une facture certifiee est definitive : l&apos;API repond <code className="font-mono text-ink">422 INVOICE_IMMUTABLE</code> et vous devez emettre un avoir.
+          </p>
+          <CodeBlockTabs snippets={CODE_INVOICE_EDIT} title="PATCH, DELETE et mecef-logs" />
         </section>
       </div>
     );
@@ -719,11 +866,28 @@ Idempotency-Replayed: true`}
           <CodeBlockTabs snippets={CODE_PRINT_SHARE} title="PDF, QR ESC/POS & Share" />
         </section>
 
+        <section id="imprimante-thermique" className="space-y-3 scroll-mt-24">
+          <h2 className="text-lg font-bold text-ink">Imprimante thermique et caisse Windows</h2>
+          <ol className="list-decimal list-inside space-y-1.5 text-xs text-ink">
+            {THERMAL_PRINT_STEPS.map((step) => (
+              <li key={step}>{step}</li>
+            ))}
+          </ol>
+          <RawCodeBlock label="Node.js : commande QR ESC/POS" code={THERMAL_NODE_SNIPPET} />
+          <RawCodeBlock label="Windows : Chrome sans fenetre d'impression" code={KIOSK_WINDOWS_SNIPPET} />
+          <CalloutBox title="Quel mode choisir ?">
+            <p>
+              Le PDF ticket convient a presque toutes les caisses : il contient deja le QR de la DGI, la boutique et le caissier. Le mode ESC/POS pur sert aux developpeurs qui pilotent directement l&apos;imprimante et veulent une impression instantanee.
+            </p>
+          </CalloutBox>
+        </section>
+
         <section id="liens-publics" className="space-y-3 scroll-mt-24">
           <h2 className="text-lg font-bold text-ink">Cycle de vie des liens publics temporaires</h2>
           <p className="text-xs">
             Un lien genere via <code className="font-mono text-ink">POST /api/v1/invoices/&#123;id&#125;/public-link</code> est valable <strong className="text-ink">7 jours par defaut</strong> (configurable de 15 minutes a 30 jours via <code className="font-mono text-ink">expires_in_minutes</code>). Vous pouvez lister les liens avec <code className="font-mono text-ink">GET</code> et les revoquer immediatement avec <code className="font-mono text-ink">DELETE /public-link/&#123;linkId&#125;</code>.
           </p>
+          <CodeBlockTabs snippets={CODE_PUBLIC_LINKS} title="Lister et revoquer un lien" />
         </section>
       </div>
     );
@@ -882,12 +1046,28 @@ Idempotency-Replayed: true`}
           </ul>
         </section>
 
+        <section id="imports-lot" className="space-y-3 scroll-mt-24">
+          <h2 className="text-lg font-bold text-ink">Imports par lot (100 maximum)</h2>
+          <p className="text-xs">
+            Pour migrer un fichier clients ou un plan comptable, envoyez un objet <code className="font-mono text-ink">{"{ \"items\": [...] }"}</code> avec 100 elements au plus. Decoupez les listes plus longues en plusieurs appels. La reponse donne un rapport ligne par ligne.
+          </p>
+          <CodeBlockTabs snippets={CODE_BATCH_IMPORT} title="Tiers et comptes en lot" />
+        </section>
+
         <section id="ecritures" className="space-y-3 scroll-mt-24">
           <h2 className="text-lg font-bold text-ink">Passer une ecriture en partie double</h2>
           <p>
             Les ventes, avoirs et paiements issus de <code className="font-mono text-ink">/invoices</code> generent automatiquement leurs ecritures comptables lorsque l&apos;IFU correspond au dossier web. Utilisez <code className="font-mono text-ink">POST /api/v1/accounting/entries</code> pour vos achats ou operations diverses : le total Debit doit simplement egaler le total Credit.
           </p>
           <CodeBlockTabs snippets={CODE_ACCOUNTING} title="POST /api/v1/accounting/entries" />
+        </section>
+
+        <section id="cycle-ecritures" className="space-y-3 scroll-mt-24">
+          <h2 className="text-lg font-bold text-ink">Valider ou extourner une ecriture</h2>
+          <p className="text-xs">
+            Une ecriture creee sans <code className="font-mono text-ink">auto_validate</code> reste en brouillon. La validation est irreversible. Pour corriger une ecriture validee, creez son extourne : Ceilow genere l&apos;ecriture inverse <code className="font-mono text-ink">EXT-reference</code> sur une periode ouverte (409 si elle existe deja).
+          </p>
+          <CodeBlockTabs snippets={CODE_ENTRY_LIFECYCLE} title="validate et reverse" />
         </section>
 
         <section id="etats-tva" className="space-y-3 scroll-mt-24">
@@ -917,6 +1097,14 @@ Idempotency-Replayed: true`}
           <p className="text-xs">
             Echangez ensuite le code recu contre un <code className="font-mono text-ink">access_token</code> et un <code className="font-mono text-ink">refresh_token</code> sur <code className="font-mono text-ink">POST /api/v1/oauth/token</code> (supporte JSON, <code className="font-mono text-ink">application/x-www-form-urlencoded</code> et <code className="font-mono text-ink">Authorization: Basic</code> selon RFC 6749).
           </p>
+        </section>
+
+        <section id="exemples-oauth" className="space-y-3 scroll-mt-24">
+          <h2 className="text-lg font-bold text-ink">Echanger, renouveler et rattacher (code)</h2>
+          <p className="text-xs">
+            Les appels ci-dessous se font depuis votre serveur. Le <code className="font-mono text-ink">client_secret</code> ne doit jamais apparaitre dans une application mobile ou un navigateur.
+          </p>
+          <CodeBlockTabs snippets={CODE_OAUTH_FLOW} title="OAuth 2.0 et partenaires" />
         </section>
 
         <section id="appel-delegue" className="space-y-3 scroll-mt-24">

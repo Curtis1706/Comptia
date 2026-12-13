@@ -29,7 +29,7 @@ import {
   DropdownMenuItem,
   DropdownMenuSeparator,
 } from "@/components/ui/dropdown-menu";
-import { JournalEntryModal } from "@/components/accounting/JournalEntryModal";
+import { JournalEntryModal, type JournalEntryInitialData } from "@/components/accounting/JournalEntryModal";
 import { PermissionGate } from "@/components/PermissionGate";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useDebounce } from "@/hooks/use-debounce";
@@ -65,6 +65,7 @@ export const Comptabilite = () => {
   const [journalFilter, setJournalFilter] = useState<string>("all");
   const [periodFilter, setPeriodFilter] = useState<string>("all");
   const [isModalOpen, setIsModalOpen] = useState(false);
+  const [duplicateSource, setDuplicateSource] = useState<JournalEntryInitialData | null>(null);
   const [selectedEntries, setSelectedEntries] = useState<string[]>([]);
   const [expandedPieces, setExpandedPieces] = useState<Record<string, boolean>>({});
   const [csvErrors, setCsvErrors] = useState<{ message: string; lines?: string[] } | null>(null);
@@ -261,7 +262,25 @@ export const Comptabilite = () => {
 
   // Duplication
   const handleDuplicateEntry = (entry: any) => {
-    toast.info(`Duplication de la pièce ${entry.reference}...`);
+    const validJournals = ["purchases", "sales", "bank", "cash", "payroll", "od"] as const;
+    const journal = validJournals.includes(entry.journal) ? entry.journal : "od";
+    const lines = Array.isArray(entry.lines)
+      ? entry.lines.map((l: any) => ({
+          account_code: l.account_code || l.account?.code || "",
+          description: l.description || "",
+          debit: Number(l.debit || 0),
+          credit: Number(l.credit || 0),
+          third_party: l.third_party || undefined,
+        }))
+      : [];
+
+    setDuplicateSource({
+      date: new Date().toISOString().split("T")[0],
+      journal,
+      description: entry.description ? `Copie - ${entry.description}` : "",
+      lines,
+    });
+    toast.info(`Pièce ${entry.reference} pré-remplie pour duplication`);
     setIsModalOpen(true);
   };
 
@@ -439,7 +458,10 @@ export const Comptabilite = () => {
           <PermissionGate module="accounting_entries" level="write">
             <Button
               size="sm"
-              onClick={() => setIsModalOpen(true)}
+              onClick={() => {
+                setDuplicateSource(null);
+                setIsModalOpen(true);
+              }}
               className="h-9 px-4 rounded bg-primary text-ink border border-ink/20 hover:brightness-95 font-semibold text-xs active:scale-[0.99] transition-all"
             >
               <Plus className="w-4 h-4 mr-1.5 stroke-[2.5]" />
@@ -766,7 +788,10 @@ export const Comptabilite = () => {
             <PermissionGate module="accounting_entries" level="write">
               <Button
                 size="sm"
-                onClick={() => setIsModalOpen(true)}
+                onClick={() => {
+                  setDuplicateSource(null);
+                  setIsModalOpen(true);
+                }}
                 className="bg-primary text-ink hover:brightness-95 font-semibold text-xs h-9 px-4 rounded"
               >
                 <Plus className="w-4 h-4 mr-1.5 stroke-[2.5]" />
@@ -1257,9 +1282,14 @@ export const Comptabilite = () => {
       {/* ========================================================================= */}
       <JournalEntryModal
         isOpen={isModalOpen}
-        onClose={() => setIsModalOpen(false)}
+        initialData={duplicateSource}
+        onClose={() => {
+          setIsModalOpen(false);
+          setDuplicateSource(null);
+        }}
         onSuccess={() => {
           setIsModalOpen(false);
+          setDuplicateSource(null);
           queryClient.invalidateQueries({ queryKey: ["accounting-entries"] });
         }}
       />

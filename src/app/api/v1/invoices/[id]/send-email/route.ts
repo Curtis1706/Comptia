@@ -41,10 +41,11 @@ export async function POST(
         ctx.fiscalProfileId
       );
 
-      const recipientEmail = invoice.client?.email?.trim() || "";
+      const recipientEmail =
+        parsed.data.to?.trim() || invoice.client?.email?.trim() || "";
       if (!recipientEmail || !recipientEmail.includes("@")) {
         throw new ApiV1DomainError(
-          "Impossible d'envoyer la facture par e-mail : le client associe ne possede aucune adresse e-mail valide.",
+          "Impossible d'envoyer la facture par e-mail : fournissez un champ 'to' valide ou renseignez l'adresse e-mail du client.",
           "MISSING_CLIENT_EMAIL",
           422
         );

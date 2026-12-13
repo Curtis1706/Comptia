@@ -21,7 +21,7 @@ import { ApiV1DomainError } from "@/lib/api-v1-auth";
 import { logger } from "@/lib/observability/logger";
 import { AccountingService } from "@/lib/services/accounting.service";
 import { PdfService } from "@/lib/services/pdf.service";
-import { enqueueWebhookEvent } from "@/lib/services/webhook-outbox.service";
+import { enqueueWebhookEvent, triggerWebhookDispatchAfterCommit } from "@/lib/services/webhook-outbox.service";
 import {
   recordCertifiedApiInvoice,
   recordProfileCertifiedInvoice,
@@ -286,6 +286,7 @@ export class MecefStateMachineService {
       }
 
       // Rejet metier definitif DGI (4xx) -> failed + Webhook invoice.mecef_failed
+      let enqueuedFailedWebhook = 0;
       const failed = await prisma.$transaction(async (tx) => {
         const upd = await tx.invoice.update({
           where: { id: invoice.id },
@@ -297,7 +298,7 @@ export class MecefStateMachineService {
           include: { lines: true, client: true, payments: true },
         });
 
-        await enqueueWebhookEvent(tx, {
+        enqueuedFailedWebhook = await enqueueWebhookEvent(tx, {
           companyId: params.companyId,
           environment: params.environment,
           event: "invoice.mecef_failed",
@@ -312,6 +313,8 @@ export class MecefStateMachineService {
 
         return upd;
       });
+
+      triggerWebhookDispatchAfterCommit(enqueuedFailedWebhook);
 
       if (params.environment === "live") {
         void sendMecefAlertEmail({
@@ -433,7 +436,7 @@ export class MecefStateMachineService {
     security: MecefSecurityElements;
   }) {
     const now = new Date();
-    const updatedInvoice = await prisma.$transaction(async (tx) => {
+    const confirmedTx = await prisma.$transaction(async (tx) => {
       const upd = await tx.invoice.update({
         where: { id: params.invoice.id },
         data: {
@@ -464,7 +467,7 @@ export class MecefStateMachineService {
         });
       }
 
-      await enqueueWebhookEvent(tx, {
+      const enqueued = await enqueueWebhookEvent(tx, {
         companyId: params.companyId,
         environment: params.environment,
         event: "invoice.normalized",
@@ -485,8 +488,11 @@ export class MecefStateMachineService {
         },
       });
 
-      return upd;
+      return { upd, enqueued };
     });
+
+    const { upd: updatedInvoice, enqueued: enqueuedConfirmWebhook } = confirmedTx;
+    triggerWebhookDispatchAfterCommit(enqueuedConfirmWebhook + (updatedInvoice.is_web_accounting_synced !== false ? 1 : 0));
 
     // Comptabilisation mensuelle API Production (entreprise + profil fiscal, jamais bloquante)
     if (

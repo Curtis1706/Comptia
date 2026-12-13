@@ -1,5 +1,27 @@
 import { prisma } from "@/lib/prisma";
 import { logger } from "@/lib/observability/logger";
+import { SECTORS_LIST } from "@/constants/sector-modules";
+
+const TEAM_SIZE_LABELS: Record<string, string> = {
+  "1-5": "1 a 5 personnes",
+  "6-20": "6 a 20 personnes",
+  "21-50": "21 a 50 personnes",
+  "50+": "Plus de 50 personnes",
+};
+
+function resolveSectorLabel(raw?: string): string | undefined {
+  if (!raw) return undefined;
+  const trimmed = raw.trim();
+  if (!trimmed) return undefined;
+  return SECTORS_LIST.find((s) => s.key === trimmed)?.label ?? trimmed;
+}
+
+function resolveTeamSizeLabel(raw?: string): string | undefined {
+  if (!raw) return undefined;
+  const trimmed = raw.trim();
+  if (!trimmed) return undefined;
+  return TEAM_SIZE_LABELS[trimmed] ?? trimmed;
+}
 
 const RESEND_ENDPOINT = "https://api.resend.com/emails";
 const MECEF_ALERT_COOLDOWN_MS = 30 * 60 * 1000;
@@ -501,6 +523,8 @@ export async function sendContactLeadEmail(params: {
       ? contactEnv
       : DEFAULT_ADMIN_TEAM_EMAILS;
   const prefix = params.kind === "demo" ? "[Demande Demo]" : "[Contact Site]";
+  const sectorLabel = resolveSectorLabel(params.secteur);
+  const teamSizeLabel = resolveTeamSizeLabel(params.tailleEquipe);
 
   const html = wrapEmailLayout({
     title: `${prefix} ${params.entreprise}`,
@@ -513,8 +537,8 @@ export async function sendContactLeadEmail(params: {
         <tr><td style="color:#6B655E;border-bottom:1px solid #D8D5D0;">Email</td><td style="color:#332E29;border-bottom:1px solid #D8D5D0;">${escapeHtml(params.email)}</td></tr>
         <tr><td style="color:#6B655E;border-bottom:1px solid #D8D5D0;">Telephone</td><td style="color:#332E29;border-bottom:1px solid #D8D5D0;">${escapeHtml(params.telephone)}</td></tr>
         <tr><td style="color:#6B655E;border-bottom:1px solid #D8D5D0;">Sujet</td><td style="color:#332E29;border-bottom:1px solid #D8D5D0;">${escapeHtml(params.sujet)}</td></tr>
-        ${params.secteur ? `<tr><td style="color:#6B655E;border-bottom:1px solid #D8D5D0;">Secteur</td><td style="color:#332E29;border-bottom:1px solid #D8D5D0;">${escapeHtml(params.secteur)}</td></tr>` : ""}
-        ${params.tailleEquipe ? `<tr><td style="color:#6B655E;border-bottom:1px solid #D8D5D0;">Taille equipe</td><td style="color:#332E29;border-bottom:1px solid #D8D5D0;">${escapeHtml(params.tailleEquipe)}</td></tr>` : ""}
+        ${sectorLabel ? `<tr><td style="color:#6B655E;border-bottom:1px solid #D8D5D0;">Secteur</td><td style="color:#332E29;border-bottom:1px solid #D8D5D0;">${escapeHtml(sectorLabel)}</td></tr>` : ""}
+        ${teamSizeLabel ? `<tr><td style="color:#6B655E;border-bottom:1px solid #D8D5D0;">Taille equipe</td><td style="color:#332E29;border-bottom:1px solid #D8D5D0;">${escapeHtml(teamSizeLabel)}</td></tr>` : ""}
       </table>
       ${
         params.message
@@ -530,8 +554,8 @@ export async function sendContactLeadEmail(params: {
     `Email : ${params.email}`,
     `Telephone : ${params.telephone}`,
     `Sujet : ${params.sujet}`,
-    params.secteur ? `Secteur : ${params.secteur}` : "",
-    params.tailleEquipe ? `Taille : ${params.tailleEquipe}` : "",
+    sectorLabel ? `Secteur : ${sectorLabel}` : "",
+    teamSizeLabel ? `Taille : ${teamSizeLabel}` : "",
     params.message ? `\nMessage :\n${params.message}` : "",
   ]
     .filter(Boolean)

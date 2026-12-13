@@ -752,7 +752,7 @@ export function OpenApiExplorer({ items }: { items: OpenApiPathItem[] }) {
             type="button"
             onClick={() => setSelectedTag("ALL")}
             className={cn(
-              "min-h-[36px] px-3 rounded text-xs font-medium transition-colors cursor-pointer",
+              "min-h-[44px] px-3 rounded text-xs font-medium transition-colors cursor-pointer",
               selectedTag === "ALL"
                 ? "bg-primary text-ink font-semibold"
                 : "border border-border bg-background text-muted hover:text-ink"
@@ -766,7 +766,7 @@ export function OpenApiExplorer({ items }: { items: OpenApiPathItem[] }) {
               type="button"
               onClick={() => setSelectedTag(tag)}
               className={cn(
-                "min-h-[36px] px-3 rounded text-xs font-medium transition-colors cursor-pointer",
+                "min-h-[44px] px-3 rounded text-xs font-medium transition-colors cursor-pointer",
                 selectedTag === tag
                   ? "bg-primary text-ink font-semibold"
                   : "border border-border bg-background text-muted hover:text-ink"

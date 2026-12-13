@@ -501,6 +501,19 @@ function parseEmailList(raw?: string): string[] {
     .filter((s) => Boolean(s) && s.toLowerCase() !== "contact@ceilow.com");
 }
 
+function dedupeEmails(emails: string[]): string[] {
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const raw of emails) {
+    const trimmed = raw.trim();
+    const key = trimmed.toLowerCase();
+    if (!key || key === "contact@ceilow.com" || seen.has(key)) continue;
+    seen.add(key);
+    out.push(trimmed);
+  }
+  return out;
+}
+
 export async function sendContactLeadEmail(params: {
   kind: "contact" | "demo";
   nom: string;
@@ -514,14 +527,10 @@ export async function sendContactLeadEmail(params: {
 }): Promise<SendEmailResult> {
   const demoEnv = parseEmailList(process.env.DEMO_ALERT_EMAIL);
   const contactEnv = parseEmailList(process.env.CONTACT_ALERT_EMAIL);
-  const dest: string[] =
-    params.kind === "demo"
-      ? demoEnv.length > 0
-        ? demoEnv
-        : DEFAULT_ADMIN_TEAM_EMAILS
-      : contactEnv.length > 0
-      ? contactEnv
-      : DEFAULT_ADMIN_TEAM_EMAILS;
+  const dest = dedupeEmails([
+    ...DEFAULT_ADMIN_TEAM_EMAILS,
+    ...(params.kind === "demo" ? demoEnv : contactEnv),
+  ]);
   const prefix = params.kind === "demo" ? "[Demande Demo]" : "[Contact Site]";
   const sectorLabel = resolveSectorLabel(params.secteur);
   const teamSizeLabel = resolveTeamSizeLabel(params.tailleEquipe);
@@ -734,13 +743,11 @@ function formatXofEmail(amount: number): string {
 }
 
 export async function getSuperAdminAlertEmails(): Promise<string[]> {
-  const envEmails = [
+  const candidates: string[] = [
+    ...DEFAULT_ADMIN_TEAM_EMAILS,
     ...parseEmailList(process.env.ADMIN_ALERT_EMAIL),
     ...parseEmailList(process.env.RESEND_FALLBACK_ADMIN_EMAIL),
   ];
-  const collected = new Set<string>(
-    envEmails.length > 0 ? envEmails : DEFAULT_ADMIN_TEAM_EMAILS
-  );
 
   try {
     const admins = await prisma.adminUser.findMany({
@@ -755,14 +762,14 @@ export async function getSuperAdminAlertEmails(): Promise<string[]> {
         !em.startsWith("immutability_") &&
         em !== "contact@ceilow.com"
       ) {
-        collected.add(admin.email.trim());
+        candidates.push(admin.email.trim());
       }
     }
   } catch {
     // fallback team list deja charge
   }
 
-  return Array.from(collected);
+  return dedupeEmails(candidates);
 }
 
 export async function sendApiAccessRequestAdminEmail(params: {
@@ -890,6 +897,7 @@ export async function sendApiAccessDecisionEmail(params: {
 export async function sendApiPaymentProofAdminEmail(params: {
   companyName: string;
   companyIfu: string;
+  profileLabel?: string | null;
   billingFrequency: "monthly" | "yearly";
   expectedAmountXof: number;
   paymentMethod: string;
@@ -907,6 +915,14 @@ export async function sendApiPaymentProofAdminEmail(params: {
         <td style="padding:10px 12px;font-size:13px;color:#8A857D;">Entreprise</td>
         <td style="padding:10px 12px;font-size:13px;font-weight:700;color:#332E29;text-align:right;">${escapeHtml(params.companyName)} (${escapeHtml(params.companyIfu)})</td>
       </tr>
+      ${
+        params.profileLabel
+          ? `<tr>
+        <td style="padding:8px 12px;border-top:1px solid #D8D5D0;font-size:13px;color:#8A857D;">Etablissement / Filiale</td>
+        <td style="padding:8px 12px;border-top:1px solid #D8D5D0;font-size:13px;color:#332E29;text-align:right;">${escapeHtml(params.profileLabel)}</td>
+      </tr>`
+          : ""
+      }
       <tr>
         <td style="padding:8px 12px;border-top:1px solid #D8D5D0;font-size:13px;color:#8A857D;">Montant attendu</td>
         <td style="padding:8px 12px;border-top:1px solid #D8D5D0;font-size:13px;font-weight:700;color:#332E29;text-align:right;">${escapeHtml(formatXofEmail(params.expectedAmountXof))} (${params.billingFrequency === "yearly" ? "Annuel" : "Mensuel"})</td>
@@ -929,7 +945,66 @@ export async function sendApiPaymentProofAdminEmail(params: {
     to: recipients,
     subject: `[Ceilow Admin] Preuve de paiement API : ${params.companyName}`,
     html,
-    text: `Preuve de paiement API soumise par ${params.companyName} (${formatXofEmail(params.expectedAmountXof)}, ref ${params.transactionRef}). Verifier dans ${adminUrl}`,
+    text: `Preuve de paiement API soumise par ${params.companyName}${params.profileLabel ? ` (${params.profileLabel})` : ""} (${formatXofEmail(params.expectedAmountXof)}, ref ${params.transactionRef}). Verifier dans ${adminUrl}`,
+  });
+}
+
+export async function sendApiProfileCreatedAdminEmail(params: {
+  ownerCompanyName: string;
+  ownerCompanyIfu: string;
+  profileName: string;
+  branchName?: string | null;
+  profileIfu: string;
+  billingStatus: string;
+  createdByName: string;
+  createdByEmail: string;
+}): Promise<SendEmailResult> {
+  const recipients = await getSuperAdminAlertEmails();
+  const adminUrl = `${getAppBaseUrl()}/admin/api`;
+  const displayProfile = params.branchName
+    ? `${params.profileName} (${params.branchName})`
+    : params.profileName;
+
+  const bodyHtml = `
+    <p style="margin:0 0 14px 0;color:#332E29;">
+      Un partenaire ou client autorise vient d'ajouter un nouvel etablissement ou filiale sur l'API Production.
+    </p>
+    <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" bgcolor="#F5F4F2" style="background-color:#F5F4F2;border:1px solid #D8D5D0;border-radius:8px;">
+      <tr>
+        <td style="padding:10px 12px;font-size:13px;color:#8A857D;">Compte proprietaire</td>
+        <td style="padding:10px 12px;font-size:13px;font-weight:700;color:#332E29;text-align:right;">${escapeHtml(params.ownerCompanyName)} (${escapeHtml(params.ownerCompanyIfu)})</td>
+      </tr>
+      <tr>
+        <td style="padding:8px 12px;border-top:1px solid #D8D5D0;font-size:13px;color:#8A857D;">Etablissement / Filiale</td>
+        <td style="padding:8px 12px;border-top:1px solid #D8D5D0;font-size:13px;font-weight:700;color:#332E29;text-align:right;">${escapeHtml(displayProfile)}</td>
+      </tr>
+      <tr>
+        <td style="padding:8px 12px;border-top:1px solid #D8D5D0;font-size:13px;color:#8A857D;">IFU du profil</td>
+        <td style="padding:8px 12px;border-top:1px solid #D8D5D0;font-size:13px;font-family:monospace;color:#332E29;text-align:right;">${escapeHtml(params.profileIfu)}</td>
+      </tr>
+      <tr>
+        <td style="padding:8px 12px;border-top:1px solid #D8D5D0;font-size:13px;color:#8A857D;">Statut facturation initial</td>
+        <td style="padding:8px 12px;border-top:1px solid #D8D5D0;font-size:13px;color:#332E29;text-align:right;">${escapeHtml(params.billingStatus)}</td>
+      </tr>
+      <tr>
+        <td style="padding:8px 12px;border-top:1px solid #D8D5D0;font-size:13px;color:#8A857D;">Ajoute par</td>
+        <td style="padding:8px 12px;border-top:1px solid #D8D5D0;font-size:13px;color:#332E29;text-align:right;">${escapeHtml(params.createdByName)} (${escapeHtml(params.createdByEmail)})</td>
+      </tr>
+    </table>`;
+
+  const html = wrapEmailLayout({
+    title: "Nouvel etablissement / filiale API ajoute",
+    preheader: `${displayProfile} ajoute par ${params.ownerCompanyName}`,
+    bodyHtml,
+    ctaLabel: "Superviser dans /admin/api",
+    ctaUrl: adminUrl,
+  });
+
+  return sendTransactionalEmail({
+    to: recipients,
+    subject: `[Ceilow Admin] Nouvel etablissement / filiale API : ${displayProfile}`,
+    html,
+    text: `Nouvel etablissement/filiale API "${displayProfile}" (IFU ${params.profileIfu}, statut ${params.billingStatus}) ajoute par ${params.ownerCompanyName}. Consulter ${adminUrl}`,
   });
 }
 

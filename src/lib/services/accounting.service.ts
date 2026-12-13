@@ -37,6 +37,7 @@ const DEFAULT_SYSTEM_ACCOUNTS: Record<
   "707": { name: "Produits accessoires", type: "revenue" },
   "4431": { name: "TVA facturée sur ventes", type: "liability" },
   "4452": { name: "TVA récupérable sur achats", type: "asset" },
+  "446": { name: "Autres taxes sur le chiffre d'affaires", type: "liability" },
   "4471": { name: "AIB collecté à reverser", type: "liability" },
   "511": { name: "Effets à encaisser", type: "asset" },
   "521": { name: "Banques locales en monnaie nationale", type: "asset" },

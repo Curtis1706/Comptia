@@ -262,7 +262,13 @@ export function generateSalesEntryLines(invoice: {
 }): any[] {
   const revenueAccount = invoice.lines[0]?.accounting_account ?? "706";
   const aib = Number(invoice.aib_amount || 0);
-  const totalDebit = invoice.total_ttc + (aib > 0 && Math.abs(invoice.total_ttc - (invoice.subtotal_ht + invoice.vat_amount)) < 0.01 ? aib : 0);
+  const totalDebit =
+    invoice.total_ttc +
+    (aib > 0 && Math.abs(invoice.total_ttc - (invoice.subtotal_ht + invoice.vat_amount)) < 0.01 ? aib : 0);
+  const otherTaxes = Math.max(
+    0,
+    Math.round(totalDebit - (invoice.subtotal_ht + invoice.vat_amount + aib))
+  );
 
   return [
     {
@@ -298,6 +304,16 @@ export function generateSalesEntryLines(invoice: {
           },
         ]
       : []),
+    ...(otherTaxes > 0
+      ? [
+          {
+            account_code: "446",
+            debit: 0,
+            credit: otherTaxes,
+            description: "Autres taxes sur le chiffre d'affaires",
+          },
+        ]
+      : []),
   ];
 }
 
@@ -314,7 +330,13 @@ export function generateCreditNoteEntryLines(invoice: {
 }): any[] {
   const revenueAccount = invoice.lines[0]?.accounting_account ?? "706";
   const aib = Number(invoice.aib_amount || 0);
-  const totalCredit = invoice.total_ttc + (aib > 0 && Math.abs(invoice.total_ttc - (invoice.subtotal_ht + invoice.vat_amount)) < 0.01 ? aib : 0);
+  const totalCredit =
+    invoice.total_ttc +
+    (aib > 0 && Math.abs(invoice.total_ttc - (invoice.subtotal_ht + invoice.vat_amount)) < 0.01 ? aib : 0);
+  const otherTaxes = Math.max(
+    0,
+    Math.round(totalCredit - (invoice.subtotal_ht + invoice.vat_amount + aib))
+  );
 
   return [
     {
@@ -347,6 +369,16 @@ export function generateCreditNoteEntryLines(invoice: {
             debit: aib,
             credit: 0,
             description: "Avoir client - Régularisation AIB",
+          },
+        ]
+      : []),
+    ...(otherTaxes > 0
+      ? [
+          {
+            account_code: "446",
+            debit: otherTaxes,
+            credit: 0,
+            description: "Avoir client - Régularisation autres taxes",
           },
         ]
       : []),

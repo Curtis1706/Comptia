@@ -2,6 +2,17 @@
 
 Ce document trace l'historique continu des actions, décisions techniques et orientations du projet Ceilow (SaaS comptable, fiscal et social Bénin / SYSCOHADA).
 
+### 2026-12-13 : Fiabilisation des alertes e-mail Super-Admin (Harry & Firinze)
+- **Ce qui a été fait** :
+  - [`src/lib/email.ts`](file:///e:/Comptia/src/lib/email.ts) : inclusion systématique et dédupliquée de `alhtdharry7@gmail.com` et `firinzegbenitodossou@gmail.com` dans `getSuperAdminAlertEmails()` et `sendContactLeadEmail()` (même si `ADMIN_ALERT_EMAIL`, `DEMO_ALERT_EMAIL` ou `CONTACT_ALERT_EMAIL` sont définis), ajout du détail `profileLabel` sur `sendApiPaymentProofAdminEmail()` et création de `sendApiProfileCreatedAdminEmail()`.
+  - Exécution fiable via `after()` de Next.js + journalisation d'erreur structurée (`logger.error`) sur [`api-access/request`](file:///e:/Comptia/src/app/api/settings/api-access/request/route.ts), [`api-payments`](file:///e:/Comptia/src/app/api/settings/api-payments/route.ts), [`api-profiles`](file:///e:/Comptia/src/app/api/settings/api-profiles/route.ts) et [`billing/payment-proof`](file:///e:/Comptia/src/app/api/settings/billing/payment-proof/route.ts) pour éviter toute coupure serverless sur Vercel.
+
+### 2026-12-13 : Correctifs API v1 / Simulation e-MECeF (total TTC avec AIB, horodatage WAT UTC+1 et compteurs Sandbox)
+- **Ce qui a été fait** :
+  - **Total TTC / Net à payer avec AIB & taxes spécifiques** : mise à jour de `computeInvoiceTotals` et du brouillon comptable dans [`invoice.service.ts`](file:///e:/Comptia/src/lib/services/invoice.service.ts), recalcul lors d'édition de brouillon dans [`PUT /api/invoices/[id]`](file:///e:/Comptia/src/app/api/invoices/%5Bid%5D/route.ts), compte système `446` dans [`accounting.service.ts`](file:///e:/Comptia/src/lib/services/accounting.service.ts) et équilibrage double partie rétrocompatible (`4471` / `446`) dans [`accounting.ts`](file:///e:/Comptia/src/lib/accounting.ts).
+  - **Horodatage Bénin (`UTC+1`) en simulation** : correction de `generateSimulatedSecurityElements` et `normalizeInvoice` dans [`src/lib/mecef.ts`](file:///e:/Comptia/src/lib/mecef.ts) pour formater `dateTime` et `qrCodeRaw` explicitement en `UTC+1` (suppression du décalage `-1h` avec `parseMecefDateTime`).
+  - **Compteur Sandbox incrémental** : calcul du nombre réel de factures/avoirs déjà certifiés (`mecef_state: "confirmed"`) par dossier dans [`mecef-state-machine.service.ts`](file:///e:/Comptia/src/lib/services/mecef-state-machine.service.ts) et `normalizeInvoice` pour générer `1/1 FV`, `2/2 FV`, etc. au lieu de rester bloqué à `1/1 FV`.
+
 ### 2026-12-13 : Implémentation complète `/speckit-implement` de `005-onboarding-plan-enforcement` (`T001`–`T040`)
 - **Ce qui a été fait** :
   - **Base de données & Migration** : ajout dans [`prisma/schema.prisma`](file:///e:/Comptia/prisma/schema.prisma) et application sur PostgreSQL Coolify de la migration 100 % additive [`migration.sql`](file:///e:/Comptia/prisma/migrations/20261213_saas_onboarding_plan_enforcement/migration.sql) (`Company` onboarding, `Document.ocr_triggered_at`, `Subscription` surcharges quotas/rappels, `SubscriptionPayment` justificatifs Mobile Money + revue admin, table `SaasIfuTrialRegistry` séparée de `ApiIfuTrialRegistry`, énums `AdminAuditAction`). Exécution du script idempotent [`backfill-saas-subscriptions.ts`](file:///e:/Comptia/scripts/backfill-saas-subscriptions.ts) : `2` entreprises existantes (`Digiplex`, `Digico`) migrées en essai Pro 14 jours, puis ré-exécution `--dry-run` confirmant `0` candidat restant.

@@ -845,16 +845,20 @@ export async function generateSimulatedSecurityElements(params: {
   ifu: string;
   verificationUrl: string;
   sequenceNumber?: number;
+  totalCounter?: number;
 }): Promise<MecefSecurityElements> {
   const generateGroup = () =>
     Math.random().toString(36).substring(2, 6).toUpperCase().padEnd(4, "0").substring(0, 4);
   const rawCode = `SIM1-${generateGroup()}-${generateGroup()}-${generateGroup()}-${generateGroup()}-${generateGroup()}`;
   const now = new Date();
-  const formattedDate = `${String(now.getDate()).padStart(2, "0")}/${String(
-    now.getMonth() + 1
-  ).padStart(2, "0")}/${now.getFullYear()} ${String(now.getHours()).padStart(2, "0")}:${String(
-    now.getMinutes()
-  ).padStart(2, "0")}:${String(now.getSeconds()).padStart(2, "0")}`;
+  // Heure officielle du Benin (WAT = UTC+1), independante du fuseau du serveur
+  const beninNow = new Date(now.getTime() + 60 * 60 * 1000);
+  const pad2 = (n: number) => String(n).padStart(2, "0");
+  const formattedDate = `${pad2(beninNow.getUTCDate())}/${pad2(
+    beninNow.getUTCMonth() + 1
+  )}/${beninNow.getUTCFullYear()} ${pad2(beninNow.getUTCHours())}:${pad2(
+    beninNow.getUTCMinutes()
+  )}:${pad2(beninNow.getUTCSeconds())}`;
 
   const verifyBaseUrl = params.verificationUrl || "https://mecef.impots.bj/verify";
   const qrPayload = `${verifyBaseUrl}?code=${encodeURIComponent(rawCode)}&nim=${encodeURIComponent(
@@ -866,11 +870,13 @@ export async function generateSimulatedSecurityElements(params: {
     errorCorrectionLevel: "M",
   });
   const docCode = params.invoice.type === "credit_note" ? "FA" : "FV";
-  const seq = params.sequenceNumber ?? 1;
-  const pad2 = (n: number) => String(n).padStart(2, "0");
-  const compactDt = `${now.getFullYear()}${pad2(now.getMonth() + 1)}${pad2(now.getDate())}${pad2(
-    now.getHours()
-  )}${pad2(now.getMinutes())}${pad2(now.getSeconds())}`;
+  const seq = Math.max(1, params.sequenceNumber ?? 1);
+  const total = Math.max(seq, params.totalCounter ?? seq);
+  const compactDt = `${beninNow.getUTCFullYear()}${pad2(beninNow.getUTCMonth() + 1)}${pad2(
+    beninNow.getUTCDate()
+  )}${pad2(beninNow.getUTCHours())}${pad2(beninNow.getUTCMinutes())}${pad2(
+    beninNow.getUTCSeconds()
+  )}`;
   const qrCodeRaw = `SIM1;${params.nim};${rawCode.replace(/-/g, "")};${params.ifu};${compactDt}`;
 
   return {
@@ -878,7 +884,7 @@ export async function generateSimulatedSecurityElements(params: {
     qrCode: qrCodeDataUrl,
     qrCodeRaw,
     nim: params.nim,
-    counters: `${seq}/${seq} ${docCode}`,
+    counters: `${seq}/${total} ${docCode}`,
     dateTime: formattedDate,
     uid: `sim-uid-${Date.now()}`,
     totalTTC: Math.round(Number(params.invoice.total_ttc || 0)),
@@ -915,11 +921,39 @@ export async function normalizeInvoice(invoice: {
   if (config.mode === "simulation") {
     const nim = config.nim || "TS01000001";
     const ifu = invoice.company?.ifu || config.ifu || "3202687290154";
+    let sequenceNumber = 1;
+    let totalCounter = 1;
+    if (invoice.id && !isMockTestId) {
+      const targetType = invoice.type === "credit_note" ? "credit_note" : "invoice";
+      const [sameTypeConfirmed, totalConfirmed] = await Promise.all([
+        prisma.invoice.count({
+          where: {
+            company_id: invoice.company_id,
+            id: { not: invoice.id },
+            type: targetType,
+            mecef_state: "confirmed",
+          },
+        }),
+        prisma.invoice.count({
+          where: {
+            company_id: invoice.company_id,
+            id: { not: invoice.id },
+            type: { in: ["invoice", "credit_note"] },
+            mecef_state: "confirmed",
+          },
+        }),
+      ]);
+      sequenceNumber = sameTypeConfirmed + 1;
+      totalCounter = totalConfirmed + 1;
+    }
+
     const simSecurity = await generateSimulatedSecurityElements({
       invoice,
       nim,
       ifu,
       verificationUrl: config.verificationUrl,
+      sequenceNumber,
+      totalCounter,
     });
 
     if (invoice.id && !isMockTestId) {
@@ -931,9 +965,10 @@ export async function normalizeInvoice(invoice: {
             mecef_state: "confirmed",
             mecef_dgi_code: simSecurity.codeMECeFDGI,
             mecef_qr_code: simSecurity.qrCode,
+            mecef_qr_raw: simSecurity.qrCodeRaw || null,
             mecef_nim: simSecurity.nim,
             mecef_counters: simSecurity.counters,
-            mecef_datetime: new Date(),
+            mecef_datetime: parseMecefDateTime(simSecurity.dateTime),
             mecef_confirmed_at: new Date(),
           },
         })

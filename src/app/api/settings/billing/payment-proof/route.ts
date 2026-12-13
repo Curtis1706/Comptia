@@ -8,6 +8,7 @@ import { storage } from "@/lib/storage";
 import { logAction } from "@/lib/audit";
 import { sendSaasPaymentProofAdminAlertEmail } from "@/lib/email";
 import { getPlanLabel, PLAN_CAPABILITIES } from "@/constants/subscription-plans";
+import { logger } from "@/lib/observability/logger";
 
 export const runtime = "nodejs";
 export const maxDuration = 60;
@@ -192,16 +193,31 @@ export async function POST(req: Request) {
 
     const targetPlanLabel = getPlanLabel(target_plan);
     const notifyTask = async () => {
-      await sendSaasPaymentProofAdminAlertEmail({
-        companyName: company.name,
-        companyIfu: company.ifu,
-        submittedByEmail: user.email,
-        targetPlanLabel,
-        billingFrequency: target_frequency,
-        amountXof: amount_xof,
-        paymentMethod: payment_method,
-        externalRef: external_ref,
-      });
+      try {
+        const emailRes = await sendSaasPaymentProofAdminAlertEmail({
+          companyName: company.name,
+          companyIfu: company.ifu,
+          submittedByEmail: user.email,
+          targetPlanLabel,
+          billingFrequency: target_frequency,
+          amountXof: amount_xof,
+          paymentMethod: payment_method,
+          externalRef: external_ref,
+        });
+        if (!emailRes.ok) {
+          logger.error("admin_alert.saas_payment_proof_failed", {
+            company_id: user.company_id,
+            payment_id: created.id,
+            reason: emailRes.error,
+          });
+        }
+      } catch (err) {
+        logger.error("admin_alert.saas_payment_proof_exception", {
+          company_id: user.company_id,
+          payment_id: created.id,
+          reason: err instanceof Error ? err.message : String(err),
+        });
+      }
     };
     try {
       after(notifyTask);

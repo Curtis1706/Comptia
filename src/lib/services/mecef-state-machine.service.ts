@@ -233,12 +233,33 @@ export class MecefStateMachineService {
       let security: MecefSecurityElements;
 
       if (config.mode === "simulation") {
+        const targetType = invoice.type === "credit_note" ? "credit_note" : "invoice";
+        const [confirmedSameTypeCount, confirmedTotalCount] = await Promise.all([
+          prisma.invoice.count({
+            where: {
+              company_id: params.companyId,
+              id: { not: invoice.id },
+              type: targetType,
+              mecef_state: "confirmed",
+            },
+          }),
+          prisma.invoice.count({
+            where: {
+              company_id: params.companyId,
+              id: { not: invoice.id },
+              type: { in: ["invoice", "credit_note"] },
+              mecef_state: "confirmed",
+            },
+          }),
+        ]);
+
         security = await generateSimulatedSecurityElements({
           invoice,
           nim: config.nim || "TS01000001",
           ifu: invoice.fiscal_profile?.ifu || invoice.company.ifu || config.ifu,
           verificationUrl: config.verificationUrl,
-          sequenceNumber: Math.max(1, invoice.mecef_attempts),
+          sequenceNumber: confirmedSameTypeCount + 1,
+          totalCounter: confirmedTotalCount + 1,
         });
       } else {
         security = await this.executeDgiTwoStepWithBudget({

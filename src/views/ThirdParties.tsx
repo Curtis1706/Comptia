@@ -41,6 +41,7 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { toast } from "sonner";
 import { ThirdPartyDetailDrawer } from "@/components/third-parties/ThirdPartyDetailDrawer";
+import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 
 type ThirdPartyType = "all" | "client" | "supplier";
 
@@ -52,6 +53,8 @@ export const ThirdParties = () => {
   const [editingThirdParty, setEditingThirdParty] = useState<any | null>(null);
   const [selectedDrawerId, setSelectedDrawerId] = useState<string | null>(null);
   const [isDrawerOpen, setIsDrawerOpen] = useState(false);
+  const [deleteTargetTp, setDeleteTargetTp] = useState<any | null>(null);
+  const [isDeletingTp, setIsDeletingTp] = useState(false);
 
   const queryClient = useQueryClient();
 
@@ -98,17 +101,15 @@ export const ThirdParties = () => {
     }
   };
 
-  const handleDelete = async (tp: any) => {
-    if (
-      !window.confirm(
-        `Êtes-vous sûr de vouloir supprimer le tiers « ${tp.name} » ?`
-      )
-    ) {
-      return;
-    }
+  const handleDelete = (tp: any) => {
+    setDeleteTargetTp(tp);
+  };
 
+  const confirmDeleteThirdParty = async () => {
+    if (!deleteTargetTp) return;
+    setIsDeletingTp(true);
     try {
-      const res = await fetch(`/api/third-parties/${tp.id}`, {
+      const res = await fetch(`/api/third-parties/${deleteTargetTp.id}`, {
         method: "DELETE",
         credentials: "include",
       });
@@ -116,11 +117,14 @@ export const ThirdParties = () => {
       if (result.success) {
         toast.success("Tiers supprimé avec succès");
         queryClient.invalidateQueries({ queryKey: ["third-parties"] });
+        setDeleteTargetTp(null);
       } else {
         toast.error(result.error || "Impossible de supprimer ce tiers");
       }
     } catch {
       toast.error("Erreur réseau lors de la suppression");
+    } finally {
+      setIsDeletingTp(false);
     }
   };
 
@@ -384,6 +388,19 @@ export const ThirdParties = () => {
           setIsDrawerOpen(false);
           setSelectedDrawerId(null);
         }}
+      />
+
+      <ConfirmDialog
+        open={Boolean(deleteTargetTp)}
+        onOpenChange={(open) => {
+          if (!open) setDeleteTargetTp(null);
+        }}
+        title="Supprimer ce tiers"
+        description={`Êtes-vous sûr de vouloir supprimer le tiers « ${deleteTargetTp?.name || ""} » ?`}
+        confirmLabel="Supprimer"
+        variant="destructive"
+        isLoading={isDeletingTp}
+        onConfirm={confirmDeleteThirdParty}
       />
     </div>
   );

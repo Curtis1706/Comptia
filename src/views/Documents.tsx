@@ -32,6 +32,7 @@ import { formatCFA, formatDate } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import { toast } from "sonner";
 import { DataTablePagination } from "@/components/ui/data-table-pagination";
+import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { DocumentUploadDrawer } from "@/components/documents/DocumentUploadDrawer";
 import { DocumentVerificationView } from "@/components/documents/DocumentVerificationView";
 import { SYSCOHADA_EXPENSE_ACCOUNTS } from "@/lib/syscohada-accounts";
@@ -57,6 +58,12 @@ export function Documents() {
   // Sélection multiple
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [isBulkProcessing, setIsBulkProcessing] = useState(false);
+  const [deleteConfirm, setDeleteConfirm] = useState<{
+    title: string;
+    description: string;
+    onRun: () => Promise<void>;
+  } | null>(null);
+  const [isDeleteLoading, setIsDeleteLoading] = useState(false);
 
   // Pagination
   const [currentPage, setCurrentPage] = useState(1);
@@ -244,50 +251,55 @@ export function Documents() {
     }
   };
 
-  const handleDeleteOne = async (doc: any, e?: React.MouseEvent) => {
+  const handleDeleteOne = (doc: any, e?: React.MouseEvent) => {
     if (e) e.stopPropagation();
     const docName = doc.original_filename || doc.filename || "ce document";
-    if (confirm(`Supprimer le document "${docName}" ?`)) {
-      try {
-        const res = await fetch(`/api/documents/${doc.id}`, {
-          method: "DELETE",
-          credentials: "include",
-        });
-        if (res.ok) {
-          toast.success("Document supprimé");
-          setSelectedIds((prev) => prev.filter((id) => id !== doc.id));
-          queryClient.invalidateQueries({ queryKey: ["documents"] });
+    setDeleteConfirm({
+      title: "Supprimer ce justificatif",
+      description: `Le document "${docName}" sera supprimé définitivement.`,
+      onRun: async () => {
+        try {
+          const res = await fetch(`/api/documents/${doc.id}`, {
+            method: "DELETE",
+            credentials: "include",
+          });
+          if (res.ok) {
+            toast.success("Document supprimé");
+            setSelectedIds((prev) => prev.filter((id) => id !== doc.id));
+            queryClient.invalidateQueries({ queryKey: ["documents"] });
+          } else {
+            toast.error("Impossible de supprimer ce document");
+          }
+        } catch {
+          toast.error("Erreur lors de la suppression");
         }
-      } catch {
-        toast.error("Erreur lors de la suppression");
-      }
-    }
+      },
+    });
   };
 
   // Actions groupées
-  const handleBulkDelete = async () => {
-    if (
-      !confirm(
-        `Êtes-vous sûr de vouloir supprimer les ${selectedIds.length} justificatif(s) sélectionné(s) ?`
-      )
-    )
-      return;
-
-    setIsBulkProcessing(true);
-    let successCount = 0;
-    for (const id of selectedIds) {
-      try {
-        const res = await fetch(`/api/documents/${id}`, {
-          method: "DELETE",
-          credentials: "include",
-        });
-        if (res.ok) successCount++;
-      } catch {}
-    }
-    toast.success(`${successCount} document(s) supprimé(s)`);
-    setSelectedIds([]);
-    setIsBulkProcessing(false);
-    queryClient.invalidateQueries({ queryKey: ["documents"] });
+  const handleBulkDelete = () => {
+    setDeleteConfirm({
+      title: `Supprimer ${selectedIds.length} justificatif(s)`,
+      description: `Êtes-vous sûr de vouloir supprimer les ${selectedIds.length} justificatif(s) sélectionné(s) ?`,
+      onRun: async () => {
+        setIsBulkProcessing(true);
+        let successCount = 0;
+        for (const id of selectedIds) {
+          try {
+            const res = await fetch(`/api/documents/${id}`, {
+              method: "DELETE",
+              credentials: "include",
+            });
+            if (res.ok) successCount++;
+          } catch {}
+        }
+        toast.success(`${successCount} document(s) supprimé(s)`);
+        setSelectedIds([]);
+        setIsBulkProcessing(false);
+        queryClient.invalidateQueries({ queryKey: ["documents"] });
+      },
+    });
   };
 
   const handleBulkValidate = async () => {
@@ -1000,6 +1012,27 @@ export function Documents() {
             const index = documents.findIndex((d) => d.id === docIds[0]);
             setActiveVerificationIndex(index >= 0 ? index : 0);
             setCurrentView("verify");
+          }
+        }}
+      />
+      <ConfirmDialog
+        open={Boolean(deleteConfirm)}
+        onOpenChange={(open) => {
+          if (!open) setDeleteConfirm(null);
+        }}
+        title={deleteConfirm?.title || ""}
+        description={deleteConfirm?.description || ""}
+        confirmLabel="Supprimer"
+        variant="destructive"
+        isLoading={isDeleteLoading}
+        onConfirm={async () => {
+          if (!deleteConfirm) return;
+          setIsDeleteLoading(true);
+          try {
+            await deleteConfirm.onRun();
+            setDeleteConfirm(null);
+          } finally {
+            setIsDeleteLoading(false);
           }
         }}
       />

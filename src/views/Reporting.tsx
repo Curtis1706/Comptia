@@ -2,9 +2,10 @@
 
 import { useState } from "react";
 import { useSearchParams, useRouter, usePathname } from "next/navigation";
-import { Download, TrendingUp, TrendingDown, ShieldCheck, Scale, Loader2 } from "lucide-react";
+import { Download, FileSpreadsheet, TrendingUp, TrendingDown, ShieldCheck, Scale, Loader2 } from "lucide-react";
 import { useQuery } from "@tanstack/react-query";
 import { Area, AreaChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
+import { toast } from "sonner";
 import { fetcher } from "@/lib/fetcher";
 import { cn } from "@/lib/utils";
 
@@ -57,6 +58,35 @@ export const Reporting = () => {
   const years = [currentYear, currentYear - 1, currentYear - 2, currentYear - 3];
   const [exercice, setExercice] = useState<string>(String(currentYear));
   const [dsfSubView, setDsfSubView] = useState<DsfSubView>("bilan-syscohada");
+  const [exportingFormat, setExportingFormat] = useState<"pdf" | "xlsx" | null>(null);
+
+  const handleDownloadDsf = async (format: "pdf" | "xlsx") => {
+    if (exportingFormat) return;
+    setExportingFormat(format);
+    try {
+      const res = await fetch(`/api/reporting/dsf/export?fiscal_year=${encodeURIComponent(exercice)}&format=${format}`, {
+        credentials: "include",
+      });
+      if (!res.ok) {
+        const json = await res.json().catch(() => null);
+        throw new Error(json?.error || "Impossible de générer le fichier DSF.");
+      }
+      const blob = await res.blob();
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = `DSF-SYSCOHADA-${exercice}.${format}`;
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
+      setTimeout(() => URL.revokeObjectURL(url), 100);
+      toast.success(`DSF ${exercice} exportée en ${format.toUpperCase()}.`);
+    } catch (err: any) {
+      toast.error(err?.message || "Erreur lors de l'export DSF.");
+    } finally {
+      setExportingFormat(null);
+    }
+  };
 
   const { data: stats, isLoading: statsLoading } = useQuery<any>({
     queryKey: ["reporting-stats"],
@@ -87,14 +117,39 @@ export const Reporting = () => {
           </p>
         </div>
 
-        <div className="flex items-center gap-2 self-start md:self-auto">
+        <div className="flex flex-wrap items-center gap-2 self-start md:self-auto">
+          <button
+            type="button"
+            disabled={exportingFormat !== null}
+            onClick={() => void handleDownloadDsf("pdf")}
+            className="min-h-[44px] px-4 bg-primary text-ink font-semibold text-xs rounded border border-ink/20 hover:bg-primary/90 transition-colors flex items-center gap-2 shadow-xs cursor-pointer disabled:opacity-50"
+          >
+            {exportingFormat === "pdf" ? (
+              <Loader2 className="w-4 h-4 animate-spin shrink-0" aria-hidden="true" />
+            ) : (
+              <Download className="w-4 h-4 shrink-0" aria-hidden="true" />
+            )}
+            <span>Exporter DSF (PDF)</span>
+          </button>
+          <button
+            type="button"
+            disabled={exportingFormat !== null}
+            onClick={() => void handleDownloadDsf("xlsx")}
+            className="min-h-[44px] px-4 bg-background text-ink font-semibold text-xs rounded border border-border hover:bg-background-secondary transition-colors flex items-center gap-2 shadow-xs cursor-pointer disabled:opacity-50"
+          >
+            {exportingFormat === "xlsx" ? (
+              <Loader2 className="w-4 h-4 animate-spin shrink-0" aria-hidden="true" />
+            ) : (
+              <FileSpreadsheet className="w-4 h-4 text-muted shrink-0" aria-hidden="true" />
+            )}
+            <span>Exporter DSF (Excel)</span>
+          </button>
           <button
             type="button"
             onClick={() => window.print()}
             className="min-h-[44px] px-4 bg-background text-ink font-semibold text-xs rounded border border-border hover:bg-background-secondary transition-colors flex items-center gap-2 shadow-xs cursor-pointer"
           >
-            <Download className="w-4 h-4 text-muted shrink-0" aria-hidden="true" />
-            <span>Exporter en PDF / Imprimer</span>
+            <span>Imprimer</span>
           </button>
         </div>
       </div>

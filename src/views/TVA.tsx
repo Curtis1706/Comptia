@@ -74,6 +74,7 @@ export const TVA = () => {
 
   const [selectedMonthIndex, setSelectedMonthIndex] = useState<number>(currentMonth);
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [exportingVatId, setExportingVatId] = useState<string | null>(null);
   const [showSubmitModal, setShowSubmitModal] = useState(false);
   const [selectedDeclaration, setSelectedDeclaration] = useState<VatDeclarationItem | null>(null);
 
@@ -241,6 +242,36 @@ export const TVA = () => {
     toast.success("Historique des déclarations exporté en CSV");
   };
 
+  const handleDownloadVatPdf = async (declarationId?: string) => {
+    const key = declarationId || "preview";
+    if (exportingVatId) return;
+    setExportingVatId(key);
+    try {
+      const url = declarationId
+        ? `/api/vat/declarations/${declarationId}/pdf`
+        : `/api/vat/preview/pdf?period_start=${selectedPeriod.start}&period_end=${selectedPeriod.end}&type=${selectedPeriod.type}`;
+      const res = await fetch(url, { credentials: "include" });
+      if (!res.ok) {
+        const json = await res.json().catch(() => null);
+        throw new Error(json?.error || "Impossible de générer l'imprimé TVA PDF.");
+      }
+      const blob = await res.blob();
+      const dlUrl = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = dlUrl;
+      a.download = `declaration-tva-${selectedPeriod.start.slice(0, 7)}.pdf`;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      setTimeout(() => URL.revokeObjectURL(dlUrl), 100);
+      toast.success("Imprimé TVA PDF téléchargé.");
+    } catch (err: any) {
+      toast.error(err?.message || "Erreur lors de l'export PDF TVA.");
+    } finally {
+      setExportingVatId(null);
+    }
+  };
+
   return (
     <div className="space-y-6">
       {/* BEGIN: PageHeader */}
@@ -252,28 +283,44 @@ export const TVA = () => {
           </p>
         </div>
 
-        <PermissionGate module="vat_declarations" level="validate">
+        <div className="flex flex-wrap items-center gap-2">
           <button
             type="button"
-            onClick={() => setShowSubmitModal(true)}
-            disabled={isSubmitting || previewLoading}
-            className={cn(
-              "inline-flex items-center gap-2 px-5 py-2.5 rounded font-semibold text-sm tracking-tight transition shadow-sm cursor-pointer",
-              isAlreadySubmitted
-                ? "bg-background-secondary text-muted border border-border hover:bg-background-secondary cursor-not-allowed"
-                : "bg-primary hover:bg-primary-hover text-ink border border-ink/20 focus:outline-none focus:ring-2 focus:ring-primary"
-            )}
+            disabled={exportingVatId !== null || previewLoading}
+            onClick={() => void handleDownloadVatPdf(existingDeclaration?.id)}
+            className="min-h-[44px] inline-flex items-center gap-2 px-4 py-2 rounded font-semibold text-xs border border-border bg-background text-ink hover:bg-background-secondary transition cursor-pointer disabled:opacity-50"
           >
-            {isSubmitting ? (
-              <Loader2 className="w-4 h-4 animate-spin text-ink" />
-            ) : isAlreadySubmitted ? (
-              <CheckCircle2 className="w-4 h-4 text-muted" />
+            {exportingVatId ? (
+              <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />
             ) : (
-              <Plus className="w-4 h-4 text-ink stroke-[2.2]" />
+              <Download className="w-4 h-4 text-muted" aria-hidden="true" />
             )}
-            <span>{isAlreadySubmitted ? "Déclaration déjà soumise" : "Soumettre la déclaration DGI"}</span>
+            <span>Imprimé TVA (PDF)</span>
           </button>
-        </PermissionGate>
+
+          <PermissionGate module="vat_declarations" level="validate">
+            <button
+              type="button"
+              onClick={() => setShowSubmitModal(true)}
+              disabled={isSubmitting || previewLoading}
+              className={cn(
+                "min-h-[44px] inline-flex items-center gap-2 px-5 py-2.5 rounded font-semibold text-sm tracking-tight transition shadow-sm cursor-pointer",
+                isAlreadySubmitted
+                  ? "bg-background-secondary text-muted border border-border hover:bg-background-secondary cursor-not-allowed"
+                  : "bg-primary hover:bg-primary-hover text-ink border border-ink/20 focus:outline-none focus:ring-2 focus:ring-primary"
+              )}
+            >
+              {isSubmitting ? (
+                <Loader2 className="w-4 h-4 animate-spin text-ink" />
+              ) : isAlreadySubmitted ? (
+                <CheckCircle2 className="w-4 h-4 text-muted" />
+              ) : (
+                <Plus className="w-4 h-4 text-ink stroke-[2.2]" />
+              )}
+              <span>{isAlreadySubmitted ? "Déclaration déjà soumise" : "Soumettre la déclaration DGI"}</span>
+            </button>
+          </PermissionGate>
+        </div>
       </section>
       {/* END: PageHeader */}
 
@@ -533,8 +580,23 @@ export const TVA = () => {
 
                         <button
                           type="button"
+                          disabled={exportingVatId === d.id}
+                          onClick={() => void handleDownloadVatPdf(d.id)}
+                          className="min-h-[44px] inline-flex items-center gap-1 px-2 text-xs font-medium text-ink hover:underline transition cursor-pointer disabled:opacity-50"
+                          title="Télécharger l'imprimé TVA en PDF"
+                        >
+                          {exportingVatId === d.id ? (
+                            <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />
+                          ) : (
+                            <Download className="w-3.5 h-3.5 text-muted" aria-hidden="true" />
+                          )}
+                          <span>PDF</span>
+                        </button>
+
+                        <button
+                          type="button"
                           onClick={() => setSelectedDeclaration(d)}
-                          className="inline-flex items-center gap-1 text-xs font-medium text-muted hover:text-ink hover:underline transition cursor-pointer"
+                          className="min-h-[44px] inline-flex items-center gap-1 text-xs font-medium text-muted hover:text-ink hover:underline transition cursor-pointer"
                           title="Voir le détail de la déclaration"
                         >
                           <span>Voir le détail</span>
@@ -749,11 +811,26 @@ export const TVA = () => {
             </div>
           )}
 
-          <DialogFooter className="pt-2">
+          <DialogFooter className="pt-2 flex flex-wrap gap-2">
+            {selectedDeclaration && (
+              <button
+                type="button"
+                disabled={exportingVatId === selectedDeclaration.id}
+                onClick={() => void handleDownloadVatPdf(selectedDeclaration.id)}
+                className="min-h-[44px] inline-flex items-center gap-1.5 px-4 py-2 bg-primary text-ink border border-ink/20 rounded text-xs font-semibold hover:bg-primary/90 transition cursor-pointer disabled:opacity-50"
+              >
+                {exportingVatId === selectedDeclaration.id ? (
+                  <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />
+                ) : (
+                  <Download className="w-3.5 h-3.5" aria-hidden="true" />
+                )}
+                <span>Télécharger PDF</span>
+              </button>
+            )}
             <button
               type="button"
               onClick={() => setSelectedDeclaration(null)}
-              className="px-4 py-2 border border-border rounded text-xs font-semibold text-ink hover:bg-background-secondary transition cursor-pointer"
+              className="min-h-[44px] px-4 py-2 border border-border rounded text-xs font-semibold text-ink hover:bg-background-secondary transition cursor-pointer"
             >
               Fermer
             </button>

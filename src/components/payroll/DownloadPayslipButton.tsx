@@ -3,7 +3,6 @@
 import { useState } from "react";
 import { Download, Loader2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { fetcher } from "@/lib/fetcher";
 import { toast } from "sonner";
 
 export const DownloadPayslipButton = ({
@@ -26,37 +25,22 @@ export const DownloadPayslipButton = ({
     setLoading(true);
 
     try {
-      // 1. Fetch payslip data + company in parallel
-      // Note: fetcher() already unwraps json.data from ApiResponse envelope
-      const [payslip, company] = await Promise.all([
-        fetcher(`/api/payroll/payslips/${payslipId}`),
-        fetcher(`/api/company`),
-      ]);
-
-      if (!payslip || !company) {
-        throw new Error("Données incomplètes");
+      const res = await fetch(`/api/payroll/payslips/${payslipId}/pdf`, {
+        credentials: "include",
+      });
+      if (!res.ok) {
+        const json = await res.json().catch(() => null);
+        throw new Error(json?.error || "Impossible de générer le bulletin PDF.");
       }
 
-      // 2. Dynamically import React-PDF to avoid SSR issues
-      const { pdf } = await import("@react-pdf/renderer");
-      const { PayslipPDF } = await import("@/lib/pdf-templates/PayslipPDF");
-
-      // 3. Generate PDF Blob
-      const doc = <PayslipPDF payslip={payslip} company={company} />;
-      const asPdf = pdf();
-      asPdf.updateContainer(doc);
-
-      const blob = await asPdf.toBlob();
+      const blob = await res.blob();
       const url = URL.createObjectURL(blob);
-
-      // 4. Trigger download
-      const monthLabel = new Date(payslip.year, payslip.month - 1)
-        .toLocaleDateString("fr-FR", { month: "long", year: "numeric" })
-        .replace(" ", "-");
-
-      const fileName = employeeName
-        ? `bulletin-${employeeName.replace(/\s+/g, "-")}-${monthLabel}.pdf`
-        : `bulletin-paie-${monthLabel}.pdf`;
+      const slug = (employeeName || "salarie")
+        .toLowerCase()
+        .replace(/[^a-z0-9-]+/g, "-");
+      const fileName = period
+        ? `bulletin-${slug}-${period.replace(/\s+/g, "-")}.pdf`
+        : `bulletin-${slug}.pdf`;
 
       const link = document.createElement("a");
       link.href = url;
@@ -64,13 +48,11 @@ export const DownloadPayslipButton = ({
       document.body.appendChild(link);
       link.click();
       document.body.removeChild(link);
-
       setTimeout(() => URL.revokeObjectURL(url), 100);
 
-      toast.success("Bulletin téléchargé");
+      toast.success("Bulletin de paie PDF téléchargé.");
     } catch (err: any) {
-      console.error(err);
-      toast.error("Échec de la génération du bulletin PDF");
+      toast.error(err?.message || "Échec du téléchargement du bulletin PDF.");
     } finally {
       setLoading(false);
     }
@@ -78,17 +60,18 @@ export const DownloadPayslipButton = ({
 
   return (
     <Button
+      type="button"
       variant={variant}
       size="icon"
-      className={className || "h-8 w-8"}
+      className={className || "min-h-[44px] min-w-[44px]"}
       onClick={handleDownload}
       disabled={loading}
-      title="Télécharger le bulletin"
+      title="Télécharger le bulletin en PDF"
     >
       {loading ? (
-        <Loader2 className="h-4 w-4 animate-spin text-muted-foreground" />
+        <Loader2 className="h-4 w-4 animate-spin text-muted" aria-hidden="true" />
       ) : (
-        <Download className="h-4 w-4" />
+        <Download className="h-4 w-4" aria-hidden="true" />
       )}
     </Button>
   );

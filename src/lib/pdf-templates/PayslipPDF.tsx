@@ -1,186 +1,251 @@
-import React from 'react';
-import { Page, Text, View, Document, StyleSheet } from '@react-pdf/renderer';
-import { formatCFA_simple } from '@/lib/pdf-templates/pdf-utils';
+import React from "react";
+import { Document, Page, Text, View, StyleSheet } from "@react-pdf/renderer";
+import { formatCFA_simple } from "@/lib/pdf-templates/pdf-utils";
 
 const styles = StyleSheet.create({
-  page: { padding: 40, fontFamily: 'Helvetica', fontSize: 10, color: '#1f2937' },
-  header: { flexDirection: 'row', justifyContent: 'space-between', borderBottomWidth: 2, borderBottomColor: '#2563eb', paddingBottom: 20, marginBottom: 30 },
-  companyBlock: { width: '50%' },
-  companyName: { fontSize: 24, fontWeight: 'bold', color: '#1e3a8a', marginBottom: 5 },
-  companyText: { fontSize: 9, color: '#4b5563', marginBottom: 2 },
-  
-  titleBlock: { width: '50%', alignItems: 'flex-end' },
-  title: { fontSize: 22, fontWeight: 'bold', color: '#2563eb', textTransform: 'uppercase', marginBottom: 5 },
-  periodText: { fontSize: 12, color: '#6b7280', marginBottom: 15 },
-  
-  employeeSection: { marginBottom: 30, padding: 15, backgroundColor: '#f3f4f6', borderRadius: 4, width: '100%', flexDirection: 'row' },
-  employeeLeft: { width: '50%' },
-  employeeRight: { width: '50%', alignItems: 'flex-end' },
-  employeeName: { fontSize: 14, fontWeight: 'bold', color: '#111827', marginBottom: 3 },
-  employeeText: { fontSize: 10, color: '#374151', marginBottom: 2 },
-  employeeLabel: { fontSize: 8, color: '#6b7280', textTransform: 'uppercase' },
-
-  table: { width: '100%', marginBottom: 20 },
-  tableHeader: { flexDirection: 'row', backgroundColor: '#1e3a8a', padding: 8, borderRadius: 4 },
-  thDesc: { flex: 4, color: '#ffffff', fontSize: 9, fontWeight: 'bold' },
-  thBase: { flex: 2, color: '#ffffff', fontSize: 9, fontWeight: 'bold', textAlign: 'right' },
-  thRate: { flex: 2, color: '#ffffff', fontSize: 9, fontWeight: 'bold', textAlign: 'right' },
-  thAmount: { flex: 2, color: '#ffffff', fontSize: 9, fontWeight: 'bold', textAlign: 'right' },
-  
-  tableRow: { flexDirection: 'row', borderBottomWidth: 1, borderBottomColor: '#e5e7eb', padding: 8, paddingVertical: 10 },
-  tableRowHighlight: { flexDirection: 'row', borderBottomWidth: 1, borderBottomColor: '#e5e7eb', padding: 8, paddingVertical: 10, backgroundColor: '#f9fafb' },
-  tdDesc: { flex: 4, fontSize: 9, color: '#1f2937' },
-  tdDescBold: { flex: 4, fontSize: 9, fontWeight: 'bold', color: '#111827' },
-  tdBase: { flex: 2, fontSize: 9, color: '#4b5563', textAlign: 'right' },
-  tdRate: { flex: 2, fontSize: 9, color: '#4b5563', textAlign: 'right' },
-  tdAmount: { flex: 2, fontSize: 9, color: '#1f2937', textAlign: 'right' },
-  tdAmountBold: { flex: 2, fontSize: 9, fontWeight: 'bold', color: '#111827', textAlign: 'right' },
-
-  sectionTitle: { fontSize: 11, fontWeight: 'bold', color: '#1e3a8a', marginTop: 10, marginBottom: 5, paddingLeft: 8 },
-
-  summaryBlock: { width: '100%', alignItems: 'flex-end', marginTop: 20 },
-  summaryBox: { width: '40%' },
-  summaryRow: { flexDirection: 'row', justifyContent: 'space-between', paddingVertical: 6, borderBottomWidth: 1, borderBottomColor: '#f3f4f6' },
-  summaryLabel: { fontSize: 9, color: '#6b7280' },
-  summaryValue: { fontSize: 10, color: '#1f2937', fontWeight: 'bold' },
-  
-  grandTotalRow: { flexDirection: 'row', justifyContent: 'space-between', paddingVertical: 10, backgroundColor: '#f8fafc', borderTopWidth: 2, borderTopColor: '#2563eb', marginTop: 5 },
-  grandTotalLabel: { fontSize: 12, color: '#1e3a8a', fontWeight: 'bold', paddingLeft: 10 },
-  grandTotalValue: { fontSize: 14, color: '#2563eb', fontWeight: 'bold', paddingRight: 10 },
-
-  footer: { position: 'absolute', bottom: 30, left: 40, right: 40, textAlign: 'center' },
-  footerText: { fontSize: 8, color: '#9ca3af', marginBottom: 2 }
+  page: {
+    padding: 36,
+    fontFamily: "Helvetica",
+    fontSize: 9.5,
+    color: "#332E29",
+    backgroundColor: "#FFFFFF",
+  },
+  header: {
+    flexDirection: "row",
+    justifyContent: "space-between",
+    borderBottomWidth: 2,
+    borderBottomColor: "#332E29",
+    paddingBottom: 14,
+    marginBottom: 18,
+  },
+  companyName: { fontSize: 16, fontWeight: "bold", color: "#332E29", marginBottom: 4 },
+  muted: { fontSize: 8.5, color: "#8A857D", marginBottom: 2 },
+  titleBox: { alignItems: "flex-end" },
+  title: { fontSize: 16, fontWeight: "bold", color: "#332E29" },
+  periodBadge: {
+    marginTop: 5,
+    backgroundColor: "#FFD946",
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+    fontSize: 9,
+    fontWeight: "bold",
+    color: "#332E29",
+  },
+  empBox: {
+    flexDirection: "row",
+    justifyContent: "space-between",
+    backgroundColor: "#F5F4F2",
+    borderWidth: 1,
+    borderColor: "#D8D5D0",
+    padding: 12,
+    marginBottom: 18,
+  },
+  empCol: { width: "48%" },
+  empName: { fontSize: 12, fontWeight: "bold", color: "#332E29", marginBottom: 4 },
+  empLine: { fontSize: 8.5, color: "#332E29", marginBottom: 2 },
+  table: { borderWidth: 1, borderColor: "#D8D5D0", marginBottom: 18 },
+  tHead: {
+    flexDirection: "row",
+    backgroundColor: "#332E29",
+    paddingVertical: 7,
+    paddingHorizontal: 8,
+  },
+  thDesc: { flex: 4, color: "#FFFFFF", fontSize: 8.5, fontWeight: "bold" },
+  thNum: { flex: 2, color: "#FFFFFF", fontSize: 8.5, fontWeight: "bold", textAlign: "right" },
+  row: {
+    flexDirection: "row",
+    paddingVertical: 7,
+    paddingHorizontal: 8,
+    borderBottomWidth: 0.5,
+    borderBottomColor: "#D8D5D0",
+  },
+  rowAlt: {
+    flexDirection: "row",
+    paddingVertical: 7,
+    paddingHorizontal: 8,
+    backgroundColor: "#F5F4F2",
+    borderBottomWidth: 0.5,
+    borderBottomColor: "#D8D5D0",
+  },
+  tdDesc: { flex: 4, fontSize: 9, color: "#332E29" },
+  tdNum: { flex: 2, fontSize: 9, fontFamily: "Courier", color: "#332E29", textAlign: "right" },
+  sectionBar: {
+    paddingVertical: 5,
+    paddingHorizontal: 8,
+    backgroundColor: "#F5F4F2",
+    borderBottomWidth: 1,
+    borderBottomColor: "#D8D5D0",
+    fontSize: 8.5,
+    fontWeight: "bold",
+    color: "#332E29",
+  },
+  summaryWrap: { alignItems: "flex-end", marginTop: 6 },
+  summaryBox: { width: "52%", borderWidth: 1, borderColor: "#D8D5D0" },
+  sumRow: {
+    flexDirection: "row",
+    justifyContent: "space-between",
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    borderBottomWidth: 0.5,
+    borderBottomColor: "#D8D5D0",
+  },
+  netRow: {
+    flexDirection: "row",
+    justifyContent: "space-between",
+    paddingHorizontal: 10,
+    paddingVertical: 9,
+    backgroundColor: "#FFD946",
+  },
+  netLabel: { fontSize: 11, fontWeight: "bold", color: "#332E29" },
+  netVal: { fontSize: 12, fontFamily: "Courier", fontWeight: "bold", color: "#332E29" },
+  footer: {
+    position: "absolute",
+    bottom: 24,
+    left: 36,
+    right: 36,
+    borderTopWidth: 0.5,
+    borderTopColor: "#D8D5D0",
+    paddingTop: 6,
+    textAlign: "center",
+  },
+  footerText: { fontSize: 7.5, color: "#8A857D" },
 });
 
-export const PayslipPDF = ({ payslip, company }: { payslip: any, company: any }) => {
-  const monthName = new Date(payslip.year, payslip.month - 1).toLocaleDateString('fr-FR', { month: 'long', year: 'numeric' });
-  const emp = payslip.employee;
+export const PayslipPDF = ({ payslip, company }: { payslip: any; company: any }) => {
+  const monthName = new Date(payslip.year, payslip.month - 1).toLocaleDateString("fr-FR", {
+    month: "long",
+    year: "numeric",
+  });
+  const emp = payslip.employee || {};
+  const lines: any[] = Array.isArray(payslip.lines) ? payslip.lines : [];
+  const earnings = lines.filter((l) => l.type === "earning");
+  const deductions = lines.filter((l) => l.type === "deduction" || l.type === "tax");
+  const employerContribs = lines.filter((l) => l.type === "employer_contribution");
+  const totalDeductions = deductions.reduce((s, d) => s + Number(d.amount || 0), 0);
 
   return (
     <Document>
       <Page size="A4" style={styles.page}>
-        
-        {/* HEADER */}
         <View style={styles.header}>
-          <View style={styles.companyBlock}>
-            <Text style={styles.companyName}>{company?.name || 'Mon Entreprise'}</Text>
-            {company?.address ? <Text style={styles.companyText}>{company.address}</Text> : null}
-            {company?.city ? <Text style={styles.companyText}>{company.city}</Text> : null}
-            {company?.ifu ? <Text style={styles.companyText}>{`IFU: ${company.ifu}`}</Text> : null}
+          <View>
+            <Text style={styles.companyName}>{company?.name || "Entreprise"}</Text>
+            {company?.address ? <Text style={styles.muted}>{company.address}</Text> : null}
+            {company?.city ? <Text style={styles.muted}>{company.city}</Text> : null}
+            {company?.ifu ? <Text style={styles.muted}>{`IFU : ${company.ifu}`}</Text> : null}
+            {company?.rccm ? <Text style={styles.muted}>{`RCCM : ${company.rccm}`}</Text> : null}
           </View>
-          
-          <View style={styles.titleBlock}>
+          <View style={styles.titleBox}>
             <Text style={styles.title}>BULLETIN DE PAIE</Text>
-            <Text style={styles.periodText}>{`Période : ${monthName}`}</Text>
+            <Text style={styles.periodBadge}>{`Periode : ${monthName}`}</Text>
           </View>
         </View>
 
-        {/* EMPLOYEE INFO */}
-        <View style={styles.employeeSection}>
-          <View style={styles.employeeLeft}>
-            <Text style={styles.employeeLabel}>Salarié</Text>
-            <Text style={styles.employeeName}>{emp.first_name} {emp.last_name}</Text>
-            <Text style={styles.employeeText}>{emp.address || 'Adresse non renseignée'}</Text>
-            {emp.city ? <Text style={styles.employeeText}>{emp.city}</Text> : null}
+        <View style={styles.empBox}>
+          <View style={styles.empCol}>
+            <Text style={styles.muted}>SALARIE</Text>
+            <Text style={styles.empName}>{`${emp.first_name || ""} ${emp.last_name || ""}`.trim() || "Salarie"}</Text>
+            {emp.address ? <Text style={styles.empLine}>{emp.address}</Text> : null}
+            {emp.city ? <Text style={styles.empLine}>{emp.city}</Text> : null}
+            <Text style={styles.empLine}>
+              {`N° CNSS : ${emp.social_security_number || "Non renseigne"}`}
+            </Text>
           </View>
-          <View style={styles.employeeRight}>
-            <Text style={styles.employeeText}>Poste : {emp.position}</Text>
-            <Text style={styles.employeeText}>Type de contrat : {emp.contract_type}</Text>
-            <Text style={styles.employeeText}>Date d'embauche : {emp.hire_date ? new Date(emp.hire_date).toLocaleDateString('fr-FR') : '-'}</Text>
-            <Text style={styles.employeeText}>Situation : {emp.marital_status || '-'} ({emp.children_count || 0} enfant(s))</Text>
+          <View style={styles.empCol}>
+            <Text style={styles.empLine}>{`Poste : ${emp.position || "-"}`}</Text>
+            {emp.department ? <Text style={styles.empLine}>{`Service : ${emp.department}`}</Text> : null}
+            <Text style={styles.empLine}>{`Contrat : ${emp.contract_type || "-"}`}</Text>
+            <Text style={styles.empLine}>
+              {`Embauche : ${emp.hire_date ? new Date(emp.hire_date).toLocaleDateString("fr-FR") : "-"}`}
+            </Text>
           </View>
         </View>
 
-        {/* PAYROLL ELEMENTS TABLE */}
         <View style={styles.table}>
-          <View style={styles.tableHeader}>
-            <Text style={styles.thDesc}>Désignation</Text>
-            <Text style={styles.thBase}>Base</Text>
-            <Text style={styles.thRate}>Taux</Text>
-            <Text style={styles.thAmount}>Montant</Text>
+          <View style={styles.tHead}>
+            <Text style={styles.thDesc}>Designation</Text>
+            <Text style={styles.thNum}>Base</Text>
+            <Text style={styles.thNum}>Taux</Text>
+            <Text style={styles.thNum}>Montant</Text>
           </View>
-          
-          <View style={styles.tableRowHighlight}>
-            <Text style={styles.tdDescBold}>Salaire de base</Text>
-            <Text style={styles.tdBase}></Text>
-            <Text style={styles.tdRate}></Text>
-            <Text style={styles.tdAmountBold}>{formatCFA_simple(payslip.base_salary)}</Text>
-          </View>
-          
-          {/* EARNINGS (Primes & Indemnités) */}
-          {payslip.lines?.filter((l: any) => l.type === 'earning').length > 0 && (
-            <>
-              {payslip.lines.filter((l: any) => l.type === 'earning').map((e: any, i: number) => (
-                <View key={`earn-${i}`} style={styles.tableRow}>
-                  <Text style={styles.tdDesc}>{e.label}</Text>
-                  <Text style={styles.tdBase}></Text>
-                  <Text style={styles.tdRate}></Text>
-                  <Text style={styles.tdAmountBold}>{formatCFA_simple(e.amount)}</Text>
-                </View>
-              ))}
-              <View style={styles.tableRowHighlight}>
-                <Text style={styles.tdDescBold}>Salaire Brut</Text>
-                <Text style={styles.tdBase}></Text>
-                <Text style={styles.tdRate}></Text>
-                <Text style={styles.tdAmountBold}>{formatCFA_simple(payslip.gross_salary)}</Text>
-              </View>
-            </>
-          )}
 
-          {/* DEDUCTIONS & TAXES */}
-          {payslip.lines?.filter((l: any) => l.type === 'deduction' || l.type === 'tax').length > 0 && (
+          <View style={styles.rowAlt}>
+            <Text style={{ ...styles.tdDesc, fontWeight: "bold" }}>Salaire de base</Text>
+            <Text style={styles.tdNum}>-</Text>
+            <Text style={styles.tdNum}>-</Text>
+            <Text style={{ ...styles.tdNum, fontWeight: "bold" }}>{formatCFA_simple(payslip.base_salary)}</Text>
+          </View>
+
+          {earnings.map((e, i) => (
+            <View key={`earn-${i}`} style={styles.row}>
+              <Text style={styles.tdDesc}>{e.label}</Text>
+              <Text style={styles.tdNum}>-</Text>
+              <Text style={styles.tdNum}>-</Text>
+              <Text style={styles.tdNum}>{formatCFA_simple(e.amount)}</Text>
+            </View>
+          ))}
+
+          <View style={styles.rowAlt}>
+            <Text style={{ ...styles.tdDesc, fontWeight: "bold" }}>Salaire brut total</Text>
+            <Text style={styles.tdNum}>-</Text>
+            <Text style={styles.tdNum}>-</Text>
+            <Text style={{ ...styles.tdNum, fontWeight: "bold" }}>{formatCFA_simple(payslip.gross_salary)}</Text>
+          </View>
+
+          {deductions.length > 0 ? (
             <>
-              <Text style={styles.sectionTitle}>Retenues Salariales & Impôts</Text>
-              {payslip.lines.filter((l: any) => l.type === 'deduction' || l.type === 'tax').map((d: any, i: number) => (
-                <View key={`ded-${i}`} style={styles.tableRow}>
+              <Text style={styles.sectionBar}>Retenues salariales et impots (CNSS, IPTS)</Text>
+              {deductions.map((d, i) => (
+                <View key={`ded-${i}`} style={styles.row}>
                   <Text style={styles.tdDesc}>{d.label}</Text>
-                  <Text style={styles.tdBase}>{d.base ? formatCFA_simple(d.base) : '-'}</Text>
-                  <Text style={styles.tdRate}>{d.rate ? `${(Number(d.rate) * 100).toFixed(2)}%` : '-'}</Text>
-                  <Text style={styles.tdAmount}>- {formatCFA_simple(d.amount)}</Text>
+                  <Text style={styles.tdNum}>{d.base ? formatCFA_simple(d.base) : "-"}</Text>
+                  <Text style={styles.tdNum}>{d.rate ? `${(Number(d.rate) * 100).toFixed(2)} %` : "-"}</Text>
+                  <Text style={styles.tdNum}>{`- ${formatCFA_simple(d.amount)}`}</Text>
                 </View>
               ))}
             </>
-          )}
+          ) : null}
 
-          {/* CONTRIBUTIONS */}
-          {payslip.lines?.filter((l: any) => l.type === 'employer_contribution').length > 0 && (
+          {employerContribs.length > 0 ? (
             <>
-              <Text style={styles.sectionTitle}>Charges Patronales (Pour information)</Text>
-              {payslip.lines.filter((l: any) => l.type === 'employer_contribution').map((c: any, i: number) => (
-                <View key={`con-${i}`} style={styles.tableRow}>
+              <Text style={styles.sectionBar}>Charges patronales (pour information)</Text>
+              {employerContribs.map((c, i) => (
+                <View key={`con-${i}`} style={styles.row}>
                   <Text style={styles.tdDesc}>{c.label}</Text>
-                  <Text style={styles.tdBase}>{c.base ? formatCFA_simple(c.base) : '-'}</Text>
-                  <Text style={styles.tdRate}>{c.rate ? `${(Number(c.rate) * 100).toFixed(2)}%` : '-'}</Text>
-                  <Text style={styles.tdAmount}>{formatCFA_simple(c.amount)}</Text>
+                  <Text style={styles.tdNum}>{c.base ? formatCFA_simple(c.base) : "-"}</Text>
+                  <Text style={styles.tdNum}>{c.rate ? `${(Number(c.rate) * 100).toFixed(2)} %` : "-"}</Text>
+                  <Text style={styles.tdNum}>{formatCFA_simple(c.amount)}</Text>
                 </View>
               ))}
             </>
-          )}
-
+          ) : null}
         </View>
 
-        {/* TOTALS */}
-        <View style={styles.summaryBlock}>
+        <View style={styles.summaryWrap}>
           <View style={styles.summaryBox}>
-            <View style={styles.summaryRow}>
-              <Text style={styles.summaryLabel}>Total Retenues</Text>
-              <Text style={styles.summaryValue}>
-                {formatCFA_simple(payslip.lines?.filter((l: any) => l.type === 'deduction' || l.type === 'tax').reduce((acc: number, d: any) => acc + Number(d.amount), 0) || 0)}
+            <View style={styles.sumRow}>
+              <Text style={{ fontSize: 9, color: "#8A857D" }}>Total retenues salariales</Text>
+              <Text style={{ fontSize: 9.5, fontFamily: "Courier", fontWeight: "bold" }}>
+                {formatCFA_simple(totalDeductions)}
               </Text>
             </View>
-            <View style={styles.grandTotalRow}>
-              <Text style={styles.grandTotalLabel}>NET À PAYER</Text>
-              <Text style={styles.grandTotalValue}>{formatCFA_simple(payslip.net_salary)}</Text>
+            <View style={styles.sumRow}>
+              <Text style={{ fontSize: 9, color: "#8A857D" }}>Cout total employeur</Text>
+              <Text style={{ fontSize: 9.5, fontFamily: "Courier", fontWeight: "bold" }}>
+                {formatCFA_simple(payslip.employer_cost)}
+              </Text>
+            </View>
+            <View style={styles.netRow}>
+              <Text style={styles.netLabel}>NET A PAYER</Text>
+              <Text style={styles.netVal}>{formatCFA_simple(payslip.net_salary)}</Text>
             </View>
           </View>
         </View>
 
-        {/* FOOTER */}
         <View style={styles.footer}>
-          <Text style={styles.footerText}>Dans votre intérêt et pour vous aider à faire valoir vos droits, conservez ce bulletin de paie sans limitation de durée.</Text>
-          <Text style={styles.footerText}>Document généré électroniquement par Brightbook Studio</Text>
+          <Text style={styles.footerText}>
+            Conservez ce bulletin de paie sans limitation de duree. Document edite via Ceilow (Republique du Benin).
+          </Text>
         </View>
-        
       </Page>
     </Document>
   );

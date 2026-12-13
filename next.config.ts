@@ -2,7 +2,7 @@ import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
   reactStrictMode: true,
-  serverExternalPackages: ["pdfjs-dist", "tesseract.js", "pg", "ioredis", "@react-pdf/renderer"],
+  serverExternalPackages: ["pdfjs-dist", "tesseract.js", "sharp", "pg", "ioredis", "@react-pdf/renderer"],
   async headers() {
     return [
       {

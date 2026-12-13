@@ -53,6 +53,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { useDebounce } from "@/hooks/use-debounce";
 import { InvoiceModal } from "@/components/invoices/InvoiceModal";
 import { DownloadPdfButton } from "@/components/invoices/DownloadPdfButton";
+import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { InvoicePdfPreviewModal } from "@/components/invoices/InvoicePdfPreviewModal";
 import { PermissionGate } from "@/components/PermissionGate";
 import { StatsCard } from "@/components/ui/stats-card";
@@ -102,6 +103,8 @@ export const Facturation = () => {
   const [emailMessage, setEmailMessage] = useState("");
   const [sendingEmail, setSendingEmail] = useState(false);
   const [isCopiedCode, setIsCopiedCode] = useState(false);
+  const [deleteTargetInvoice, setDeleteTargetInvoice] = useState<{ id: string; reference: string } | null>(null);
+  const [isDeletingInvoice, setIsDeletingInvoice] = useState(false);
 
   useEffect(() => {
     setPreferredPrintFormatState(getPreferredPrintFormat());
@@ -1159,19 +1162,12 @@ export const Facturation = () => {
                                 <>
                                   <DropdownMenuSeparator />
                                   <DropdownMenuItem
-                                    onClick={async () => {
-                                      if (confirm(`Supprimer le document ${inv.reference} ?`)) {
-                                        const res = await fetch(`/api/invoices/${inv.id}`, {
-                                          method: "DELETE",
-                                          credentials: "include",
-                                        });
-                                        if (res.ok) {
-                                          toast.success("Document supprimé");
-                                          queryClient.invalidateQueries({ queryKey: ["invoices"] });
-                                          queryClient.invalidateQueries({ queryKey: ["invoice-stats"] });
-                                        }
-                                      }
-                                    }}
+                                    onClick={() =>
+                                      setDeleteTargetInvoice({
+                                        id: inv.id,
+                                        reference: inv.reference,
+                                      })
+                                    }
                                     className="text-xs text-error cursor-pointer"
                                   >
                                     <Trash2 className="w-3.5 h-3.5 mr-2 text-error" />
@@ -1921,6 +1917,41 @@ export const Facturation = () => {
           </form>
         </DialogContent>
       </Dialog>
+
+      <ConfirmDialog
+        open={Boolean(deleteTargetInvoice)}
+        onOpenChange={(open) => {
+          if (!open) setDeleteTargetInvoice(null);
+        }}
+        title="Supprimer ce document brouillon"
+        description={`Le document ${deleteTargetInvoice?.reference || ""} sera supprimé définitivement.`}
+        confirmLabel="Supprimer"
+        variant="destructive"
+        isLoading={isDeletingInvoice}
+        onConfirm={async () => {
+          if (!deleteTargetInvoice) return;
+          setIsDeletingInvoice(true);
+          try {
+            const res = await fetch(`/api/invoices/${deleteTargetInvoice.id}`, {
+              method: "DELETE",
+              credentials: "include",
+            });
+            if (res.ok) {
+              toast.success("Document supprimé");
+              queryClient.invalidateQueries({ queryKey: ["invoices"] });
+              queryClient.invalidateQueries({ queryKey: ["invoice-stats"] });
+              setDeleteTargetInvoice(null);
+            } else {
+              const json = await res.json().catch(() => null);
+              toast.error(json?.error || "Impossible de supprimer ce document");
+            }
+          } catch {
+            toast.error("Erreur réseau lors de la suppression");
+          } finally {
+            setIsDeletingInvoice(false);
+          }
+        }}
+      />
     </div>
   );
 };

@@ -81,12 +81,27 @@ export async function processOCR(
       }
     }
 
-    // 3. Si aucun texte extrait ou format image, passer par Tesseract OCR
+    // 3. Si aucun texte extrait ou format image, prétraitement Sharp + Tesseract OCR
     if (!text || text.trim().length === 0) {
+      let ocrBuffer: Buffer = buffer;
+      if (!isPdf) {
+        try {
+          const sharpModule = await import("sharp");
+          const sharp = sharpModule.default;
+          const meta = await sharp(buffer).metadata();
+          let pipeline = sharp(buffer).rotate();
+          if (meta.width && meta.width < 1600) {
+            pipeline = pipeline.resize({ width: 1800, withoutEnlargement: false });
+          }
+          ocrBuffer = await pipeline.grayscale().normalize().sharpen().toBuffer();
+        } catch {
+          ocrBuffer = buffer;
+        }
+      }
       try {
         const {
           data: { text: tesseractText },
-        } = await Tesseract.recognize(buffer, "fra+eng");
+        } = await Tesseract.recognize(ocrBuffer, "fra+eng");
         text = tesseractText;
       } catch (tessErr) {
         console.warn("[OCR] Tesseract n'a pas pu traiter l'image :", tessErr);

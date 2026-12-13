@@ -2,6 +2,16 @@
 
 Ce document trace l'historique continu des actions, décisions techniques et orientations du projet Ceilow (SaaS comptable, fiscal et social Bénin / SYSCOHADA).
 
+### 2026-12-13 : Exports DSF (PDF/Excel), Paie (PDF serveur + CNSS/IPTS), TVA (PDF), `ConfirmDialog` et OCR `sharp`
+- **Ce qui a été fait** :
+  - **Dépendances & OCR** : installation de `sharp` (`0.35.6`) et `exceljs` (`4.4.0`) dans [`package.json`](file:///e:/Comptia/package.json), ajout de `"sharp"` à `serverExternalPackages` dans [`next.config.ts`](file:///e:/Comptia/next.config.ts) (suppression du warning build), et prétraitement d'image `sharp` (EXIF `rotate`, mise à l'échelle, `grayscale`, `normalize`, `sharpen`) avant Tesseract dans [`src/lib/ocr.ts`](file:///e:/Comptia/src/lib/ocr.ts).
+  - **Moteur PDF serveur partagé** : extraction de `renderReactPdfToBuffer()` dans [`src/lib/services/pdf.service.ts`](file:///e:/Comptia/src/lib/services/pdf.service.ts) pour contourner de façon uniforme le conflit de symbole React 19 / `@react-pdf/renderer`.
+  - **Export DSF (PDF & `.xlsx`)** : création de [`DsfPDF.tsx`](file:///e:/Comptia/src/lib/pdf-templates/DsfPDF.tsx) et [`GET /api/reporting/dsf/export`](file:///e:/Comptia/src/app/api/reporting/dsf/export/route.ts) (Bilan, SIG, TAFIRE avec journalisation `EXPORT`), et boutons dédiés dans [`Reporting.tsx`](file:///e:/Comptia/src/views/Reporting.tsx).
+  - **Paie (Bulletin PDF serveur & Exports CNSS/IPTS)** : mise à jour de [`PayslipPDF.tsx`](file:///e:/Comptia/src/lib/pdf-templates/PayslipPDF.tsx) aux couleurs et champs réels Ceilow, création de [`GET /api/payroll/payslips/[id]/pdf`](file:///e:/Comptia/src/app/api/payroll/payslips/%5Bid%5D/pdf/route.ts) et [`GET /api/payroll/exports`](file:///e:/Comptia/src/app/api/payroll/exports/route.ts) (`cnss` et `ipts` en `.xlsx`/`.csv`), basculement de [`DownloadPayslipButton.tsx`](file:///e:/Comptia/src/components/payroll/DownloadPayslipButton.tsx) sur la route serveur, et boutons d'export dans [`Paie.tsx`](file:///e:/Comptia/src/views/Paie.tsx).
+  - **TVA (Imprimé DGI PDF)** : création de [`VatDeclarationPDF.tsx`](file:///e:/Comptia/src/lib/pdf-templates/VatDeclarationPDF.tsx), [`GET /api/vat/declarations/[id]/pdf`](file:///e:/Comptia/src/app/api/vat/declarations/%5Bid%5D/pdf/route.ts) et [`GET /api/vat/preview/pdf`](file:///e:/Comptia/src/app/api/vat/preview/pdf/route.ts), et boutons d'export dans [`TVA.tsx`](file:///e:/Comptia/src/views/TVA.tsx).
+  - **Modale de confirmation accessible** : création de [`ConfirmDialog`](file:///e:/Comptia/src/components/ui/confirm-dialog.tsx) basée sur Radix `AlertDialog` et remplacement de tous les `confirm()` / `window.confirm()` natifs dans [`Comptabilite.tsx`](file:///e:/Comptia/src/views/Comptabilite.tsx), [`Documents.tsx`](file:///e:/Comptia/src/views/Documents.tsx), [`Facturation.tsx`](file:///e:/Comptia/src/views/Facturation.tsx) et [`ThirdParties.tsx`](file:///e:/Comptia/src/views/ThirdParties.tsx).
+- **Vérifications** : `0` occurrence de `confirm(` dans `src/views/*.tsx`, `npx tsc --noEmit` (code `0`), `pnpm build` (code `0`, `193/193` pages générées, zéro warning `sharp`).
+
 ### 2026-12-13 : Correctifs API v1 / Webhooks temps réel, OpenAPI 3.1 complet, `/developers` enrichi, fiabilisation SaaS et libellé secteur `/demo`
 - **Ce qui a été fait** :
   - **API v1 & Webhooks temps réel** :

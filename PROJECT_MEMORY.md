@@ -2,6 +2,21 @@
 
 Ce document trace l'historique continu des actions, décisions techniques et orientations du projet Ceilow (SaaS comptable, fiscal et social Bénin / SYSCOHADA).
 
+### 2026-12-13 : `/speckit-plan` de `003-api-billing-access` (plan, recherche, modèle de données, contrats, guide de validation)
+- **Ce qui a été fait** :
+  - Intégration de la règle partenaire Option A (`FR-021`) dans [`spec.md`](file:///e:/Comptia/specs/003-api-billing-access/spec.md) : essai de 7 jours unique rattaché à la première clé du partenaire, nouvel établissement ajouté hors fenêtre avec clé immédiate sans validation ni nouvel essai, preuve de paiement vérifiée ensuite et révocation individuelle possible.
+  - Création de [`plan.md`](file:///e:/Comptia/specs/003-api-billing-access/plan.md), [`research.md`](file:///e:/Comptia/specs/003-api-billing-access/research.md), [`data-model.md`](file:///e:/Comptia/specs/003-api-billing-access/data-model.md), [`contracts/api-contracts.md`](file:///e:/Comptia/specs/003-api-billing-access/contracts/api-contracts.md) et [`quickstart.md`](file:///e:/Comptia/specs/003-api-billing-access/quickstart.md).
+- **Reste à faire** : `/speckit-analyze` (optionnel) puis `/speckit-implement`.
+  - `/speckit-tasks` exécuté : [`tasks.md`](file:///e:/Comptia/specs/003-api-billing-access/tasks.md) généré (59 tâches, 8 phases).
+
+### 2026-12-13 : Mise à jour spécification `003-api-billing-access` (demande d'accès, tarification par client et supervision)
+- **Ce qui a été fait** :
+  - Mise à jour de [`specs/003-api-billing-access/spec.md`](file:///e:/Comptia/specs/003-api-billing-access/spec.md) et [`checklists/requirements.md`](file:///e:/Comptia/specs/003-api-billing-access/checklists/requirements.md) selon les arbitrages produit : masquage complet des outils dans Intégrations avant autorisation Super-Admin, parcours « Demander l'accès API », tableau détaillé Super-Admin (accepter Sandbox ou Production, rejeter, révoquer à tout moment), configuration par client du forfait mensuel/annuel/quotas, et cockpit complet de supervision API (consommation Option A / Option B, clés, appels, erreurs, webhooks).
+  - Intégration des réponses `Q1: A` (grâce de 3 jours avant suspension automatique Production) et `Q2: A` (module API indépendant avec tarif personnalisable jusqu'à 0 FCFA par le Super-Admin) : checklist `16/16` items validés et démarrage de `/speckit-clarify`.
+  - Ajout de `FR-018` dans [`spec.md`](file:///e:/Comptia/specs/003-api-billing-access/spec.md) : soumission d'un justificatif de paiement API (capture d'écran + référence vers le numéro Mobile Money/compte configuré), vérification visuelle dans Super-Admin avec actions Valider (démarrage/prolongation + arrêt des rappels) ou Refuser avec motif.
+  - Finalisation de [`spec.md`](file:///e:/Comptia/specs/003-api-billing-access/spec.md) avec la décision Sandbox libre sans autorisation + Production verrouillée derrière demande/approbation Super-Admin + `FR-020` (intuitivité non-développeur sans surcharge) et ajout de l'aide explicite sous le champ message de l'e-mail dans [`Facturation.tsx`](file:///e:/Comptia/src/views/Facturation.tsx).
+- **Reste à faire** : Finaliser la session `/speckit-clarify` avant `/speckit-plan`.
+
 ### 2026-12-13 : Libellés allégés, formule e-mail modifiable et contrôle Cloudflare R2
 - **Ce qui a été fait** :
   - [`Facturation.tsx`](file:///e:/Comptia/src/views/Facturation.tsx) : simplification des libellés de boutons/menu (`Imprimer`, `Aperçu` sans parenthèses surchargées) et pré-remplissage modifiable du corps de l'e-mail de facture dès l'ouverture.

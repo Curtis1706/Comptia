@@ -13,7 +13,7 @@
 
 ## Requirement Completeness
 
-- [ ] No [NEEDS CLARIFICATION] markers remain
+- [x] No [NEEDS CLARIFICATION] markers remain
 - [x] Requirements are testable and unambiguous
 - [x] Success criteria are measurable
 - [x] Success criteria are technology-agnostic (no implementation details)
@@ -31,5 +31,5 @@
 
 ## Notes
 
-- Trois marqueurs `[NEEDS CLARIFICATION]` (Q1, Q2, Q3) sont volontairement conservés dans `FR-004`, `FR-008` et `FR-009` pour validation métier avec le porteur produit avant `/speckit-plan`.
-- Une fois les 3 réponses fournies, remplacer les marqueurs dans `spec.md`, cocher `No [NEEDS CLARIFICATION] markers remain` et enchaîner avec `/speckit-plan`.
+- Le choix d'ouverture sur demande approuvée par le Super-Admin (avec masquage total avant approbation, acceptation/rejet/révocation, tarification personnalisable par client et supervision complète) a été intégré directement dans `FR-001` à `FR-006` et `FR-015`.
+- Seuls deux marqueurs `[NEEDS CLARIFICATION]` (`Q1` sur `FR-009` et `Q2` sur `FR-010`) restent à trancher avec le porteur produit avant `/speckit-plan`.

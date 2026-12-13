@@ -1751,6 +1751,10 @@ export const Facturation = () => {
                     placeholder="Ex: Veuillez trouver ci-joint votre document certifié au format PDF."
                     className="w-full p-2.5 rounded-md bg-background border border-border text-xs text-ink focus:outline-none focus:ring-2 focus:ring-primary"
                   />
+                  <p className="text-[11px] text-muted">
+                    Texte pré-rempli et librement modifiable avant l&apos;envoi (précédé de « À l&apos;attention de{" "}
+                    {emailInvoice?.client?.name || "notre client"} »).
+                  </p>
                 </div>
               </div>
             ) : (

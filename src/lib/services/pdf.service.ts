@@ -6,6 +6,14 @@ import { sha256Hex } from "@/lib/crypto";
 import { logger } from "@/lib/observability/logger";
 import { ApiV1DomainError } from "@/lib/api-v1-auth";
 
+export type InvoicePdfFormat = "a4" | "ticket" | "ticket58";
+
+export function parsePdfFormat(raw: string | null | undefined): InvoicePdfFormat {
+  if (raw === "ticket58") return "ticket58";
+  if (raw === "ticket") return "ticket";
+  return "a4";
+}
+
 export class PdfService {
   /**
    * Retourne le Buffer PDF d'une facture ou proforma.
@@ -15,7 +23,7 @@ export class PdfService {
   static async getOrGenerateInvoicePdf(
     companyId: string,
     invoiceId: string,
-    format: "a4" | "ticket" = "a4"
+    format: InvoicePdfFormat = "a4"
   ): Promise<{ buffer: Buffer; sha256: string; filename: string; immutable: boolean }> {
     const invoice = await prisma.invoice.findFirst({
       where: { id: invoiceId, company_id: companyId },
@@ -45,7 +53,11 @@ export class PdfService {
             invoice.company?.mecef_mode_override === "sandbox"
         );
     const filename =
-      format === "ticket" ? `${invoice.reference}-ticket.pdf` : `${invoice.reference}.pdf`;
+      format === "ticket58"
+        ? `${invoice.reference}-ticket-58mm.pdf`
+        : format === "ticket"
+        ? `${invoice.reference}-ticket.pdf`
+        : `${invoice.reference}.pdf`;
     const isConfirmed =
       invoice.mecef_state === "confirmed" || invoice.mecef_status === "normalized";
 

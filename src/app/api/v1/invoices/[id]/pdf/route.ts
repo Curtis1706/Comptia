@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { withApiV1Handler } from "@/lib/api-v1-auth";
-import { PdfService } from "@/lib/services/pdf.service";
+import { PdfService, parsePdfFormat } from "@/lib/services/pdf.service";
 
 export const maxDuration = 60;
 
@@ -10,8 +10,7 @@ export async function GET(req: Request, context: { params: Promise<{ id: string 
     req,
     { requiredScopes: ["invoices:read"], routeName: "/api/v1/invoices/[id]/pdf" },
     async (ctx) => {
-      const formatParam = new URL(req.url).searchParams.get("format");
-      const format: "a4" | "ticket" = formatParam === "ticket" ? "ticket" : "a4";
+      const format = parsePdfFormat(new URL(req.url).searchParams.get("format"));
       const pdf = await PdfService.getOrGenerateInvoicePdf(ctx.companyId, id, format);
       const etag = `"${pdf.sha256}"`;
       const ifNoneMatch = req.headers.get("if-none-match");

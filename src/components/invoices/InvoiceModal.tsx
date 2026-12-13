@@ -47,7 +47,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { toast } from "sonner";
 import { formatCFA } from "@/lib/format";
 import { fetcher } from "@/lib/fetcher";
-import { deriveAibRate, toMecefPrice } from "@/lib/mecef-mapping";
+import { toMecefPrice } from "@/lib/mecef-mapping";
 import { enqueueInvoice } from "@/lib/offline-queue";
 
 const CreateInvoiceSchema = z.object({
@@ -170,13 +170,15 @@ export const InvoiceModal = ({
   const selectedClientId = form.watch("client_id");
   const selectedClient = clients.find((c) => c.id === selectedClientId);
 
-  // Auto-ajustement de l'AIB en fonction de l'IFU du client
+  // Si l'AIB est active sur cette facture, ajuster le taux selon la validite de l'IFU client (13 chiffres)
   useEffect(() => {
-    if (selectedClient) {
-      const derived = deriveAibRate(selectedClient.ifu);
-      form.setValue("aib_rate", derived);
+    if (selectedClient && watchAibRate !== "none") {
+      const hasValidIfu = Boolean(
+        selectedClient.ifu && /^\d{13}$/.test(String(selectedClient.ifu).trim().replace(/\s+/g, ""))
+      );
+      form.setValue("aib_rate", hasValidIfu ? "rate_1" : "rate_5");
     }
-  }, [selectedClientId, selectedClient, form]);
+  }, [selectedClientId, selectedClient, watchAibRate, form]);
 
   const subtotal_ht = watchLines.reduce(
     (acc, line) => acc + (Number(line.quantity) * Number(line.unit_price) || 0),
@@ -722,15 +724,15 @@ export const InvoiceModal = ({
                     name="aib_rate"
                     render={({ field }) => (
                       <FormItem>
-                        <FormLabel className="text-xs font-semibold text-ink flex items-center justify-between">
+                        <FormLabel className="text-xs font-semibold text-ink flex items-center justify-between gap-2">
                           <span>AIB (Acompte sur Impôt Bénéfices)</span>
-                          {selectedClient?.ifu ? (
+                          {selectedClient?.ifu && /^\d{13}$/.test(String(selectedClient.ifu).trim().replace(/\s+/g, "")) ? (
                             <span className="text-[10px] text-text-muted font-normal">
-                              Client avec IFU (taux 1% préconisé)
+                              IFU valide (13 chiffres) : 1% si opération soumise à l&apos;AIB
                             </span>
                           ) : (
                             <span className="text-[10px] text-text-muted font-normal">
-                              Client sans IFU (taux 5% légal)
+                              Sans IFU valide : 5% si opération soumise à l&apos;AIB (sinon 0%)
                             </span>
                           )}
                         </FormLabel>

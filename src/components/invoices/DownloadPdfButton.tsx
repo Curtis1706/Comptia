@@ -4,6 +4,7 @@ import { useState } from "react";
 import { Download, Loader2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { toast } from "sonner";
+import type { InvoicePrintFormat } from "@/lib/print-invoice";
 
 export const DownloadPdfButton = ({
   invoiceId,
@@ -14,7 +15,7 @@ export const DownloadPdfButton = ({
   invoiceId: string;
   variant?: any;
   className?: string;
-  format?: "a4" | "ticket";
+  format?: InvoicePrintFormat;
 }) => {
   const [loading, setLoading] = useState(false);
 
@@ -23,7 +24,7 @@ export const DownloadPdfButton = ({
     setLoading(true);
 
     try {
-      const qs = format === "ticket" ? "?format=ticket" : "";
+      const qs = format !== "a4" ? `?format=${format}` : "";
       const res = await fetch(`/api/invoices/${invoiceId}/pdf${qs}`, {
         credentials: "include",
       });

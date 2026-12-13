@@ -32,6 +32,13 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { fetcher } from "@/lib/fetcher";
 import { cn } from "@/lib/utils";
 import { Skeleton } from "@/components/ui/skeleton";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
 import { toast } from "sonner";
 import { formatDateLong } from "@/lib/format";
 import { signOut } from "next-auth/react";
@@ -560,10 +567,73 @@ const CLASS_FILTER_OPTIONS = [
 ];
 
 const PlanComptable = () => {
+  const queryClient = useQueryClient();
   const [searchQuery, setSearchQuery] = useState("");
   const [selectedClass, setSelectedClass] = useState("all");
   const [isDropdownOpen, setIsDropdownOpen] = useState(false);
+  const [isAddAccountOpen, setIsAddAccountOpen] = useState(false);
+  const [newAccountCode, setNewAccountCode] = useState("");
+  const [newAccountName, setNewAccountName] = useState("");
+  const [newAccountType, setNewAccountType] = useState<"asset" | "liability" | "equity" | "revenue" | "expense">("expense");
+  const [newAccountParent, setNewAccountParent] = useState("");
+  const [creatingAccount, setCreatingAccount] = useState(false);
+  const [accountFormError, setAccountFormError] = useState<string | null>(null);
   const dropdownRef = useRef<HTMLDivElement>(null);
+
+  const handleCreateAccount = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setAccountFormError(null);
+    const code = newAccountCode.trim();
+    const name = newAccountName.trim();
+    if (code.length < 3) {
+      setAccountFormError("Le code compte doit contenir au moins 3 chiffres.");
+      return;
+    }
+    if (!name) {
+      setAccountFormError("Saisissez un intitulé de compte.");
+      return;
+    }
+
+    setCreatingAccount(true);
+    try {
+      const res = await fetch("/api/accounts", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        credentials: "include",
+        body: JSON.stringify({
+          code,
+          name,
+          type: newAccountType,
+          parent_code: newAccountParent.trim() || undefined,
+        }),
+      });
+      const json = await res.json().catch(() => null);
+      if (res.status === 401 || res.status === 403) {
+        window.location.href = "/login";
+        return;
+      }
+      if (!res.ok || !json?.success) {
+        const msg = json?.error || `Erreur lors de la création (HTTP ${res.status})`;
+        setAccountFormError(msg);
+        toast.error(msg);
+        return;
+      }
+
+      toast.success(`Compte ${code} ajouté au plan comptable.`);
+      setNewAccountCode("");
+      setNewAccountName("");
+      setNewAccountParent("");
+      setAccountFormError(null);
+      setIsAddAccountOpen(false);
+      queryClient.invalidateQueries({ queryKey: ["accounts"] });
+    } catch {
+      const msg = "Erreur réseau lors de l'ajout du compte.";
+      setAccountFormError(msg);
+      toast.error(msg);
+    } finally {
+      setCreatingAccount(false);
+    }
+  };
 
   useEffect(() => {
     const handleClickOutside = (event: MouseEvent) => {
@@ -846,8 +916,11 @@ const PlanComptable = () => {
           </button>
           <button
             type="button"
-            onClick={() => toast.info("Formulaire d'ajout de compte disponible")}
-            className="h-9 px-3 bg-primary text-ink rounded text-xs font-semibold flex items-center gap-1.5 hover:bg-[#F0CB3A] transition-colors cursor-pointer"
+            onClick={() => {
+              setAccountFormError(null);
+              setIsAddAccountOpen(true);
+            }}
+            className="h-9 px-3 bg-primary text-ink rounded text-xs font-semibold flex items-center gap-1.5 hover:bg-primary/90 transition-colors cursor-pointer"
           >
             <Plus className="h-4 w-4" />
             <span>Ajouter un compte</span>
@@ -977,6 +1050,116 @@ const PlanComptable = () => {
           </tbody>
         </table>
       </div>
+
+      {/* Modale simple d'ajout d'un compte comptable SYSCOHADA */}
+      <Dialog
+        open={isAddAccountOpen}
+        onOpenChange={(open) => {
+          if (!open && !creatingAccount) setIsAddAccountOpen(false);
+        }}
+      >
+        <DialogContent className="max-w-md bg-background border border-border p-5">
+          <DialogHeader>
+            <DialogTitle className="text-base font-bold text-ink">
+              Ajouter un compte SYSCOHADA
+            </DialogTitle>
+            <DialogDescription className="text-xs text-muted">
+              Créez un sous-compte ou compte auxiliaire rattaché à votre plan comptable.
+            </DialogDescription>
+          </DialogHeader>
+
+          <form onSubmit={handleCreateAccount} className="space-y-4 pt-2">
+            {accountFormError && (
+              <div className="rounded border border-error/40 bg-error/10 p-2.5 text-xs text-ink">
+                {accountFormError}
+              </div>
+            )}
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div className="space-y-1.5">
+                <label htmlFor="acc-code" className="block text-xs font-medium text-ink">
+                  Numéro de compte *
+                </label>
+                <input
+                  id="acc-code"
+                  type="text"
+                  value={newAccountCode}
+                  onChange={(e) => setNewAccountCode(e.target.value)}
+                  placeholder="Ex: 6055"
+                  className="w-full min-h-[44px] px-3 bg-background border border-border rounded text-xs font-mono text-ink focus:outline-none focus:ring-2 focus:ring-primary"
+                  required
+                />
+              </div>
+
+              <div className="space-y-1.5">
+                <label htmlFor="acc-type" className="block text-xs font-medium text-ink">
+                  Nature comptable *
+                </label>
+                <select
+                  id="acc-type"
+                  value={newAccountType}
+                  onChange={(e) => setNewAccountType(e.target.value as any)}
+                  className="w-full min-h-[44px] px-3 bg-background border border-border rounded text-xs text-ink focus:outline-none focus:ring-2 focus:ring-primary"
+                >
+                  <option value="asset">Actif (Classe 2, 3, 4, 5)</option>
+                  <option value="liability">Passif / Tiers (Classe 1, 4)</option>
+                  <option value="equity">Capitaux propres (Classe 1)</option>
+                  <option value="expense">Charges (Classe 6, 8)</option>
+                  <option value="revenue">Produits (Classe 7, 8)</option>
+                </select>
+              </div>
+            </div>
+
+            <div className="space-y-1.5">
+              <label htmlFor="acc-name" className="block text-xs font-medium text-ink">
+                Intitulé du compte *
+              </label>
+              <input
+                id="acc-name"
+                type="text"
+                value={newAccountName}
+                onChange={(e) => setNewAccountName(e.target.value)}
+                placeholder="Ex: Fournitures informatiques"
+                className="w-full min-h-[44px] px-3 bg-background border border-border rounded text-xs text-ink focus:outline-none focus:ring-2 focus:ring-primary"
+                required
+              />
+            </div>
+
+            <div className="space-y-1.5">
+              <label htmlFor="acc-parent" className="block text-xs font-medium text-ink">
+                Compte parent (optionnel)
+              </label>
+              <input
+                id="acc-parent"
+                type="text"
+                value={newAccountParent}
+                onChange={(e) => setNewAccountParent(e.target.value)}
+                placeholder="Ex: 605"
+                className="w-full min-h-[44px] px-3 bg-background border border-border rounded text-xs font-mono text-ink focus:outline-none focus:ring-2 focus:ring-primary"
+              />
+            </div>
+
+            <div className="flex items-center justify-end gap-2 pt-2 border-t border-border">
+              <button
+                type="button"
+                disabled={creatingAccount}
+                onClick={() => setIsAddAccountOpen(false)}
+                className="min-h-[44px] px-4 rounded border border-border bg-background text-xs font-medium text-ink hover:bg-background-secondary cursor-pointer"
+              >
+                Annuler
+              </button>
+              <button
+                type="submit"
+                disabled={creatingAccount}
+                className="min-h-[44px] px-4 rounded bg-primary text-ink text-xs font-semibold hover:bg-primary/90 inline-flex items-center gap-1.5 cursor-pointer"
+              >
+                {creatingAccount && <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />}
+                <span>{creatingAccount ? "Enregistrement..." : "Créer le compte"}</span>
+              </button>
+            </div>
+          </form>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 };
@@ -1133,6 +1316,7 @@ const Integrations = ({ canManage }: { canManage: boolean }) => {
 const Audit = () => {
   const [searchQuery, setSearchQuery] = useState("");
   const [selectedAction, setSelectedAction] = useState("all");
+  const [exportingAudit, setExportingAudit] = useState(false);
 
   const { data: res, isLoading } = useQuery<any>({
     queryKey: ["audit-logs"],
@@ -1142,14 +1326,72 @@ const Audit = () => {
 
   const filteredLogs = logs.filter((l: any) => {
     const actionUpper = (l.action || "CREATE").toUpperCase();
-    const actor = (l.user?.name || "Harry ALOHOUTADÉ").toLowerCase();
-    const target = (l.resource ? `${l.resource} #${l.resource_id ? l.resource_id.slice(-4) : "0042"}` : "Facture FA-2026-0042 (Normalisée)").toLowerCase();
+    const actor = (l.user?.name || "Système").toLowerCase();
+    const target = (
+      l.resource
+        ? `${l.resource} #${l.resource_id ? l.resource_id.slice(-4) : "-"}`
+        : "Opération"
+    ).toLowerCase();
     const q = searchQuery.trim().toLowerCase();
 
     const matchesQuery = !q || actor.includes(q) || target.includes(q);
     const matchesAction = selectedAction === "all" || actionUpper === selectedAction;
     return matchesQuery && matchesAction;
   });
+
+  const handleExportAuditCsv = async () => {
+    setExportingAudit(true);
+    try {
+      const resp = await fetch("/api/audit/logs?limit=500", { credentials: "include" });
+      if (resp.status === 401 || resp.status === 403) {
+        window.location.href = "/login";
+        return;
+      }
+      const json = await resp.json().catch(() => null);
+      const exportRows: any[] =
+        resp.ok && json?.success && Array.isArray(json.data) ? json.data : filteredLogs;
+
+      const escapeCsv = (val: unknown) => {
+        const s = String(val ?? "").replace(/"/g, '""');
+        return `"${s}"`;
+      };
+
+      const header = ["Date", "Acteur", "Email", "Action", "Ressource", "ID Cible", "Adresse IP"];
+      const csvRows = [
+        header.map(escapeCsv).join(";"),
+        ...exportRows.map((l: any) =>
+          [
+            l.created_at ? new Date(l.created_at).toISOString() : "",
+            l.user?.name || "Système",
+            l.user?.email || "",
+            l.action || "",
+            l.resource || "",
+            l.resource_id || "",
+            l.ip_address || "",
+          ]
+            .map(escapeCsv)
+            .join(";")
+        ),
+      ];
+
+      const blob = new Blob(["\uFEFF" + csvRows.join("\n")], {
+        type: "text/csv;charset=utf-8;",
+      });
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = `journal_audit_ceilow_${new Date().toISOString().slice(0, 10)}.csv`;
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+      toast.success(`${exportRows.length} entrée(s) d'audit exportées en CSV.`);
+    } catch {
+      toast.error("Erreur lors de l'export du journal d'audit.");
+    } finally {
+      setExportingAudit(false);
+    }
+  };
 
   const getActionBadgeClass = (action: string) => {
     switch (action.toUpperCase()) {
@@ -1179,12 +1421,17 @@ const Audit = () => {
           <p className="text-xs text-muted mt-0.5">Activités immuables enregistrées sur votre instance.</p>
         </div>
         <button
-          className="h-9 px-3 bg-background border border-border rounded text-xs text-ink hover:bg-background-secondary transition-colors flex items-center gap-1.5 cursor-pointer self-start sm:self-auto"
+          className="min-h-[44px] px-3 bg-background border border-border rounded text-xs text-ink hover:bg-background-secondary transition-colors flex items-center gap-1.5 cursor-pointer self-start sm:self-auto"
           type="button"
-          onClick={() => toast.info("Export journal complet en cours de préparation")}
+          disabled={exportingAudit}
+          onClick={handleExportAuditCsv}
         >
-          <Download className="h-4 w-4 text-muted" />
-          <span>Journal complet (JSON/CSV)</span>
+          {exportingAudit ? (
+            <Loader2 className="h-4 w-4 animate-spin text-muted" aria-hidden="true" />
+          ) : (
+            <Download className="h-4 w-4 text-muted" aria-hidden="true" />
+          )}
+          <span>{exportingAudit ? "Export..." : "Exporter journal (CSV)"}</span>
         </button>
       </div>
 
@@ -1256,7 +1503,7 @@ const Audit = () => {
                     )}
                   >
                     <td className="py-3 px-4 font-semibold text-ink whitespace-nowrap">
-                      {l.user?.name || "Harry ALOHOUTADÉ"}
+                      {l.user?.name || "Système"}
                     </td>
                     <td className="py-3 px-4 whitespace-nowrap">
                       <span
@@ -1269,10 +1516,12 @@ const Audit = () => {
                       </span>
                     </td>
                     <td className="py-3 px-4 font-mono text-xs text-muted">
-                      {l.resource ? `${l.resource} #${l.resource_id ? l.resource_id.slice(-4) : "0042"}` : "Facture FA-2026-0042 (Normalisée)"}
+                      {l.resource
+                        ? `${l.resource} #${l.resource_id ? l.resource_id.slice(-4) : "-"}`
+                        : "Opération"}
                     </td>
                     <td className="py-3 px-4 text-right font-mono text-xs text-ink tabular-nums whitespace-nowrap">
-                      {l.created_at ? formatDateLong(l.created_at) : "01 oct. 2026, 14:22:05"}
+                      {l.created_at ? formatDateLong(l.created_at) : "-"}
                     </td>
                   </tr>
                 );

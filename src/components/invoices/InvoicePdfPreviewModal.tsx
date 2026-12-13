@@ -21,6 +21,11 @@ import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { cn } from "@/lib/utils";
 import { toast } from "sonner";
+import {
+  getPreferredPrintFormat,
+  setPreferredPrintFormat,
+  type InvoicePrintFormat,
+} from "@/lib/print-invoice";
 
 interface InvoicePdfPreviewModalProps {
   invoice: {
@@ -30,14 +35,18 @@ interface InvoicePdfPreviewModalProps {
   } | null;
   open: boolean;
   onOpenChange: (open: boolean) => void;
+  initialFormat?: InvoicePrintFormat;
+  onFormatChange?: (format: InvoicePrintFormat) => void;
 }
 
 export function InvoicePdfPreviewModal({
   invoice,
   open,
   onOpenChange,
+  initialFormat,
+  onFormatChange,
 }: InvoicePdfPreviewModalProps) {
-  const [format, setFormat] = useState<"a4" | "ticket">("a4");
+  const [format, setFormat] = useState<InvoicePrintFormat>("ticket");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [pdfUrl, setPdfUrl] = useState<string | null>(null);
@@ -45,7 +54,19 @@ export function InvoicePdfPreviewModal({
   const iframeRef = useRef<HTMLIFrameElement | null>(null);
   const activeBlobUrlRef = useRef<string | null>(null);
 
-  const loadPdf = useCallback(async (invoiceId: string, fmt: "a4" | "ticket") => {
+  useEffect(() => {
+    if (open) {
+      setFormat(initialFormat ?? getPreferredPrintFormat());
+    }
+  }, [open, initialFormat]);
+
+  const handleSelectFormat = (nextFormat: InvoicePrintFormat) => {
+    setFormat(nextFormat);
+    setPreferredPrintFormat(nextFormat);
+    onFormatChange?.(nextFormat);
+  };
+
+  const loadPdf = useCallback(async (invoiceId: string, fmt: InvoicePrintFormat) => {
     setLoading(true);
     setError(null);
 
@@ -80,7 +101,11 @@ export function InvoicePdfPreviewModal({
       const match = disposition.match(/filename="?([^"]+)"?/i);
       const resolvedName =
         match?.[1] ||
-        (fmt === "ticket" ? `ticket-${invoiceId}.pdf` : `facture-${invoiceId}.pdf`);
+        (fmt === "ticket58"
+          ? `ticket-58mm-${invoiceId}.pdf`
+          : fmt === "ticket"
+          ? `ticket-${invoiceId}.pdf`
+          : `facture-${invoiceId}.pdf`);
 
       const nextUrl = URL.createObjectURL(blob);
       activeBlobUrlRef.current = nextUrl;
@@ -151,36 +176,21 @@ export function InvoicePdfPreviewModal({
               </DialogTitle>
               <DialogDescription className="text-xs text-muted">
                 {invoice?.client?.name
-                  ? `Client : ${invoice.client.name} · Choisissez le format A4 ou Ticket 80mm.`
-                  : "Prévisualisation serveur conforme DGI e-MECeF (A4 et Ticket thermique 80mm)."}
+                  ? `Client : ${invoice.client.name} · Choisissez le format Ticket 80mm, Ticket 58mm ou A4.`
+                  : "Prévisualisation serveur conforme DGI e-MECeF (Ticket 80mm, Ticket 58mm et A4)."}
               </DialogDescription>
             </div>
 
             <div
               role="tablist"
               aria-label="Format d'aperçu PDF"
-              className="inline-flex items-center rounded-lg bg-background-secondary border border-border p-1 self-start sm:self-auto"
+              className="inline-flex flex-wrap items-center rounded-lg bg-background-secondary border border-border p-1 self-start sm:self-auto"
             >
               <button
                 type="button"
                 role="tab"
-                aria-selected={format === "a4"}
-                onClick={() => setFormat("a4")}
-                className={cn(
-                  "inline-flex items-center gap-1.5 rounded-md px-3 min-h-[44px] text-xs transition-colors",
-                  format === "a4"
-                    ? "bg-primary/15 text-ink font-semibold"
-                    : "text-muted hover:text-ink"
-                )}
-              >
-                <FileText className="w-4 h-4" aria-hidden="true" />
-                <span>Format A4</span>
-              </button>
-              <button
-                type="button"
-                role="tab"
                 aria-selected={format === "ticket"}
-                onClick={() => setFormat("ticket")}
+                onClick={() => handleSelectFormat("ticket")}
                 className={cn(
                   "inline-flex items-center gap-1.5 rounded-md px-3 min-h-[44px] text-xs transition-colors",
                   format === "ticket"
@@ -190,6 +200,36 @@ export function InvoicePdfPreviewModal({
               >
                 <Receipt className="w-4 h-4" aria-hidden="true" />
                 <span>Ticket 80mm</span>
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={format === "ticket58"}
+                onClick={() => handleSelectFormat("ticket58")}
+                className={cn(
+                  "inline-flex items-center gap-1.5 rounded-md px-3 min-h-[44px] text-xs transition-colors",
+                  format === "ticket58"
+                    ? "bg-primary/15 text-ink font-semibold"
+                    : "text-muted hover:text-ink"
+                )}
+              >
+                <Receipt className="w-3.5 h-3.5" aria-hidden="true" />
+                <span>Ticket 58mm</span>
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={format === "a4"}
+                onClick={() => handleSelectFormat("a4")}
+                className={cn(
+                  "inline-flex items-center gap-1.5 rounded-md px-3 min-h-[44px] text-xs transition-colors",
+                  format === "a4"
+                    ? "bg-primary/15 text-ink font-semibold"
+                    : "text-muted hover:text-ink"
+                )}
+              >
+                <FileText className="w-4 h-4" aria-hidden="true" />
+                <span>Format A4</span>
               </button>
             </div>
           </div>
@@ -227,7 +267,11 @@ export function InvoicePdfPreviewModal({
               title={`Aperçu PDF ${invoice?.reference || ""} (${format})`}
               className={cn(
                 "h-full bg-background rounded border border-border transition-all",
-                format === "ticket" ? "w-full max-w-[380px]" : "w-full"
+                format === "ticket58"
+                  ? "w-full max-w-[290px]"
+                  : format === "ticket"
+                  ? "w-full max-w-[380px]"
+                  : "w-full"
               )}
             />
           ) : null}

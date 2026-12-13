@@ -14,8 +14,18 @@ export async function GET(req: Request) {
 
   try {
     const companyId = user.company_id;
+    const now = new Date();
+    const currentMonthStart = new Date(now.getFullYear(), now.getMonth(), 1);
+    const previousMonthStart = new Date(now.getFullYear(), now.getMonth() - 1, 1);
 
-    const [stats, unpaidStats, countsByStatus, companyMecef] = await Promise.all([
+    const [
+      stats,
+      unpaidStats,
+      countsByStatus,
+      companyMecef,
+      currentMonthStats,
+      previousMonthStats,
+    ] = await Promise.all([
       prisma.invoice.aggregate({
         where: {
           company_id: companyId,
@@ -48,12 +58,37 @@ export async function GET(req: Request) {
           is_sandbox_tenant: true,
         },
       }),
+      prisma.invoice.aggregate({
+        where: {
+          company_id: companyId,
+          type: "invoice",
+          status: { not: "cancelled" },
+          issue_date: { gte: currentMonthStart },
+        },
+        _sum: { total_ttc: true },
+      }),
+      prisma.invoice.aggregate({
+        where: {
+          company_id: companyId,
+          type: "invoice",
+          status: { not: "cancelled" },
+          issue_date: { gte: previousMonthStart, lt: currentMonthStart },
+        },
+        _sum: { total_ttc: true },
+      }),
     ]);
 
     const statusCounts: Record<string, number> = {};
     countsByStatus.forEach((s) => {
       statusCounts[s.status] = s._count.id;
     });
+
+    const currentMonthRev = toNumber(currentMonthStats._sum.total_ttc);
+    const previousMonthRev = toNumber(previousMonthStats._sum.total_ttc);
+    const revenueTrendPct =
+      previousMonthRev > 0
+        ? Math.round(((currentMonthRev - previousMonthRev) / previousMonthRev) * 1000) / 10
+        : null;
 
     return successJson({
       total_revenue: toNumber(stats._sum.total_ttc),
@@ -62,6 +97,7 @@ export async function GET(req: Request) {
       total_count: stats._count.id,
       unpaid_amount: toNumber(unpaidStats._sum.total_ttc),
       unpaid_count: unpaidStats._count.id,
+      revenue_trend_pct: revenueTrendPct,
       status_counts: statusCounts,
       mecef_configured: Boolean(
         companyMecef?.mecef_token_encrypted || companyMecef?.is_sandbox_tenant

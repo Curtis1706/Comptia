@@ -22,10 +22,12 @@ import {
   ChevronLeft,
   ChevronRight,
   Trash2,
+  X,
   XCircle,
   Send,
   FileText,
   Building2,
+  Printer,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -57,6 +59,13 @@ import { StatsCard } from "@/components/ui/stats-card";
 import { DataTablePagination } from "@/components/ui/data-table-pagination";
 import { toast } from "sonner";
 import { getQueuedInvoices, dequeueInvoice, incrementAttempts } from "@/lib/offline-queue";
+import {
+  getPreferredPrintFormat,
+  setPreferredPrintFormat,
+  printInvoicePdf,
+  PRINT_FORMAT_LABELS,
+  type InvoicePrintFormat,
+} from "@/lib/print-invoice";
 
 const tabs = [
   { id: "factures", label: "Factures de vente" },
@@ -77,7 +86,187 @@ export const Facturation = () => {
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [selectedInvoiceDetail, setSelectedInvoiceDetail] = useState<any | null>(null);
   const [previewInvoice, setPreviewInvoice] = useState<any | null>(null);
+  const [emailInvoice, setEmailInvoice] = useState<any | null>(null);
+  const [reopenEmailInvoice, setReopenEmailInvoice] = useState<any | null>(null);
+  const [emailModalTab, setEmailModalTab] = useState<"compose" | "preview">("compose");
+  const [emailTo, setEmailTo] = useState("");
+  const [emailCcList, setEmailCcList] = useState<string[]>([]);
+  const [emailCcDraft, setEmailCcDraft] = useState("");
+  const [emailCcError, setEmailCcError] = useState<string | null>(null);
+  const [showCcField, setShowCcField] = useState(false);
+  const [emailSubject, setEmailSubject] = useState("");
+  const [emailFormat, setEmailFormat] = useState<InvoicePrintFormat>("a4");
+  const [preferredPrintFormat, setPreferredPrintFormatState] = useState<InvoicePrintFormat>("ticket");
+  const [printingInvoiceId, setPrintingInvoiceId] = useState<string | null>(null);
+  const [justValidatedInvoice, setJustValidatedInvoice] = useState<any | null>(null);
+  const [emailMessage, setEmailMessage] = useState("");
+  const [sendingEmail, setSendingEmail] = useState(false);
   const [isCopiedCode, setIsCopiedCode] = useState(false);
+
+  useEffect(() => {
+    setPreferredPrintFormatState(getPreferredPrintFormat());
+  }, []);
+
+  const handleChangePrintFormat = (next: InvoicePrintFormat) => {
+    setPreferredPrintFormatState(next);
+    setPreferredPrintFormat(next);
+    toast.success(`Format d'impression par défaut : ${PRINT_FORMAT_LABELS[next]}`);
+  };
+
+  const handleQuickPrint = async (
+    inv: { id: string; reference?: string | null },
+    overrideFormat?: InvoicePrintFormat
+  ) => {
+    if (!inv?.id || printingInvoiceId) return;
+    const fmt = overrideFormat ?? preferredPrintFormat;
+    setPrintingInvoiceId(inv.id);
+    try {
+      await printInvoicePdf(inv.id, fmt);
+    } catch (err: any) {
+      toast.error(err?.message || "Impossible de lancer l'impression.");
+    } finally {
+      setPrintingInvoiceId(null);
+    }
+  };
+
+  const openEmailModal = (inv: any) => {
+    const docLabel =
+      inv.type === "quote"
+        ? "Devis"
+        : inv.type === "credit_note"
+        ? "Facture d'avoir"
+        : "Facture";
+    setEmailInvoice(inv);
+    setReopenEmailInvoice(null);
+    setEmailModalTab("compose");
+    setEmailTo(inv.client?.email || "");
+    setEmailCcList([]);
+    setEmailCcDraft("");
+    setEmailCcError(null);
+    setShowCcField(false);
+    setEmailSubject(`${docLabel} ${inv.reference || ""}`.trim());
+    setEmailFormat("a4");
+    setEmailMessage("");
+  };
+
+  const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+  const parseCcCandidate = (
+    raw: string,
+    existing: string[],
+    primaryTo: string
+  ): { added: string[]; error: string | null } => {
+    const entries = raw
+      .split(/[,;]+/)
+      .map((s) => s.trim())
+      .filter(Boolean);
+    if (entries.length === 0) {
+      return { added: [], error: "Saisissez une adresse e-mail avant de cliquer sur Ajouter." };
+    }
+    const primaryLower = primaryTo.trim().toLowerCase();
+    const seen = new Set(existing.map((e) => e.toLowerCase()));
+    const added: string[] = [];
+
+    for (const entry of entries) {
+      if (!EMAIL_REGEX.test(entry)) {
+        return { added: [], error: `Adresse e-mail invalide : ${entry}` };
+      }
+      const lower = entry.toLowerCase();
+      if (primaryLower && lower === primaryLower) {
+        return {
+          added: [],
+          error: "Cette adresse correspond déjà au destinataire principal.",
+        };
+      }
+      if (seen.has(lower)) {
+        return { added: [], error: `L'adresse ${entry} est déjà en copie.` };
+      }
+      if (existing.length + added.length >= 5) {
+        return { added: [], error: "Maximum 5 adresses e-mail en copie (CC)." };
+      }
+      seen.add(lower);
+      added.push(entry);
+    }
+
+    return { added, error: null };
+  };
+
+  const handleAddCcEmail = () => {
+    const { added, error } = parseCcCandidate(emailCcDraft, emailCcList, emailTo);
+    if (error) {
+      setEmailCcError(error);
+      return;
+    }
+    setEmailCcList((prev) => [...prev, ...added]);
+    setEmailCcDraft("");
+    setEmailCcError(null);
+  };
+
+  const handleRemoveCcEmail = (address: string) => {
+    setEmailCcList((prev) => prev.filter((item) => item !== address));
+    setEmailCcError(null);
+  };
+
+  const handleSendInvoiceEmail = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!emailInvoice?.id) return;
+    const targetEmail = emailTo.trim();
+    if (!targetEmail || !EMAIL_REGEX.test(targetEmail)) {
+      setEmailModalTab("compose");
+      toast.error("Saisissez une adresse e-mail valide pour le destinataire.");
+      return;
+    }
+    if (!emailSubject.trim()) {
+      setEmailModalTab("compose");
+      toast.error("Saisissez un objet pour l'e-mail.");
+      return;
+    }
+
+    let finalCcList = emailCcList.filter(
+      (addr) => addr.toLowerCase() !== targetEmail.toLowerCase()
+    );
+    if (emailCcDraft.trim()) {
+      const { added, error } = parseCcCandidate(emailCcDraft, finalCcList, targetEmail);
+      if (error) {
+        setEmailModalTab("compose");
+        setShowCcField(true);
+        setEmailCcError(error);
+        toast.error(error);
+        return;
+      }
+      finalCcList = [...finalCcList, ...added];
+    }
+
+    setSendingEmail(true);
+    try {
+      const res = await fetch(`/api/invoices/${emailInvoice.id}/send-email`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        credentials: "include",
+        body: JSON.stringify({
+          to: targetEmail,
+          cc: finalCcList.length > 0 ? finalCcList : undefined,
+          subject: emailSubject.trim(),
+          format: emailFormat,
+          message: emailMessage.trim() || undefined,
+        }),
+      });
+      const data = await res.json().catch(() => null);
+      if (res.status === 401 || res.status === 403) {
+        window.location.href = "/login";
+        return;
+      }
+      if (!res.ok || !data?.success) {
+        throw new Error(data?.error || `Échec d'envoi (HTTP ${res.status})`);
+      }
+      toast.success(data.message || `Facture envoyée à ${targetEmail}`);
+      setEmailInvoice(null);
+    } catch (err: any) {
+      toast.error(err?.message || "Impossible d'envoyer l'e-mail.");
+    } finally {
+      setSendingEmail(false);
+    }
+  };
 
   const queryClient = useQueryClient();
   const debouncedQuery = useDebounce(query, 400);
@@ -190,15 +379,23 @@ export const Facturation = () => {
     setRetransmitting(false);
   };
 
-  const handleValidateInvoice = async (invoiceId: string) => {
+  const handleValidateInvoice = async (inv: any) => {
     try {
-      const res = await fetch(`/api/invoices/${invoiceId}/validate`, {
+      const res = await fetch(`/api/invoices/${inv.id}/validate`, {
         method: "POST",
         credentials: "include",
       });
       const result = await res.json();
       if (result.success) {
-        toast.success(result.message || "Facture validée et transmise à la DGI");
+        const validated = result.data || inv;
+        setJustValidatedInvoice(validated);
+        toast.success(result.message || "Facture validée et transmise à la DGI", {
+          action: {
+            label: "Imprimer",
+            onClick: () => void handleQuickPrint(validated),
+          },
+          duration: 10000,
+        });
         queryClient.invalidateQueries({ queryKey: ["invoices"] });
         queryClient.invalidateQueries({ queryKey: ["invoice-stats"] });
       } else {
@@ -345,9 +542,24 @@ export const Facturation = () => {
           description={`${stats?.status_counts?.paid || 0} règlement(s) reçu(s) ce mois`}
           tooltipText="Total des règlements clients effectivement perçus au cours du mois actif."
           trendBadge={
-            <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-ink bg-success/20 px-1.5 py-0.5 rounded tnum border border-success/30">
-              +14.2%
-            </span>
+            typeof stats?.revenue_trend_pct === "number" ? (
+              <span
+                className={cn(
+                  "inline-flex items-center gap-1 text-[11px] font-semibold px-1.5 py-0.5 rounded tnum border",
+                  stats.revenue_trend_pct >= 0
+                    ? "text-ink bg-success/20 border-success/30"
+                    : "text-ink bg-error/15 border-error/30"
+                )}
+              >
+                {stats.revenue_trend_pct >= 0
+                  ? `+${stats.revenue_trend_pct}%`
+                  : `${stats.revenue_trend_pct}%`}
+              </span>
+            ) : (
+              <span className="inline-flex items-center gap-1 text-[11px] font-medium text-muted bg-background-secondary px-1.5 py-0.5 rounded border border-border">
+                Mois actif
+              </span>
+            )
           }
           footer={
             <div className="flex items-center justify-between text-xs text-muted">
@@ -498,17 +710,96 @@ export const Facturation = () => {
             </div>
           </div>
 
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            onClick={handleExportCsv}
-            className="h-9 text-xs font-medium border-border hover:bg-background-secondary text-ink flex items-center gap-1.5 self-end sm:self-auto"
-          >
-            <Download className="w-3.5 h-3.5 text-ink" />
-            <span>Exporter</span>
-          </Button>
+          <div className="flex flex-wrap items-center gap-2 self-end sm:self-auto w-full sm:w-auto justify-end">
+            <div className="inline-flex items-center gap-1.5 bg-background border border-border rounded-md px-2.5 min-h-[44px] sm:min-h-[36px]">
+              <Printer className="w-3.5 h-3.5 text-muted shrink-0" aria-hidden="true" />
+              <label htmlFor="preferred-print-format" className="text-[11px] text-muted hidden md:inline">
+                Impression :
+              </label>
+              <select
+                id="preferred-print-format"
+                value={preferredPrintFormat}
+                onChange={(e) => handleChangePrintFormat(e.target.value as InvoicePrintFormat)}
+                aria-label="Format d'impression par défaut"
+                className="bg-transparent text-xs font-medium text-ink focus:outline-none py-1 pr-1"
+              >
+                <option value="ticket">Ticket 80mm</option>
+                <option value="ticket58">Ticket 58mm</option>
+                <option value="a4">Format A4</option>
+              </select>
+            </div>
+
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={handleExportCsv}
+              className="min-h-[44px] sm:min-h-[36px] text-xs font-medium border-border hover:bg-background-secondary text-ink flex items-center gap-1.5"
+            >
+              <Download className="w-3.5 h-3.5 text-ink" />
+              <span>Exporter</span>
+            </Button>
+          </div>
         </section>
+
+        {/* Bandeau d'impression immédiate post-validation */}
+        {justValidatedInvoice && (
+          <aside
+            role="status"
+            className="m-space-md bg-success/15 border border-success/40 rounded-xl px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-space-sm text-xs text-ink"
+          >
+            <div className="flex items-start sm:items-center gap-2.5">
+              <CheckCircle2 className="w-4 h-4 text-ink shrink-0 mt-0.5 sm:mt-0" aria-hidden="true" />
+              <div>
+                <p className="font-semibold text-ink">
+                  Document {justValidatedInvoice.reference} prêt à imprimer
+                </p>
+                <p className="text-muted mt-0.5">
+                  {justValidatedInvoice.client?.name
+                    ? `Client : ${justValidatedInvoice.client.name} · `
+                    : ""}
+                  Format actif : {PRINT_FORMAT_LABELS[preferredPrintFormat]}.
+                </p>
+              </div>
+            </div>
+            <div className="flex flex-wrap items-center gap-2 self-end sm:self-auto">
+              <Button
+                type="button"
+                size="sm"
+                disabled={printingInvoiceId === justValidatedInvoice.id}
+                onClick={() => void handleQuickPrint(justValidatedInvoice)}
+                className="min-h-[44px] sm:min-h-[36px] bg-primary text-ink text-xs font-semibold hover:bg-primary/90"
+              >
+                {printingInvoiceId === justValidatedInvoice.id ? (
+                  <Loader2 className="w-3.5 h-3.5 mr-1.5 animate-spin" aria-hidden="true" />
+                ) : (
+                  <Printer className="w-3.5 h-3.5 mr-1.5" aria-hidden="true" />
+                )}
+                <span>Imprimer ({PRINT_FORMAT_LABELS[preferredPrintFormat]})</span>
+              </Button>
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                onClick={() => setPreviewInvoice(justValidatedInvoice)}
+                className="min-h-[44px] sm:min-h-[36px] border-border bg-background text-ink text-xs"
+              >
+                <Eye className="w-3.5 h-3.5 mr-1.5" aria-hidden="true" />
+                <span>Aperçu</span>
+              </Button>
+              <Button
+                type="button"
+                size="icon"
+                variant="ghost"
+                onClick={() => setJustValidatedInvoice(null)}
+                aria-label="Fermer la notification d'impression"
+                className="min-h-[44px] min-w-[44px] sm:h-9 sm:w-9 sm:min-h-0 sm:min-w-0 text-muted hover:text-ink"
+              >
+                <X className="w-4 h-4" aria-hidden="true" />
+              </Button>
+            </div>
+          </aside>
+        )}
 
         {/* Bannière d'alerte e-MECeF DGI */}
         {showBanner && (
@@ -637,7 +928,7 @@ export const Facturation = () => {
                               <Button
                                 type="button"
                                 size="sm"
-                                onClick={() => handleValidateInvoice(inv.id)}
+                                onClick={() => handleValidateInvoice(inv)}
                                 className="h-7 px-2.5 bg-primary text-ink text-xs font-semibold hover:brightness-95 transition-all shadow-xs"
                               >
                                 <Check className="w-3.5 h-3.5 mr-1 text-ink" />
@@ -676,18 +967,34 @@ export const Facturation = () => {
                             </PermissionGate>
                           )}
 
-                          {/* Prévisualisation & Téléchargement PDF */}
+                          {/* Impression directe, Prévisualisation & Téléchargement PDF */}
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            size="icon"
+                            disabled={printingInvoiceId === inv.id}
+                            className="h-8 w-8 text-muted hover:text-ink hover:bg-background-secondary rounded"
+                            onClick={() => void handleQuickPrint(inv)}
+                            title={`Imprimer directement (${PRINT_FORMAT_LABELS[preferredPrintFormat]})`}
+                            aria-label={`Imprimer ${inv.reference || "le document"}`}
+                          >
+                            {printingInvoiceId === inv.id ? (
+                              <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />
+                            ) : (
+                              <Printer className="w-4 h-4" aria-hidden="true" />
+                            )}
+                          </Button>
                           <Button
                             type="button"
                             variant="ghost"
                             size="icon"
                             className="h-8 w-8 text-muted hover:text-ink hover:bg-background-secondary rounded"
                             onClick={() => setPreviewInvoice(inv)}
-                            title="Prévisualiser le PDF (A4 / Ticket 80mm)"
+                            title="Prévisualiser le PDF (Ticket 80mm / 58mm / A4)"
                           >
                             <Eye className="w-4 h-4" />
                           </Button>
-                          <DownloadPdfButton invoiceId={inv.id} />
+                          <DownloadPdfButton invoiceId={inv.id} format={preferredPrintFormat} />
 
                           {/* Menu d'actions complet */}
                           <DropdownMenu>
@@ -701,13 +1008,20 @@ export const Facturation = () => {
                                 <MoreHorizontal className="w-4 h-4" />
                               </Button>
                             </DropdownMenuTrigger>
-                            <DropdownMenuContent align="end" className="w-52 bg-background border border-border">
+                            <DropdownMenuContent align="end" className="w-56 bg-background border border-border">
+                              <DropdownMenuItem
+                                onClick={() => void handleQuickPrint(inv)}
+                                className="text-xs cursor-pointer font-medium"
+                              >
+                                <Printer className="w-3.5 h-3.5 mr-2 text-muted" />
+                                <span>Imprimer ({PRINT_FORMAT_LABELS[preferredPrintFormat]})</span>
+                              </DropdownMenuItem>
                               <DropdownMenuItem
                                 onClick={() => setPreviewInvoice(inv)}
                                 className="text-xs cursor-pointer"
                               >
                                 <FileText className="w-3.5 h-3.5 mr-2 text-muted" />
-                                <span>Aperçu PDF (A4 / Ticket)</span>
+                                <span>Aperçu PDF (80mm / 58mm / A4)</span>
                               </DropdownMenuItem>
                               <DropdownMenuItem
                                 onClick={() => setSelectedInvoiceDetail(inv)}
@@ -718,7 +1032,7 @@ export const Facturation = () => {
                               </DropdownMenuItem>
 
                               <DropdownMenuItem
-                                onClick={() => toast.info(`Email préparé pour ${inv.client?.name || "le client"}`)}
+                                onClick={() => openEmailModal(inv)}
                                 className="text-xs cursor-pointer"
                               >
                                 <Mail className="w-3.5 h-3.5 mr-2 text-muted" />
@@ -905,21 +1219,437 @@ export const Facturation = () => {
       <InvoiceModal
         isOpen={isModalOpen}
         onClose={() => setIsModalOpen(false)}
-        onSuccess={() => {
+        onSuccess={(created) => {
           queryClient.invalidateQueries({ queryKey: ["invoices"] });
           queryClient.invalidateQueries({ queryKey: ["invoice-stats"] });
+          if (
+            created?.id &&
+            (created.mecef_state === "confirmed" || created.mecef_status === "normalized")
+          ) {
+            setJustValidatedInvoice(created);
+          }
         }}
         defaultType={tab === "devis" ? "quote" : tab === "avoirs" ? "credit_note" : "invoice"}
       />
 
-      {/* 8. MODALE PRÉVISUALISATION PDF (A4 / TICKET 80MM) */}
+      {/* 8. MODALE PRÉVISUALISATION PDF (TICKET 80MM / 58MM / A4) */}
       <InvoicePdfPreviewModal
         invoice={previewInvoice}
         open={Boolean(previewInvoice)}
+        initialFormat={preferredPrintFormat}
+        onFormatChange={(fmt) => setPreferredPrintFormatState(fmt)}
         onOpenChange={(open) => {
-          if (!open) setPreviewInvoice(null);
+          if (!open) {
+            setPreviewInvoice(null);
+            if (reopenEmailInvoice) {
+              setEmailInvoice(reopenEmailInvoice);
+              setReopenEmailInvoice(null);
+            }
+          }
         }}
       />
+
+      {/* 9. MODALE ENVOI PAR E-MAIL (PDF EN PIÈCE JOINTE VIA RESEND) */}
+      <Dialog
+        open={Boolean(emailInvoice)}
+        onOpenChange={(open) => {
+          if (!open && !sendingEmail) {
+            setEmailInvoice(null);
+          }
+        }}
+      >
+        <DialogContent className="max-w-xl w-[95vw] max-h-[90vh] flex flex-col bg-background border border-border p-5">
+          <DialogHeader>
+            <DialogTitle className="text-base font-bold text-ink flex items-center gap-2">
+              <Mail className="w-4 h-4 text-ink" aria-hidden="true" />
+              <span>Envoyer le document par e-mail</span>
+            </DialogTitle>
+            <DialogDescription className="text-xs text-muted">
+              {emailInvoice?.reference
+                ? `Le PDF de ${emailInvoice.reference} sera joint automatiquement.`
+                : "Envoi sécurisé avec le PDF en pièce jointe."}
+            </DialogDescription>
+          </DialogHeader>
+
+          <div
+            role="tablist"
+            aria-label="Mode d'édition de l'e-mail"
+            className="grid grid-cols-2 gap-1 p-1 rounded-lg bg-background-secondary border border-border"
+          >
+            <button
+              type="button"
+              role="tab"
+              aria-selected={emailModalTab === "compose"}
+              onClick={() => setEmailModalTab("compose")}
+              className={cn(
+                "min-h-[44px] px-3 rounded-md text-xs flex items-center justify-center gap-1.5 transition-colors",
+                emailModalTab === "compose"
+                  ? "bg-primary/15 text-ink font-semibold"
+                  : "text-muted hover:text-ink"
+              )}
+            >
+              <Mail className="w-3.5 h-3.5" aria-hidden="true" />
+              <span>Rédiger</span>
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={emailModalTab === "preview"}
+              onClick={() => setEmailModalTab("preview")}
+              className={cn(
+                "min-h-[44px] px-3 rounded-md text-xs flex items-center justify-center gap-1.5 transition-colors",
+                emailModalTab === "preview"
+                  ? "bg-primary/15 text-ink font-semibold"
+                  : "text-muted hover:text-ink"
+              )}
+            >
+              <Eye className="w-3.5 h-3.5" aria-hidden="true" />
+              <span>Aperçu du mail</span>
+            </button>
+          </div>
+
+          <form onSubmit={handleSendInvoiceEmail} className="flex flex-col min-h-0 flex-1 space-y-4 pt-1">
+            {emailModalTab === "compose" ? (
+              <div className="space-y-4 overflow-y-auto pr-1">
+                <div className="space-y-1.5">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <label htmlFor="invoice-email-to" className="block text-xs font-medium text-ink">
+                      Destinataire (client) *
+                    </label>
+                    <span className="inline-flex items-center px-2 py-0.5 rounded bg-background-secondary border border-border text-[11px] font-medium text-ink">
+                      {emailInvoice?.client?.name || "Client comptant"}
+                    </span>
+                  </div>
+                  <Input
+                    id="invoice-email-to"
+                    type="email"
+                    value={emailTo}
+                    onChange={(e) => setEmailTo(e.target.value)}
+                    placeholder="client@entreprise.bj"
+                    className="min-h-[44px] text-xs bg-background border-border"
+                    required
+                  />
+                  <p className="text-[11px] text-muted">
+                    {emailInvoice?.client?.email
+                      ? "Pré-rempli avec l'adresse de la fiche client (modifiable pour cet envoi)."
+                      : "Ce client n'a pas encore d'adresse e-mail enregistrée. Saisissez-la ci-dessous pour cet envoi."}
+                  </p>
+                </div>
+
+                {!showCcField && emailCcList.length === 0 ? (
+                  <div>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      onClick={() => setShowCcField(true)}
+                      className="min-h-[44px] border-border text-ink text-xs"
+                    >
+                      <Plus className="w-3.5 h-3.5 mr-1.5" aria-hidden="true" />
+                      Ajouter une adresse en copie (CC)
+                    </Button>
+                  </div>
+                ) : (
+                  <div className="space-y-2">
+                    <div className="flex items-center justify-between gap-2">
+                      <label htmlFor="invoice-email-cc" className="block text-xs font-medium text-ink">
+                        Envoyer une copie (CC){" "}
+                        <span className="text-muted font-normal">({emailCcList.length}/5)</span>
+                      </label>
+                      {emailCcList.length === 0 && !emailCcDraft.trim() && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setShowCcField(false);
+                            setEmailCcError(null);
+                          }}
+                          className="text-[11px] text-muted hover:text-ink underline"
+                        >
+                          Masquer
+                        </button>
+                      )}
+                    </div>
+
+                    {emailCcList.length > 0 && (
+                      <div className="flex flex-wrap gap-1.5" aria-label="Adresses en copie ajoutées">
+                        {emailCcList.map((addr) => (
+                          <span
+                            key={addr}
+                            className="inline-flex items-center gap-1.5 rounded-md bg-background-secondary border border-border px-2.5 py-1.5 text-xs text-ink"
+                          >
+                            <span className="break-all">{addr}</span>
+                            <button
+                              type="button"
+                              onClick={() => handleRemoveCcEmail(addr)}
+                              aria-label={`Retirer ${addr}`}
+                              title={`Retirer ${addr}`}
+                              className="inline-flex items-center justify-center w-6 h-6 rounded hover:bg-background text-muted hover:text-ink"
+                            >
+                              <X className="w-3.5 h-3.5" aria-hidden="true" />
+                            </button>
+                          </span>
+                        ))}
+                      </div>
+                    )}
+
+                    {emailCcList.length < 5 && (
+                      <div className="flex flex-col sm:flex-row gap-2">
+                        <Input
+                          id="invoice-email-cc"
+                          type="email"
+                          value={emailCcDraft}
+                          onChange={(e) => {
+                            setEmailCcDraft(e.target.value);
+                            if (emailCcError) setEmailCcError(null);
+                          }}
+                          onKeyDown={(e) => {
+                            if (e.key === "Enter") {
+                              e.preventDefault();
+                              handleAddCcEmail();
+                            }
+                          }}
+                          placeholder="comptabilite@entreprise.bj"
+                          className="min-h-[44px] flex-1 text-xs bg-background border-border"
+                        />
+                        <Button
+                          type="button"
+                          variant="outline"
+                          onClick={handleAddCcEmail}
+                          className="min-h-[44px] px-4 border-border text-ink text-xs font-medium shrink-0"
+                        >
+                          <Plus className="w-3.5 h-3.5 mr-1.5" aria-hidden="true" />
+                          Ajouter
+                        </Button>
+                      </div>
+                    )}
+
+                    {emailCcError && (
+                      <p role="alert" className="text-xs text-error">
+                        {emailCcError}
+                      </p>
+                    )}
+                  </div>
+                )}
+
+                <div className="space-y-1.5">
+                  <label htmlFor="invoice-email-subject" className="block text-xs font-medium text-ink">
+                    Objet de l&apos;e-mail *
+                  </label>
+                  <Input
+                    id="invoice-email-subject"
+                    type="text"
+                    value={emailSubject}
+                    onChange={(e) => setEmailSubject(e.target.value)}
+                    placeholder="Ex: Facture FAC-2026-00001"
+                    className="min-h-[44px] text-xs bg-background border-border"
+                    required
+                  />
+                </div>
+
+                <div className="space-y-1.5">
+                  <label htmlFor="invoice-email-format" className="block text-xs font-medium text-ink">
+                    Format du PDF joint
+                  </label>
+                  <select
+                    id="invoice-email-format"
+                    value={emailFormat}
+                    onChange={(e) => setEmailFormat(e.target.value as InvoicePrintFormat)}
+                    className="w-full min-h-[44px] px-3 rounded-md bg-background border border-border text-xs text-ink focus:outline-none focus:ring-2 focus:ring-primary"
+                  >
+                    <option value="a4">Facture A4 standard</option>
+                    <option value="ticket">Ticket thermique 80mm</option>
+                    <option value="ticket58">Ticket thermique 58mm</option>
+                  </select>
+                </div>
+
+                <div className="space-y-1.5">
+                  <label htmlFor="invoice-email-msg" className="block text-xs font-medium text-ink">
+                    Message personnalisé (optionnel)
+                  </label>
+                  <textarea
+                    id="invoice-email-msg"
+                    rows={3}
+                    value={emailMessage}
+                    onChange={(e) => setEmailMessage(e.target.value)}
+                    placeholder="Ex: Merci de trouver ci-joint votre facture certifiée."
+                    className="w-full p-2.5 rounded-md bg-background border border-border text-xs text-ink focus:outline-none focus:ring-2 focus:ring-primary"
+                  />
+                </div>
+              </div>
+            ) : (
+              <div className="space-y-3 overflow-y-auto pr-1 text-xs">
+                {/* En-tête technique tel que reçu dans la boîte mail */}
+                <div className="p-3 rounded-lg bg-background-secondary border border-border space-y-1.5">
+                  <div className="flex items-start gap-2">
+                    <span className="text-muted w-12 shrink-0">À :</span>
+                    <span className="font-medium text-ink break-all">
+                      {emailInvoice?.client?.name
+                        ? `${emailInvoice.client.name} (${emailTo.trim() || "adresse à saisir"})`
+                        : emailTo.trim() || "destinataire@entreprise.bj"}
+                    </span>
+                  </div>
+                  {(() => {
+                    const draftCheck = emailCcDraft.trim()
+                      ? parseCcCandidate(emailCcDraft, emailCcList, emailTo)
+                      : { added: [], error: null };
+                    const previewCcList =
+                      draftCheck.error === null
+                        ? [...emailCcList, ...draftCheck.added]
+                        : emailCcList;
+                    if (previewCcList.length === 0) return null;
+                    return (
+                      <div className="flex items-start gap-2">
+                        <span className="text-muted w-12 shrink-0">CC :</span>
+                        <span className="text-ink break-all">{previewCcList.join(", ")}</span>
+                      </div>
+                    );
+                  })()}
+                  <div className="flex items-start gap-2">
+                    <span className="text-muted w-12 shrink-0">Objet :</span>
+                    <span className="font-semibold text-ink break-words">
+                      {emailSubject.trim() || "(Sans objet)"}
+                    </span>
+                  </div>
+                </div>
+
+                {/* Rendu du corps HTML Ceilow envoyé par Resend */}
+                <div className="rounded-lg border border-border overflow-hidden bg-background">
+                  <div className="bg-ink px-4 py-3 flex items-center justify-between">
+                    <img
+                      src="/logo/ceilow_web_jaune.svg"
+                      alt="Ceilow"
+                      className="h-5 w-auto"
+                    />
+                  </div>
+                  <div className="p-4 space-y-3 text-ink">
+                    <p className="text-sm font-bold text-ink">
+                      Facture {emailInvoice?.reference || ""}
+                    </p>
+                    <p className="text-xs text-ink">
+                      Bonjour {emailInvoice?.client?.name || "Client"},
+                    </p>
+                    <p className="text-xs text-muted leading-relaxed">
+                      Veuillez trouver ci-joint le document{" "}
+                      <span className="font-semibold text-ink">
+                        {emailInvoice?.reference || ""}
+                      </span>{" "}
+                      émis par{" "}
+                      <span className="font-semibold text-ink">
+                        {emailInvoice?.company?.name || "votre entreprise"}
+                      </span>{" "}
+                      au format PDF.
+                    </p>
+
+                    {emailMessage.trim() && (
+                      <div className="p-3 rounded-md bg-background-secondary border border-border whitespace-pre-wrap text-xs text-ink">
+                        {emailMessage.trim()}
+                      </div>
+                    )}
+
+                    <div className="rounded-md border border-border overflow-hidden">
+                      <table className="w-full text-xs">
+                        <tbody>
+                          <tr className="border-b border-border">
+                            <td className="px-3 py-2 text-muted bg-background-secondary">
+                              Référence
+                            </td>
+                            <td className="px-3 py-2 font-mono font-semibold text-ink text-right">
+                              {emailInvoice?.reference || "-"}
+                            </td>
+                          </tr>
+                          <tr className="border-b border-border">
+                            <td className="px-3 py-2 text-muted bg-background-secondary">
+                              Montant TTC
+                            </td>
+                            <td className="px-3 py-2 font-semibold text-ink text-right tnum">
+                              {formatCFA(emailInvoice?.total_ttc || 0)}
+                            </td>
+                          </tr>
+                          {emailInvoice?.mecef_dgi_code && (
+                            <tr className="border-b border-border">
+                              <td className="px-3 py-2 text-muted bg-background-secondary">
+                                Code MECeF/DGI
+                              </td>
+                              <td className="px-3 py-2 font-mono text-ink text-right break-all">
+                                {emailInvoice.mecef_dgi_code}
+                              </td>
+                            </tr>
+                          )}
+                          {emailInvoice?.mecef_nim && (
+                            <tr>
+                              <td className="px-3 py-2 text-muted bg-background-secondary">
+                                NIM e-MECeF
+                              </td>
+                              <td className="px-3 py-2 font-mono text-ink text-right">
+                                {emailInvoice.mecef_nim}
+                              </td>
+                            </tr>
+                          )}
+                        </tbody>
+                      </table>
+                    </div>
+
+                    {/* Pièce jointe PDF */}
+                    <div className="pt-1">
+                      <div className="flex flex-wrap items-center justify-between gap-2 p-2.5 rounded-md bg-background-secondary border border-border">
+                        <div className="flex items-center gap-2 min-w-0">
+                          <FileText className="w-4 h-4 text-ink shrink-0" aria-hidden="true" />
+                          <span className="font-mono text-xs text-ink truncate">
+                            {`${(emailInvoice?.reference || "document").replace(/[^a-zA-Z0-9._-]/g, "_")}${
+                              emailFormat === "ticket58"
+                                ? "-ticket-58mm.pdf"
+                                : emailFormat === "ticket"
+                                ? "-ticket.pdf"
+                                : ".pdf"
+                            }`}
+                          </span>
+                          <span className="text-[11px] text-muted shrink-0">
+                            ({PRINT_FORMAT_LABELS[emailFormat]})
+                          </span>
+                        </div>
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="sm"
+                          onClick={() => {
+                            const target = emailInvoice;
+                            setReopenEmailInvoice(target);
+                            setEmailInvoice(null);
+                            setPreviewInvoice(target);
+                          }}
+                          className="min-h-[44px] text-xs border-border text-ink"
+                        >
+                          <Eye className="w-3.5 h-3.5 mr-1.5" aria-hidden="true" />
+                          Voir le PDF
+                        </Button>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            )}
+
+            <div className="flex items-center justify-end gap-2 pt-2 border-t border-border shrink-0">
+              <Button
+                type="button"
+                variant="outline"
+                disabled={sendingEmail}
+                onClick={() => setEmailInvoice(null)}
+                className="min-h-[44px] border-border text-ink text-xs"
+              >
+                Annuler
+              </Button>
+              <Button
+                type="submit"
+                disabled={sendingEmail}
+                className="min-h-[44px] bg-primary text-ink hover:bg-primary/90 text-xs font-semibold"
+              >
+                {sendingEmail && <Loader2 className="w-4 h-4 mr-1.5 animate-spin" aria-hidden="true" />}
+                {sendingEmail ? "Envoi en cours..." : "Envoyer"}
+              </Button>
+            </div>
+          </form>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 };

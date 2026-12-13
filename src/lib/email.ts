@@ -10,10 +10,12 @@ const FOOTER_LOGO_URL = "https://ceilow.com/logo/ceilow_web_jaune.svg";
 
 export interface SendEmailInput {
   to: string | string[];
+  cc?: string | string[];
   subject: string;
   html: string;
   text: string;
   replyTo?: string;
+  attachments?: Array<{ filename: string; content: string }>;
 }
 
 export interface SendEmailResult {
@@ -156,6 +158,12 @@ export async function sendTransactionalEmail(
     ? input.to.map((e) => e.trim()).filter(Boolean)
     : [input.to.trim()].filter(Boolean);
 
+  const ccRecipients = input.cc
+    ? Array.isArray(input.cc)
+      ? input.cc.map((e) => e.trim()).filter(Boolean)
+      : [input.cc.trim()].filter(Boolean)
+    : [];
+
   if (recipients.length === 0) {
     return { ok: false, skipped: true, error: "Aucun destinataire valide" };
   }
@@ -170,10 +178,12 @@ export async function sendTransactionalEmail(
       body: JSON.stringify({
         from: getFromAddress(),
         to: recipients,
+        ...(ccRecipients.length > 0 ? { cc: ccRecipients } : {}),
         subject: input.subject,
         html: input.html,
         text: input.text,
         ...(input.replyTo ? { reply_to: input.replyTo } : {}),
+        ...(input.attachments?.length ? { attachments: input.attachments } : {}),
       }),
       signal: AbortSignal.timeout(10_000),
     });
@@ -561,4 +571,107 @@ export async function sendSystemEmail(
     success: false,
     error: res.error || "Échec d'envoi Resend",
   };
+}
+
+export async function sendInvoicePdfEmail(params: {
+  to: string;
+  cc?: string[];
+  subject?: string | null;
+  companyName: string;
+  replyTo?: string;
+  invoiceRef: string;
+  clientName?: string | null;
+  totalTtc: number;
+  mecefCode?: string | null;
+  mecefNim?: string | null;
+  customMessage?: string | null;
+  pdfBuffer: Buffer;
+  pdfFilename: string;
+}): Promise<SendEmailResult> {
+  const safeCompany = escapeHtml(params.companyName);
+  const safeRef = escapeHtml(params.invoiceRef);
+  const safeClient = params.clientName ? escapeHtml(params.clientName) : null;
+  const formattedTotal = new Intl.NumberFormat("fr-FR")
+    .format(Math.round(Number(params.totalTtc || 0)))
+    .replace(/[\u202F\u00A0\s]/g, " ");
+  const safeMessage = params.customMessage?.trim()
+    ? escapeHtml(params.customMessage.trim())
+    : null;
+
+  const subject =
+    params.subject?.trim() || `${params.companyName} - Document ${params.invoiceRef}`;
+  const mecefRows = params.mecefCode
+    ? `
+      <tr>
+        <td style="padding:8px 12px;border-top:1px solid #D8D5D0;font-size:13px;color:#8A857D;">Code MECeF/DGI</td>
+        <td style="padding:8px 12px;border-top:1px solid #D8D5D0;font-size:13px;font-weight:700;font-family:monospace;color:#332E29;text-align:right;">${escapeHtml(params.mecefCode)}</td>
+      </tr>
+      ${
+        params.mecefNim
+          ? `<tr>
+        <td style="padding:8px 12px;border-top:1px solid #D8D5D0;font-size:13px;color:#8A857D;">NIM e-MECeF</td>
+        <td style="padding:8px 12px;border-top:1px solid #D8D5D0;font-size:13px;font-family:monospace;color:#332E29;text-align:right;">${escapeHtml(params.mecefNim)}</td>
+      </tr>`
+          : ""
+      }`
+    : "";
+
+  const bodyHtml = `
+    <p style="margin:0 0 14px 0;color:#332E29;">
+      Bonjour${safeClient ? ` <strong>${safeClient}</strong>` : ""},
+    </p>
+    <p style="margin:0 0 18px 0;color:#332E29;">
+      Veuillez trouver ci-joint le document <strong>${safeRef}</strong> emis par <strong>${safeCompany}</strong> au format PDF.
+    </p>
+    ${
+      safeMessage
+        ? `<div style="margin:0 0 18px 0;padding:12px 14px;background-color:#F5F4F2;border:1px solid #D8D5D0;border-radius:6px;color:#332E29;font-size:13px;line-height:20px;white-space:pre-wrap;">${safeMessage}</div>`
+        : ""
+    }
+    <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" bgcolor="#F5F4F2" style="background-color:#F5F4F2;border:1px solid #D8D5D0;border-radius:8px;margin-bottom:16px;">
+      <tr>
+        <td style="padding:10px 12px;font-size:13px;color:#8A857D;">Reference</td>
+        <td style="padding:10px 12px;font-size:13px;font-weight:700;font-family:monospace;color:#332E29;text-align:right;">${safeRef}</td>
+      </tr>
+      <tr>
+        <td style="padding:8px 12px;border-top:1px solid #D8D5D0;font-size:13px;color:#8A857D;">Montant TTC</td>
+        <td style="padding:8px 12px;border-top:1px solid #D8D5D0;font-size:14px;font-weight:700;color:#332E29;text-align:right;">${escapeHtml(formattedTotal)} F CFA</td>
+      </tr>
+      ${mecefRows}
+    </table>
+    <p style="margin:0;font-size:13px;color:#8A857D;">
+      Pour toute question relative a ce document, repondez directement a cet e-mail.
+    </p>`;
+
+  const html = wrapEmailLayout({
+    title: `Facture ${params.invoiceRef}`,
+    preheader: `${params.companyName} - Document ${params.invoiceRef} (${formattedTotal} F CFA)`,
+    bodyHtml,
+  });
+
+  const textLines = [
+    `Bonjour${params.clientName ? ` ${params.clientName}` : ""},`,
+    "",
+    `Veuillez trouver ci-joint le document ${params.invoiceRef} emis par ${params.companyName} (${formattedTotal} F CFA).`,
+    ...(params.customMessage?.trim() ? ["", params.customMessage.trim()] : []),
+    ...(params.mecefCode ? ["", `Code MECeF/DGI : ${params.mecefCode}`] : []),
+    ...(params.mecefNim ? [`NIM e-MECeF : ${params.mecefNim}`] : []),
+    "",
+    "Document PDF en piece jointe.",
+  ];
+
+  return sendTransactionalEmail({
+    to: params.to,
+    cc: params.cc,
+    replyTo: params.replyTo,
+    subject,
+    html,
+    text: textLines.join("\n"),
+    attachments: [
+      {
+        filename: params.pdfFilename,
+        content: params.pdfBuffer.toString("base64"),
+      },
+    ],
+  });
 }

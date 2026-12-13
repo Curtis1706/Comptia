@@ -412,7 +412,7 @@ export const InvoicePDF = ({
   invoice: any;
   company: any;
   isSandbox?: boolean;
-  format?: "a4" | "ticket";
+  format?: "a4" | "ticket" | "ticket58";
 }) => {
   const codeStr =
     typeof invoice?.mecef_dgi_code === "string" ? invoice.mecef_dgi_code : "";
@@ -552,24 +552,49 @@ export const InvoicePDF = ({
     invoice.payment_method?.toUpperCase() ||
     "ESPECES";
 
-  if (format === "ticket") {
+  if (format === "ticket" || format === "ticket58") {
+    const is58 = format === "ticket58";
+    const pageWidth = is58 ? 164 : 226;
     const groupKeys = Object.keys(groupAgg);
-    const dynamicHeight = Math.max(
-      460,
-      365 +
-        processedLines.length * 26 +
-        groupKeys.length * 24 +
-        (aibAmount > 0 ? 16 : 0) +
-        (touristTaxAmount > 0 ? 16 : 0) +
-        (safeLogoUrl ? 34 : 0) +
-        (invoice.commercial_message ? 24 : 0)
-    );
+    const dynamicHeight = is58
+      ? Math.max(
+          480,
+          390 +
+            processedLines.length * 32 +
+            groupKeys.length * 26 +
+            (aibAmount > 0 ? 18 : 0) +
+            (touristTaxAmount > 0 ? 18 : 0) +
+            (safeLogoUrl ? 30 : 0) +
+            (invoice.commercial_message ? 28 : 0)
+        )
+      : Math.max(
+          460,
+          365 +
+            processedLines.length * 26 +
+            groupKeys.length * 24 +
+            (aibAmount > 0 ? 16 : 0) +
+            (touristTaxAmount > 0 ? 16 : 0) +
+            (safeLogoUrl ? 34 : 0) +
+            (invoice.commercial_message ? 24 : 0)
+        );
+
+    const tCenter = is58 ? [styles.ticketCenterText, { fontSize: 6.2 }] : styles.ticketCenterText;
+    const tLeft = is58 ? [styles.ticketLeftLabel, { fontSize: 6.2 }] : styles.ticketLeftLabel;
+    const tRight = is58 ? [styles.ticketRightValue, { fontSize: 6.2 }] : styles.ticketRightValue;
+    const tSub = is58 ? [styles.ticketSubLine, { fontSize: 5.8 }] : styles.ticketSubLine;
 
     return (
       <Document>
-        <Page size={[226, dynamicHeight]} style={styles.ticketPage}>
+        <Page
+          size={[pageWidth, dynamicHeight]}
+          style={
+            is58
+              ? [styles.ticketPage, { paddingHorizontal: 7, paddingVertical: 10, fontSize: 6.4 }]
+              : styles.ticketPage
+          }
+        >
           {!isProduction && (
-            <Text style={styles.ticketSimBanner}>
+            <Text style={is58 ? [styles.ticketSimBanner, { fontSize: 5.8, paddingVertical: 2 }] : styles.ticketSimBanner}>
               SIMULATION - SANS VALEUR FISCALE
             </Text>
           )}
@@ -579,75 +604,94 @@ export const InvoicePDF = ({
             {safeLogoUrl && (
               <Image
                 src={safeLogoUrl}
-                style={{ maxWidth: 72, maxHeight: 26, objectFit: "contain", marginBottom: 4 }}
+                style={{
+                  maxWidth: is58 ? 54 : 72,
+                  maxHeight: is58 ? 20 : 26,
+                  objectFit: "contain",
+                  marginBottom: 4,
+                }}
               />
             )}
-            <Text style={{ fontSize: 9, fontWeight: "bold", textAlign: "center", marginBottom: 2 }}>
+            <Text
+              style={{
+                fontSize: is58 ? 7.8 : 9,
+                fontWeight: "bold",
+                textAlign: "center",
+                marginBottom: 2,
+              }}
+            >
               {String(company?.name || "ENTREPRISE").toUpperCase()}
             </Text>
           </View>
 
           {company?.ifu && (
             <View style={styles.ticketRow}>
-              <Text style={styles.ticketLeftLabel}>IFU:</Text>
-              <Text style={styles.ticketRightValue}>{company.ifu}</Text>
+              <Text style={tLeft}>IFU:</Text>
+              <Text style={tRight}>{company.ifu}</Text>
             </View>
           )}
           {company?.rccm && (
             <View style={styles.ticketRow}>
-              <Text style={styles.ticketLeftLabel}>RCCM:</Text>
-              <Text style={styles.ticketRightValue}>{company.rccm}</Text>
+              <Text style={tLeft}>RCCM:</Text>
+              <Text style={tRight}>{company.rccm}</Text>
             </View>
           )}
 
           <View style={[styles.ticketCenterBlock, { marginTop: 4 }]}>
             {company?.address && (
-              <Text style={styles.ticketCenterText}>{company.address}</Text>
+              <Text style={tCenter}>{company.address}</Text>
             )}
             {company?.city && (
-              <Text style={styles.ticketCenterText}>{company.city}</Text>
+              <Text style={tCenter}>{company.city}</Text>
             )}
             {company?.phone && (
-              <Text style={styles.ticketCenterText}>{company.phone}</Text>
+              <Text style={tCenter}>{company.phone}</Text>
             )}
             {company?.email && (
-              <Text style={styles.ticketCenterText}>{company.email}</Text>
+              <Text style={tCenter}>{company.email}</Text>
             )}
           </View>
 
           {/* VENDEUR & ACHETEUR */}
           <View style={{ marginTop: 4 }}>
             <View style={styles.ticketRow}>
-              <Text style={styles.ticketLeftLabel}>Vendeur:</Text>
-              <Text style={styles.ticketRightValue}>
+              <Text style={tLeft}>Vendeur:</Text>
+              <Text style={tRight}>
                 {invoice.created_by_user?.name || "Operateur"}
               </Text>
             </View>
             {invoice.client?.ifu && (
               <View style={styles.ticketRow}>
-                <Text style={styles.ticketLeftLabel}>IFU de l&apos;acheteur:</Text>
-                <Text style={styles.ticketRightValue}>{invoice.client.ifu}</Text>
+                <Text style={tLeft}>IFU de l&apos;acheteur:</Text>
+                <Text style={tRight}>{invoice.client.ifu}</Text>
               </View>
             )}
             {invoice.client?.name && (
               <View style={styles.ticketRow}>
-                <Text style={styles.ticketLeftLabel}>Nom de l&apos;acheteur:</Text>
-                <Text style={styles.ticketRightValue}>{invoice.client.name}</Text>
+                <Text style={tLeft}>Nom de l&apos;acheteur:</Text>
+                <Text style={tRight}>{invoice.client.name}</Text>
               </View>
             )}
             {invoice.mecef_original_ref && (
               <View style={styles.ticketRow}>
-                <Text style={styles.ticketLeftLabel}>Ref. fact. orig.:</Text>
-                <Text style={styles.ticketRightValue}>{invoice.mecef_original_ref}</Text>
+                <Text style={tLeft}>Ref. fact. orig.:</Text>
+                <Text style={tRight}>{invoice.mecef_original_ref}</Text>
               </View>
             )}
           </View>
 
           {/* ENCADRE TITRE OFFICIEL */}
           <View style={styles.ticketDocBox}>
-            <Text style={styles.ticketDocBoxText}>{ticketBoxTitle}</Text>
+            <Text style={is58 ? [styles.ticketDocBoxText, { fontSize: 7.2 }] : styles.ticketDocBoxText}>
+              {ticketBoxTitle}
+            </Text>
           </View>
-          <Text style={[styles.ticketCenterText, { fontSize: 6.8, color: "#444444", marginBottom: 4 }]}>
+          <Text
+            style={[
+              styles.ticketCenterText,
+              { fontSize: is58 ? 5.9 : 6.8, color: "#444444", marginBottom: 4 },
+            ]}
+          >
             Ref. {invoiceNumFormatted}
           </Text>
 
@@ -656,20 +700,32 @@ export const InvoicePDF = ({
           {processedLines.map((line: any) => (
             <View key={line.index} style={{ marginBottom: 3 }}>
               <View style={styles.ticketRow}>
-                <Text style={styles.ticketItemName}>
+                <Text
+                  style={
+                    is58
+                      ? [styles.ticketItemName, { fontSize: 6.3, maxWidth: "66%" }]
+                      : styles.ticketItemName
+                  }
+                >
                   {line.name} ({line.taxGroup})
                 </Text>
-                <Text style={styles.ticketItemAmount}>
+                <Text
+                  style={
+                    is58
+                      ? [styles.ticketItemAmount, { fontSize: 6.3 }]
+                      : styles.ticketItemAmount
+                  }
+                >
                   *{formatAmountOnly(line.totalTTC)}
                 </Text>
               </View>
               {line.qty !== 1 && (
-                <Text style={styles.ticketSubLine}>
+                <Text style={tSub}>
                   {line.qty} x {formatAmountOnly(line.priceTTC)}
                 </Text>
               )}
               {line.taxSpecific > 0 && (
-                <Text style={styles.ticketSubLine}>
+                <Text style={tSub}>
                   Taxe specifique: *{formatAmountOnly(line.taxSpecific)}
                 </Text>
               )}
@@ -679,8 +735,12 @@ export const InvoicePDF = ({
           {/* TOTAUX & VENTILATION TAXES */}
           <View style={styles.ticketDivider} />
           <View style={[styles.ticketRow, { marginBottom: 3 }]}>
-            <Text style={styles.ticketTotalLabel}>TOTAL</Text>
-            <Text style={styles.ticketTotalAmount}>*{formatAmountOnly(netToPay)}</Text>
+            <Text style={is58 ? [styles.ticketTotalLabel, { fontSize: 7.6 }] : styles.ticketTotalLabel}>
+              TOTAL
+            </Text>
+            <Text style={is58 ? [styles.ticketTotalAmount, { fontSize: 7.6 }] : styles.ticketTotalAmount}>
+              *{formatAmountOnly(netToPay)}
+            </Text>
           </View>
 
           {groupKeys.map((g) => {
@@ -689,18 +749,18 @@ export const InvoicePDF = ({
               return (
                 <View key={g}>
                   <View style={styles.ticketRow}>
-                    <Text style={styles.ticketLeftLabel}>
+                    <Text style={tLeft}>
                       Total H.T. [{g}] {row.rate}%
                     </Text>
-                    <Text style={styles.ticketRightValue}>
+                    <Text style={tRight}>
                       *{formatAmountOnly(row.taxable)}
                     </Text>
                   </View>
                   <View style={styles.ticketRow}>
-                    <Text style={styles.ticketLeftLabel}>
+                    <Text style={tLeft}>
                       Total TVA ({g}) {row.rate}%
                     </Text>
-                    <Text style={styles.ticketRightValue}>
+                    <Text style={tRight}>
                       *{formatAmountOnly(row.vat)}
                     </Text>
                   </View>
@@ -709,8 +769,8 @@ export const InvoicePDF = ({
             }
             return (
               <View key={g} style={styles.ticketRow}>
-                <Text style={styles.ticketLeftLabel}>Total [{g}] 0%</Text>
-                <Text style={styles.ticketRightValue}>
+                <Text style={tLeft}>Total [{g}] 0%</Text>
+                <Text style={tRight}>
                   *{formatAmountOnly(row.total)}
                 </Text>
               </View>
@@ -719,69 +779,84 @@ export const InvoicePDF = ({
 
           {aibAmount > 0 && (
             <View style={styles.ticketRow}>
-              <Text style={styles.ticketLeftLabel}>
+              <Text style={tLeft}>
                 AIB ({invoice.aib_rate === "rate_1" ? "1%" : "5%"})
               </Text>
-              <Text style={styles.ticketRightValue}>*{formatAmountOnly(aibAmount)}</Text>
+              <Text style={tRight}>*{formatAmountOnly(aibAmount)}</Text>
             </View>
           )}
           {touristTaxAmount > 0 && (
             <View style={styles.ticketRow}>
-              <Text style={styles.ticketLeftLabel}>Taxe de sejour</Text>
-              <Text style={styles.ticketRightValue}>*{formatAmountOnly(touristTaxAmount)}</Text>
+              <Text style={tLeft}>Taxe de sejour</Text>
+              <Text style={tRight}>*{formatAmountOnly(touristTaxAmount)}</Text>
             </View>
           )}
 
           {/* REGLEMENT */}
           <View style={styles.ticketDivider} />
           <View style={styles.ticketRow}>
-            <Text style={styles.ticketLeftLabel}>{paymentMethodLabel}:</Text>
-            <Text style={styles.ticketRightValue}>*{formatAmountOnly(netToPay)}</Text>
+            <Text style={tLeft}>{paymentMethodLabel}:</Text>
+            <Text style={tRight}>*{formatAmountOnly(netToPay)}</Text>
           </View>
 
           {/* BLOC SECURITE e-MECeF DGI */}
           <View style={styles.ticketDivider} />
           {invoice.mecef_dgi_code ? (
             <View>
-              <Text style={[styles.ticketCenterText, { fontSize: 7.5, color: "#444444" }]}>
+              <Text style={[styles.ticketCenterText, { fontSize: is58 ? 6.2 : 7.5, color: "#444444" }]}>
                 Code MECeF/DGI
               </Text>
               <Text
                 style={[
                   styles.ticketCenterText,
-                  { fontSize: 8, fontWeight: "bold", marginBottom: 4 },
+                  { fontSize: is58 ? 6.4 : 8, fontWeight: "bold", marginBottom: 4 },
                 ]}
               >
                 {invoice.mecef_dgi_code}
               </Text>
               <View style={styles.ticketRow}>
-                <Text style={styles.ticketLeftLabel}>MECeF NIM:</Text>
-                <Text style={styles.ticketRightValue}>{invoice.mecef_nim || nim}</Text>
+                <Text style={tLeft}>MECeF NIM:</Text>
+                <Text style={tRight}>{invoice.mecef_nim || nim}</Text>
               </View>
               <View style={styles.ticketRow}>
-                <Text style={styles.ticketLeftLabel}>MECeF Compteurs:</Text>
-                <Text style={styles.ticketRightValue}>{invoice.mecef_counters || "1/1 FV"}</Text>
+                <Text style={tLeft}>MECeF Compteurs:</Text>
+                <Text style={tRight}>{invoice.mecef_counters || "1/1 FV"}</Text>
               </View>
               <View style={styles.ticketRow}>
-                <Text style={styles.ticketLeftLabel}>MECeF Heure:</Text>
-                <Text style={styles.ticketRightValue}>{mecefFormattedDate}</Text>
+                <Text style={tLeft}>MECeF Heure:</Text>
+                <Text style={tRight}>{mecefFormattedDate}</Text>
               </View>
               {invoice.mecef_qr_code && (
                 <View style={styles.ticketCenterBlock}>
-                  <Image src={invoice.mecef_qr_code} style={styles.ticketQr} />
+                  <Image
+                    src={invoice.mecef_qr_code}
+                    style={is58 ? [styles.ticketQr, { width: 76, height: 76 }] : styles.ticketQr}
+                  />
                 </View>
               )}
             </View>
           ) : (
             <View style={styles.ticketCenterBlock}>
-              <Text style={{ fontSize: 7.5, fontWeight: "bold", textAlign: "center", paddingVertical: 6 }}>
+              <Text
+                style={{
+                  fontSize: is58 ? 6.5 : 7.5,
+                  fontWeight: "bold",
+                  textAlign: "center",
+                  paddingVertical: 6,
+                }}
+              >
                 FACTURE NON CERTIFIEE DGI
               </Text>
             </View>
           )}
 
           {invoice.commercial_message && (
-            <Text style={[styles.ticketCenterText, { fontSize: 6.8, color: "#444444", marginTop: 4 }]}>
+            <Text
+              style={[
+                styles.ticketCenterText,
+                { fontSize: is58 ? 5.8 : 6.8, color: "#444444", marginTop: 4 },
+              ]}
+            >
               {invoice.commercial_message}
             </Text>
           )}

@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { requirePermission } from "@/lib/require-permission";
 import { handleServiceError } from "@/lib/api-response";
-import { PdfService } from "@/lib/services/pdf.service";
+import { PdfService, parsePdfFormat } from "@/lib/services/pdf.service";
 
 export const maxDuration = 60;
 
@@ -21,8 +21,7 @@ export async function GET(
 
   try {
     const { searchParams } = new URL(req.url);
-    const format: "a4" | "ticket" =
-      searchParams.get("format") === "ticket" ? "ticket" : "a4";
+    const format = parsePdfFormat(searchParams.get("format"));
     const disposition =
       searchParams.get("disposition") === "inline" ? "inline" : "attachment";
 

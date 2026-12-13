@@ -28,7 +28,7 @@ export const organizationSchema: Record<string, unknown> = {
   description:
     "Plateforme SaaS de gestion financière, comptabilité SYSCOHADA, facturation normalisée DGI e-MECeF, paie CNSS et suivi Mobile Money pour entreprises et cabinets au Bénin.",
   email: "contact@ceilow.com",
-  telephone: "+2290197554953",
+  telephone: "+2290162789305",
   address: {
     "@type": "PostalAddress",
     addressLocality: "Cotonou",
@@ -38,16 +38,9 @@ export const organizationSchema: Record<string, unknown> = {
   contactPoint: [
     {
       "@type": "ContactPoint",
-      telephone: "+2290197554953",
+      telephone: "+2290162789305",
       email: "contact@ceilow.com",
       contactType: "customer support",
-      areaServed: "BJ",
-      availableLanguage: ["French"],
-    },
-    {
-      "@type": "ContactPoint",
-      telephone: "+2290162789305",
-      contactType: "sales",
       areaServed: "BJ",
       availableLanguage: ["French"],
     },

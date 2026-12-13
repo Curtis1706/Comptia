@@ -163,12 +163,12 @@ export default function ContactPage() {
                 Une équipe locale à Cotonou à votre écoute.
               </h1>
               <p className="text-base sm:text-lg text-text-muted leading-relaxed mb-8">
-                Vous avez une question sur la facturation e-MECeF DGI, le démarrage de votre dossier ou vous souhaitez une démonstration ? Écrivez-nous sur WhatsApp (+229 01 97 55 49 53) ou utilisez le formulaire ci-dessous.
+                Vous avez une question sur la facturation e-MECeF DGI, le démarrage de votre dossier ou vous souhaitez une démonstration ? Écrivez-nous sur WhatsApp (+229 01 62 78 93 05) ou utilisez le formulaire ci-dessous.
               </p>
 
               <div className="flex flex-wrap items-center gap-4">
                 <a
-                  href="https://wa.me/2290197554953"
+                  href="https://wa.me/2290162789305?text=Bonjour%20l%27%C3%A9quipe%20Ceilow%2C%20je%20souhaite%20en%20savoir%20plus%20sur%20Ceilow."
                   target="_blank"
                   rel="noopener noreferrer"
                   className="bg-primary text-ink font-bold px-7 py-3.5 rounded-xl hover:opacity-95 transition-all text-center min-h-[48px] flex items-center justify-center gap-2 shadow-xs"
@@ -271,12 +271,12 @@ export default function ContactPage() {
                           Échange WhatsApp direct
                         </span>
                         <a
-                          href="https://wa.me/2290197554953"
+                          href="https://wa.me/2290162789305?text=Bonjour%20l%27%C3%A9quipe%20Ceilow%2C%20je%20souhaite%20en%20savoir%20plus%20sur%20Ceilow."
                           target="_blank"
                           rel="noopener noreferrer"
                           className="text-ink font-bold hover:underline transition-colors text-sm inline-block"
                         >
-                          +229 01 97 55 49 53
+                          +229 01 62 78 93 05
                         </a>
                         <p className="text-xs text-text-muted mt-0.5">
                           Assistance directe du lundi au vendredi
@@ -444,7 +444,7 @@ export default function ContactPage() {
                           required
                           value={formData.telephone}
                           onChange={(e) => setFormData({ ...formData, telephone: e.target.value })}
-                          placeholder="Ex : +229 01 97 55 49 53"
+                          placeholder="Ex : +229 01 62 78 93 05"
                           className="w-full bg-background-secondary border border-border rounded-xl px-4 py-3 text-sm text-ink focus:outline-none focus:border-ink transition-colors"
                         />
                       </div>

@@ -46,10 +46,25 @@ export async function POST(req: Request) {
     } = parsed.data;
 
     const vatRate = tax_group === "B" || tax_group === "D" ? 18 : 0;
-    const unitPriceHt =
-      vatRate > 0
-        ? Math.round((unit_price_ttc / (1 + vatRate / 100)) * 10000) / 10000
-        : unit_price_ttc;
+    let unitPriceHt = unit_price_ttc;
+    if (vatRate > 0) {
+      const targetTotalTtc = Math.round(unit_price_ttc * quantity);
+      const approxTotalHt = targetTotalTtc / (1 + vatRate / 100);
+      const candidates = [Math.floor(approxTotalHt), Math.ceil(approxTotalHt)];
+      let bestTotalHt = Math.round(approxTotalHt);
+      let bestDiff = Number.POSITIVE_INFINITY;
+      for (const ht of candidates) {
+        const diff = Math.abs(ht + Math.round((ht * vatRate) / 100) - targetTotalTtc);
+        if (diff < bestDiff) {
+          bestDiff = diff;
+          bestTotalHt = ht;
+        }
+      }
+      unitPriceHt =
+        quantity === 1
+          ? bestTotalHt
+          : Math.round((bestTotalHt / quantity) * 10000) / 10000;
+    }
     const now = new Date();
     const due = new Date(now.getTime() + 7 * 24 * 60 * 60 * 1000);
 

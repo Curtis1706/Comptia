@@ -1,7 +1,7 @@
 import React from "react";
 import Image from "next/image";
 import Link from "next/link";
-import { ArrowRight, Mail, Phone, MapPin, Building2, ShieldCheck } from "lucide-react";
+import { ArrowRight, Mail, MessageCircle, MapPin, Building2, ShieldCheck } from "lucide-react";
 
 interface PublicFooterProps {
   className?: string;
@@ -204,25 +204,18 @@ export function PublicFooter({ className = "" }: PublicFooterProps) {
                 </a>
               </div>
 
-              {/* Téléphones (chaque numéro sur sa propre ligne propre) */}
-              <div className="flex flex-col gap-1.5 pt-1">
-                <div className="flex items-center gap-2.5 font-mono text-xs">
-                  <Phone className="w-4 h-4 text-primary shrink-0" />
-                  <a
-                    href="tel:+2290197554953"
-                    className="text-white/90 hover:text-primary transition-colors tracking-wide"
-                  >
-                    +229 01 97 55 49 53
-                  </a>
-                </div>
-                <div className="flex items-center gap-2.5 font-mono text-xs pl-6">
-                  <a
-                    href="tel:+2290162789305"
-                    className="text-white/90 hover:text-primary transition-colors tracking-wide"
-                  >
-                    +229 01 62 78 93 05
-                  </a>
-                </div>
+              {/* WhatsApp direct (numero unique officiel) */}
+              <div className="pt-1">
+                <a
+                  href="https://wa.me/2290162789305?text=Bonjour%20l%27%C3%A9quipe%20Ceilow%2C%20je%20souhaite%20en%20savoir%20plus%20sur%20Ceilow."
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  title="Discuter directement avec l'équipe Ceilow sur WhatsApp"
+                  className="inline-flex min-h-[44px] items-center gap-2.5 font-mono text-xs text-white/90 hover:text-primary transition-colors tracking-wide"
+                >
+                  <MessageCircle className="w-4 h-4 text-primary shrink-0" aria-hidden="true" />
+                  <span>WhatsApp : +229 01 62 78 93 05</span>
+                </a>
               </div>
             </div>
 

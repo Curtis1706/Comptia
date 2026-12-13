@@ -14,7 +14,17 @@ import {
 import { ApiUsageMeter } from "@/components/features/api/ApiUsageMeter";
 import { ApiProfilesManager } from "@/components/features/api/ApiProfilesManager";
 import { ApiInvoicesHistoryPanel } from "@/components/features/api/ApiInvoicesHistoryPanel";
-import { SandboxVisualTester } from "@/components/features/api/SandboxVisualTester";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
+import { toast } from "sonner";
 import {
   AlertTriangle,
   ArrowRight,
@@ -22,9 +32,12 @@ import {
   Clock,
   FlaskConical,
   KeyRound,
+  Loader2,
   Lock,
+  RotateCcw,
   ShieldAlert,
   ShieldCheck,
+  Sparkles,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 
@@ -82,7 +95,10 @@ interface ApiAccessPayload {
 }
 
 interface ApiAccessPanelProps {
-  onOpenTechnicalTools: () => void;
+  section?: "overview" | "profiles" | "invoices";
+  onOpenTechnicalTools?: () => void;
+  onGoToKeys?: () => void;
+  onGoToTester?: () => void;
   onCreateKeyForProfile?: (profileId: string) => void;
 }
 
@@ -104,11 +120,18 @@ function formatDateFr(iso: string | null): string | null {
 }
 
 export function ApiAccessPanel({
+  section = "overview",
   onOpenTechnicalTools,
+  onGoToKeys,
+  onGoToTester,
   onCreateKeyForProfile,
 }: ApiAccessPanelProps) {
   const queryClient = useQueryClient();
   const [requestOpen, setRequestOpen] = useState(false);
+  const [resetOpen, setResetOpen] = useState(false);
+  const [resetting, setResetting] = useState(false);
+
+  const handleGoToKeys = onGoToKeys ?? onOpenTechnicalTools ?? (() => {});
 
   const {
     data: payload,
@@ -162,6 +185,45 @@ export function ApiAccessPanel({
 
   const { sandbox, production, contract, usage_current_month, pending_request } = payload;
   const isApproved = production.access_status === "approved";
+
+  const handleResetSandbox = async () => {
+    setResetting(true);
+    try {
+      const resp = await fetch("/api/settings/sandbox/reset", {
+        method: "POST",
+        credentials: "include",
+      });
+      const result = await resp.json().catch(() => null);
+      if (resp.ok && result?.success) {
+        toast.success("Sandbox reinitialise avec succes (Production intacte).");
+        refreshAll();
+        queryClient.invalidateQueries({ queryKey: ["settings-api-invoices"] });
+      } else {
+        toast.error(result?.error || "Echec de la reinitialisation Sandbox.");
+      }
+    } catch {
+      toast.error("Erreur reseau lors de la reinitialisation Sandbox.");
+    } finally {
+      setResetting(false);
+      setResetOpen(false);
+    }
+  };
+
+  if (section === "profiles") {
+    if (!isApproved) return null;
+    return (
+      <ApiProfilesManager
+        isApproved={isApproved}
+        paymentInstructions={payload.payment_instructions}
+        paymentProofs={payload.payment_proofs}
+        onCreateKeyForProfile={onCreateKeyForProfile}
+      />
+    );
+  }
+
+  if (section === "invoices") {
+    return <ApiInvoicesHistoryPanel isApproved={isApproved} />;
+  }
 
   const step1Done = isApproved;
   const step2Done =
@@ -231,16 +293,44 @@ export function ApiAccessPanel({
             )}
           </div>
 
-          <Button
-            type="button"
-            variant="outline"
-            disabled={sandbox.blocked}
-            onClick={onOpenTechnicalTools}
-            className="min-h-[44px] w-full border-border bg-background text-ink hover:bg-background-secondary text-xs font-semibold"
-          >
-            <KeyRound className="mr-1.5 h-4 w-4" aria-hidden="true" />
-            Gerer mes cles de test
-          </Button>
+          <div className="flex flex-wrap gap-2">
+            {onGoToTester && (
+              <Button
+                type="button"
+                disabled={sandbox.blocked}
+                onClick={onGoToTester}
+                className="min-h-[44px] flex-1 bg-primary text-ink hover:bg-primary/90 text-xs font-semibold"
+              >
+                <Sparkles className="mr-1.5 h-4 w-4" aria-hidden="true" />
+                Simuler un ticket
+              </Button>
+            )}
+            <Button
+              type="button"
+              variant="outline"
+              disabled={sandbox.blocked}
+              onClick={handleGoToKeys}
+              className="min-h-[44px] flex-1 border-border bg-background text-ink hover:bg-background-secondary text-xs font-semibold"
+            >
+              <KeyRound className="mr-1.5 h-4 w-4" aria-hidden="true" />
+              Gerer mes cles
+            </Button>
+            <Button
+              type="button"
+              variant="outline"
+              disabled={sandbox.blocked || resetting}
+              onClick={() => setResetOpen(true)}
+              title="Vider les factures et compteurs Sandbox sans toucher aux donnees reelles"
+              className="min-h-[44px] border-border bg-background text-muted hover:text-ink hover:bg-background-secondary text-xs"
+            >
+              {resetting ? (
+                <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
+              ) : (
+                <RotateCcw className="h-4 w-4" aria-hidden="true" />
+              )}
+              <span className="ml-1.5">Reinitialiser</span>
+            </Button>
+          </div>
         </section>
 
         {/* BLOC 2 : MODE REEL (PRODUCTION) EN 3 ETAPES SIMPLES */}
@@ -331,23 +421,34 @@ export function ApiAccessPanel({
               <span className="font-semibold text-ink">Conditions applicables a votre dossier</span>
               <span className="text-muted">Independant de l&apos;abonnement comptable Ceilow</span>
             </div>
+            {!isApproved && (
+              <p className="text-[11px] text-muted">
+                Les conditions tarifaires adaptees a votre activite sont definies par l&apos;equipe Ceilow lors de l&apos;examen de votre demande.
+              </p>
+            )}
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 pt-1.5">
               <div>
                 <span className="block text-[11px] text-muted">Mensuel / Annuel</span>
                 <span className="font-semibold text-ink">
-                  {formatXof(contract.monthly_fee_xof)} ou {formatXof(contract.annual_fee_xof)}
+                  {isApproved
+                    ? `${formatXof(contract.monthly_fee_xof)} ou ${formatXof(contract.annual_fee_xof)}`
+                    : "A definir par l'equipe Ceilow"}
                 </span>
               </div>
               <div>
                 <span className="block text-[11px] text-muted">Inclus chaque mois</span>
                 <span className="font-semibold text-ink">
-                  {contract.included_monthly_invoices.toLocaleString("fr-FR")} factures certifiees
+                  {isApproved
+                    ? `${contract.included_monthly_invoices.toLocaleString("fr-FR")} factures certifiees`
+                    : "A definir par l'equipe Ceilow"}
                 </span>
               </div>
               <div>
                 <span className="block text-[11px] text-muted">Au-dela (sans coupure)</span>
                 <span className="font-semibold text-ink">
-                  {formatXof(contract.overage_unit_fee_xof)} / facture
+                  {isApproved
+                    ? `${formatXof(contract.overage_unit_fee_xof)} / facture`
+                    : "A definir par l'equipe Ceilow"}
                 </span>
               </div>
             </div>
@@ -442,7 +543,7 @@ export function ApiAccessPanel({
                   </span>
                   <Button
                     type="button"
-                    onClick={onOpenTechnicalTools}
+                    onClick={handleGoToKeys}
                     className="min-h-[44px] bg-primary text-ink hover:bg-primary/90 text-xs font-semibold shrink-0"
                   >
                     Creer ma cle Production
@@ -493,7 +594,7 @@ export function ApiAccessPanel({
                   <Button
                     type="button"
                     variant="outline"
-                    onClick={onOpenTechnicalTools}
+                    onClick={handleGoToKeys}
                     className="min-h-[44px] border-border bg-background text-ink text-xs font-semibold shrink-0"
                   >
                     Voir mes cles Production ({production.active_keys_count})
@@ -505,19 +606,9 @@ export function ApiAccessPanel({
         </section>
       </div>
 
-      {/* Testeur visuel Sandbox accessible immediatement sans demande prealable */}
-      <SandboxVisualTester />
-
-      {/* Etablissements/filiales, consommation mensuelle et depot de preuve une fois approuve */}
+      {/* Consommation mensuelle et depot de preuve une fois approuve */}
       {isApproved && (
         <div className="space-y-6">
-          <ApiProfilesManager
-            isApproved={isApproved}
-            paymentInstructions={payload.payment_instructions}
-            paymentProofs={payload.payment_proofs}
-            onCreateKeyForProfile={onCreateKeyForProfile}
-          />
-
           <ApiUsageMeter
             certifiedInvoices={usage_current_month.certified_invoices}
             includedQuota={usage_current_month.included_quota}
@@ -540,14 +631,46 @@ export function ApiAccessPanel({
         </div>
       )}
 
-      {/* Historique isole des factures API (Sandbox et Production multi-filiales) */}
-      <ApiInvoicesHistoryPanel isApproved={isApproved} />
-
       <ApiAccessRequestDialog
         open={requestOpen}
         onOpenChange={setRequestOpen}
         onSubmitted={refreshAll}
       />
+
+      <AlertDialog open={resetOpen} onOpenChange={setResetOpen}>
+        <AlertDialogContent className="bg-background border-border">
+          <AlertDialogHeader>
+            <AlertDialogTitle className="text-ink">
+              Reinitialiser l&apos;espace Sandbox ?
+            </AlertDialogTitle>
+            <AlertDialogDescription className="text-xs text-muted">
+              Toutes les factures simulees et ecritures de test du Sandbox seront supprimees pour repartir de zero. Votre comptabilite reelle et vos cles Production ne sont jamais modifiees.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel className="min-h-[44px] border-border text-ink text-xs">
+              Annuler
+            </AlertDialogCancel>
+            <AlertDialogAction
+              disabled={resetting}
+              onClick={(e) => {
+                e.preventDefault();
+                void handleResetSandbox();
+              }}
+              className="min-h-[44px] bg-primary text-ink hover:bg-primary/90 text-xs font-semibold"
+            >
+              {resetting ? (
+                <>
+                  <Loader2 className="mr-1.5 h-4 w-4 animate-spin" />
+                  Suppression...
+                </>
+              ) : (
+                "Vider le Sandbox"
+              )}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </div>
   );
 }

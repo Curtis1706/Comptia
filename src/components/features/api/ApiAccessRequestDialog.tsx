@@ -143,7 +143,7 @@ export function ApiAccessRequestDialog({
               placeholder="Ex : 1500"
             />
             <p className="text-[11px] text-muted">
-              Votre forfait standard inclut jusqu&apos;a 5 000 factures certifiees par mois.
+              Le forfait mensuel et le volume inclus sont definis par l&apos;equipe Ceilow lors de la validation de votre demande.
             </p>
           </div>
 
@@ -196,9 +196,9 @@ export function ApiAccessRequestDialog({
                     : "border-border bg-background text-muted hover:text-ink"
                 )}
               >
-                <span className="block">Mensuel (13 000 FCFA / mois)</span>
+                <span className="block">Mensuel</span>
                 <span className="block text-[11px] font-normal text-muted mt-0.5">
-                  Renouvellement chaque mois.
+                  Renouvellement chaque mois (tarif valide par Ceilow).
                 </span>
               </button>
               <button
@@ -211,9 +211,9 @@ export function ApiAccessRequestDialog({
                     : "border-border bg-background text-muted hover:text-ink"
                 )}
               >
-                <span className="block">Annuel (130 000 FCFA / an)</span>
+                <span className="block">Annuel</span>
                 <span className="block text-[11px] font-normal text-muted mt-0.5">
-                  2 mois offerts sur l&apos;annee.
+                  Facturation annuelle avantageuse.
                 </span>
               </button>
             </div>

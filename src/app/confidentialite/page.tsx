@@ -171,7 +171,7 @@ export default function ConfidentialitePage() {
                 1. Responsable du traitement
               </h3>
               <p className="text-base text-text-muted leading-relaxed">
-                Les données personnelles collectées via le site et l'application Ceilow sont traitées par <strong className="text-ink font-semibold">Digiplex Agency</strong> (éditeur de Ceilow, RCCM RB/PNO/26 B 7147), Cotonou, République du Bénin. Contact pour toute question : <a href="mailto:contact@ceilow.com" className="text-ink underline hover:text-primary transition-colors">contact@ceilow.com</a> · <a href="tel:+2290197554953" className="tabular-nums text-ink underline hover:text-primary transition-colors">+229 01 97 55 49 53</a>.
+                Les données personnelles collectées via le site et l'application Ceilow sont traitées par <strong className="text-ink font-semibold">Digiplex Agency</strong> (éditeur de Ceilow, RCCM RB/PNO/26 B 7147), Cotonou, République du Bénin. Contact pour toute question : <a href="mailto:contact@ceilow.com" className="text-ink underline hover:text-primary transition-colors">contact@ceilow.com</a> · <a href="https://wa.me/2290162789305" target="_blank" rel="noopener noreferrer" className="tabular-nums text-ink underline hover:text-primary transition-colors">WhatsApp +229 01 62 78 93 05</a>.
               </p>
             </section>
 

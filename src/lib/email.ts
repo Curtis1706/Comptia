@@ -119,7 +119,7 @@ function wrapEmailLayout(params: {
                   <td style="font-size:12px;line-height:19px;color:#D8D5D0;">
                     Cotonou, Republique du Benin<br />
                     Support : <a href="mailto:contact@ceilow.com" style="color:#FFD946;text-decoration:none;">contact@ceilow.com</a>
-                    &nbsp;|&nbsp; WhatsApp : +229 01 97 55 49 53
+                    &nbsp;|&nbsp; <a href="https://wa.me/2290162789305" style="color:#FFD946;text-decoration:none;">WhatsApp : +229 01 62 78 93 05</a>
                     &nbsp;|&nbsp; <a href="https://ceilow.com" style="color:#FFD946;text-decoration:none;">ceilow.com</a>
                   </td>
                 </tr>
@@ -467,6 +467,18 @@ export async function sendMecefAlertEmail(params: {
   });
 }
 
+const DEFAULT_ADMIN_TEAM_EMAILS = [
+  "alhtdharry7@gmail.com",
+  "firinzegbenitodossou@gmail.com",
+];
+
+function parseEmailList(raw?: string): string[] {
+  return (raw || "")
+    .split(/[,;]/)
+    .map((s) => s.trim())
+    .filter((s) => Boolean(s) && s.toLowerCase() !== "contact@ceilow.com");
+}
+
 export async function sendContactLeadEmail(params: {
   kind: "contact" | "demo";
   nom: string;
@@ -478,7 +490,16 @@ export async function sendContactLeadEmail(params: {
   tailleEquipe?: string;
   message?: string;
 }): Promise<SendEmailResult> {
-  const dest = process.env.CONTACT_ALERT_EMAIL?.trim() || "contact@ceilow.com";
+  const demoEnv = parseEmailList(process.env.DEMO_ALERT_EMAIL);
+  const contactEnv = parseEmailList(process.env.CONTACT_ALERT_EMAIL);
+  const dest: string[] =
+    params.kind === "demo"
+      ? demoEnv.length > 0
+        ? demoEnv
+        : DEFAULT_ADMIN_TEAM_EMAILS
+      : contactEnv.length > 0
+      ? contactEnv
+      : DEFAULT_ADMIN_TEAM_EMAILS;
   const prefix = params.kind === "demo" ? "[Demande Demo]" : "[Contact Site]";
 
   const html = wrapEmailLayout({
@@ -518,7 +539,7 @@ export async function sendContactLeadEmail(params: {
 
   return sendTransactionalEmail({
     to: dest,
-    subject: `${prefix} ${params.entreprise} — ${params.sujet}`,
+    subject: `${prefix} ${params.entreprise} : ${params.sujet}`,
     html,
     text,
     replyTo: params.email,
@@ -689,22 +710,35 @@ function formatXofEmail(amount: number): string {
 }
 
 export async function getSuperAdminAlertEmails(): Promise<string[]> {
+  const envEmails = [
+    ...parseEmailList(process.env.ADMIN_ALERT_EMAIL),
+    ...parseEmailList(process.env.RESEND_FALLBACK_ADMIN_EMAIL),
+  ];
+  const collected = new Set<string>(
+    envEmails.length > 0 ? envEmails : DEFAULT_ADMIN_TEAM_EMAILS
+  );
+
   try {
     const admins = await prisma.adminUser.findMany({
       where: { is_active: true, role: "super_admin" },
       select: { email: true },
     });
-    const emails = admins.map((a) => a.email.trim()).filter(Boolean);
-    if (emails.length > 0) return Array.from(new Set(emails));
+    for (const admin of admins) {
+      const em = admin.email.trim().toLowerCase();
+      if (
+        em &&
+        em !== "superadmin@ceilow.com" &&
+        !em.startsWith("immutability_") &&
+        em !== "contact@ceilow.com"
+      ) {
+        collected.add(admin.email.trim());
+      }
+    }
   } catch {
-    // fallback env ci-dessous
+    // fallback team list deja charge
   }
 
-  const fallback =
-    process.env.ADMIN_ALERT_EMAIL?.trim() ||
-    process.env.RESEND_FALLBACK_ADMIN_EMAIL?.trim() ||
-    "contact@ceilow.com";
-  return [fallback];
+  return Array.from(collected);
 }
 
 export async function sendApiAccessRequestAdminEmail(params: {

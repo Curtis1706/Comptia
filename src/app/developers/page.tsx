@@ -12,17 +12,20 @@ import {
   type OpenApiPathItem,
 } from "@/components/features/developers/DeveloperGuideInteractive";
 import {
+  AlertCircle,
+  ArrowRight,
+  BookOpen,
+  Building2,
+  CheckCircle2,
   Code2,
+  FileJson,
+  GitBranch,
+  KeyRound,
+  Layers,
+  Link2,
+  Printer,
   ShieldCheck,
   Webhook,
-  KeyRound,
-  ArrowRight,
-  FileJson,
-  BookOpen,
-  Layers,
-  AlertCircle,
-  CheckCircle2,
-  Link2,
 } from "lucide-react";
 
 const PAYMENT_METHOD_ROWS = [
@@ -37,56 +40,69 @@ const PAYMENT_METHOD_ROWS = [
   { code: "other", dgi: "AUTRE", label: "Autre moyen de reglement" },
 ];
 
+const PRINT_AND_SHARE_CAPABILITIES = [
+  {
+    useCase: "Imprimante caisse thermique 80 mm",
+    method: "GET /api/v1/invoices/{id}/pdf?format=ticket",
+    output: "PDF pre-formate en 80 mm avec QR Code DGI, nom de filiale et caissier.",
+  },
+  {
+    useCase: "Mini-imprimante Bluetooth 58 mm",
+    method: "GET /api/v1/invoices/{id}/pdf?format=ticket58",
+    output: "PDF compact 58 mm adapte aux terminaux mobiles et caisses compactes.",
+  },
+  {
+    useCase: "Facture bureautique A4",
+    method: "GET /api/v1/invoices/{id}/pdf?format=a4",
+    output: "Facture A4 officielle archivee avec logo de l'etablissement emetteur.",
+  },
+  {
+    useCase: "Impression ESC/POS native (caisse)",
+    method: "GET /api/v1/invoices/{id}/qrcode?format=raw",
+    output: "Texte brut (content/type text/plain) a envoyer a la commande QR de l'imprimante.",
+  },
+  {
+    useCase: "Lien client SMS / WhatsApp sans connexion",
+    method: "POST /api/v1/invoices/{id}/public-link",
+    output: "Page publique temporaire (7 j par defaut, 15 min a 30 j) revocable a tout moment.",
+  },
+  {
+    useCase: "Envoi direct par e-mail",
+    method: "POST /api/v1/invoices/{id}/send-email",
+    output: "Envoie la facture PDF (ticket, ticket58 ou a4) au client via Resend.",
+  },
+];
+
 const GLOSSARY_ITEMS = [
   {
     term: "IFU (Identifiant Fiscal Unique)",
     plain:
-      "Le numero fiscal officiel a 13 chiffres attribue par les impots au Benin. Chaque entreprise emettrice en a un. Pour vos clients professionnels, fournir leur IFU permet d'appliquer l'AIB a 1 % au lieu de 5 %.",
+      "Le numero fiscal officiel a 13 chiffres attribue par les impots au Benin. Chaque entreprise emettrice en a un. Si vous fournissez l'IFU d'un client professionnel sur la facture, la retenue AIB passe a 1 % au lieu de 5 %.",
   },
   {
     term: "e-MECeF, Code MECeF & NIM",
     plain:
-      "e-MECeF est le serveur officiel de la DGI Benin qui valide chaque facture. En reponse, il renvoie un Code MECeF unique, le numero de machine (NIM) et les donnees du QR Code a imprimer sur le ticket ou PDF.",
+      "e-MECeF est le serveur officiel de la DGI Benin qui valide chaque facture. Il renvoie un Code MECeF unique, le numero de machine (NIM) et les donnees du QR Code a imprimer.",
   },
   {
     term: "Facture d'avoir (credit_note)",
     plain:
-      "Au Benin, on n'efface et on ne modifie jamais une facture deja certifiee par la DGI. Si une caissiere fait une erreur ou qu'un client retourne un article, vous devez creer un avoir (credit_note) lie a la facture d'origine.",
+      "Au Benin, on ne modifie ni ne supprime jamais une facture certifiee par la DGI. En cas d'erreur ou de retour produit, creez un avoir (type: credit_note) lie a la facture d'origine.",
   },
   {
-    term: "SYSCOHADA & Partie double (Debit = Credit)",
+    term: "SYSCOHADA & Partie double",
     plain:
-      "Le plan comptable utilise au Benin et dans 17 pays d'Afrique. Pour vos ventes, avoirs et paiements, Ceilow cree les ecritures comptables tout seul. Si vous envoyez des achats manuellement via /accounting/entries, la somme des debits doit juste egaler la somme des credits.",
+      "Le plan comptable en vigueur au Benin. Pour les ventes, avoirs et encaissements de votre entreprise, Ceilow passe les ecritures tout seul. Sur /accounting/entries, le total Debit doit juste egaler le total Credit.",
   },
   {
-    term: "Idempotency-Key (En-tete anti-doublon)",
+    term: "Idempotency-Key (anti-doublon)",
     plain:
-      "Un identifiant unique (UUID v4) que votre code envoie a chaque requete POST. Si la connexion internet coupe pendant l'envoi et que votre caisse reessaie la meme requete avec la meme cle, Ceilow renvoie le resultat initial sans jamais facturer deux fois.",
-  },
-  {
-    term: "AIB (Acompte sur Impots)",
-    plain:
-      "Retenue fiscale beninoise calculee sur certaines prestations B2B : 1 % si votre client a un IFU valide a 13 chiffres (rate_1), 5 % s'il n'en a pas (rate_5), ou 0 % si non applicable (none).",
-  },
-  {
-    term: "OpenAPI 3.1 (Fichier JSON)",
-    plain:
-      "Le plan complet de toutes les routes de l'API Ceilow dans un seul fichier. Un developpeur l'importe en 1 clic dans Postman ou Insomnia pour tester l'API sans rien taper a la main, ou pour generer automatiquement le code client.",
+      "Un identifiant unique (UUID v4) envoye en en-tete sur chaque requete POST. Si la connexion coupe et que votre logiciel reessaie la meme requete avec la meme cle, Ceilow renvoie le resultat initial sans facturer deux fois.",
   },
   {
     term: "Multi-IFU & Multi-filiales API",
     plain:
-      "Un seul compte Ceilow autorise en Production peut piloter plusieurs etablissements (IFU distincts) ou plusieurs boutiques/caisses partageant le meme IFU. Chaque profil a sa propre cle clw_live_ et son suivi isole. Creer plusieurs cles pour la meme filiale (ex: rotation de cle) ne coute rien de plus.",
-  },
-  {
-    term: "Jeton e-MECeF Web vs Jeton API",
-    plain:
-      "Votre jeton DGI API est stocke de facon independante de votre comptabilite web Ceilow. Lors de l'ajout d'un etablissement avec le meme IFU, vous pouvez importer le jeton web en 1 clic ou saisir un second NIM SyGMEF dedie. Ceilow verifie a chaque fois que le jeton correspond bien a l'IFU saisi.",
-  },
-  {
-    term: "Ticket 80/58 mm, QR brut & Lien public",
-    plain:
-      "Recuperez le ticket pre-formate en PDF (?format=ticket 80 mm, ?format=ticket58 58 mm ou ?format=a4), la chaine texte brute du QR Code (?format=raw) pour imprimante thermique ESC/POS, ou un lien web temporaire revocable (/public-link) a envoyer au client final.",
+      "Un compte Ceilow autorise en Production peut piloter plusieurs etablissements (IFU differents) ou plusieurs boutiques partageant le meme IFU. Chaque profil recoit ses propres cles et reste strictement isole.",
   },
 ];
 
@@ -95,107 +111,77 @@ const ERROR_TROUBLESHOOTING = [
     status: "401",
     code: "UNAUTHORIZED / INVALID_API_KEY",
     cause: "Cle absente, mal recopiee, revoquee ou expiree.",
-    fix: "Verifiez l'en-tete Authorization: Bearer clw_test_... (sans guillemets ni espaces) ou generez une nouvelle cle dans Parametres > Integrations.",
+    fix: "Verifiez l'en-tete Authorization: Bearer clw_... (sans guillemets ni espaces) ou creez une nouvelle cle dans Parametres > Integrations.",
   },
   {
     status: "403",
     code: "FORBIDDEN_SCOPE",
-    cause: "Votre cle n'a pas la permission requise (ex: cle read_only utilisee pour creer une facture).",
-    fix: "Creez une cle avec le profil pos ou erp_full, ou ajoutez le scope manquant.",
+    cause: "Votre cle n'a pas la permission demandee (ex: cle read_only utilisee en POST ou absence de company:mecef_write).",
+    fix: "Utilisez une cle pos ou erp_full, ou cochez le scope manquant dans les permissions de la cle.",
   },
   {
     status: "403",
     code: "API_PRODUCTION_NOT_APPROVED",
-    cause: "L'acces au Mode Reel (Production) n'a pas encore ete autorise ou a ete revoque par Ceilow.",
-    fix: "Ouvrez Parametres > Integrations pour envoyer votre demande d'activation Production ou consulter le motif.",
+    cause: "L'acces au Mode Reel (Production) n'a pas encore ete autorise pour ce compte.",
+    fix: "Envoyez votre demande d'acces depuis Parametres > Integrations ou testez gratuitement en Sandbox (clw_test_...).",
   },
   {
     status: "403",
-    code: "API_SUBSCRIPTION_SUSPENDED",
-    cause: "L'essai de 7 jours ou la periode payee est expiree apres les 3 jours de grace. Note : la lecture des factures deja certifiees (GET) reste autorisee.",
-    fix: "Deposez votre justificatif de paiement dans Parametres > Integrations pour reactiver l'emission en Production.",
-  },
-  {
-    status: "403",
-    code: "API_SANDBOX_BLOCKED",
-    cause: "Le Mode Test (Sandbox) a ete temporairement bloque suite a un usage anormal.",
-    fix: "Contactez le support Ceilow pour verifier votre script et reactiver le Sandbox.",
-  },
-  {
-    status: "403",
-    code: "MECEF_NOT_CONFIGURED",
-    cause: "Vous appelez l'API en Production (clw_live_...) alors que l'entreprise n'a pas encore enregistre son jeton e-MECeF DGI.",
-    fix: "Allez dans Parametres > Certification e-MECeF, collez le jeton DGI de l'entreprise et cliquez sur Tester la connexion.",
-  },
-  {
-    status: "409",
-    code: "IDEMPOTENCY_IN_PROGRESS",
-    cause: "Votre code a envoye deux fois la meme requete en meme temps avant la fin de la premiere.",
-    fix: "Attendez le nombre de secondes indique dans l'en-tete HTTP Retry-After puis reessayez avec la meme Idempotency-Key.",
-  },
-  {
-    status: "409",
-    code: "IDEMPOTENCY_CONFLICT",
-    cause: "Vous avez reutilise une ancienne Idempotency-Key avec un contenu JSON different.",
-    fix: "Generez toujours un nouveau UUID v4 par nouvelle operation (facture, paiement ou ecriture).",
-  },
-  {
-    status: "422",
-    code: "CREDIT_NOTE_EXCEEDS_ORIGINAL",
-    cause: "Le montant de l'avoir depasse ce qu'il reste de la facture d'origine.",
-    fix: "Verifiez les avoirs deja emis sur cette facture et limitez les lignes de l'avoir au solde restant.",
-  },
-  {
-    status: "422",
-    code: "FISCAL_PERIOD_CLOSED",
-    cause: "La date de la facture ou de l'ecriture tombe dans un mois ou un exercice comptable deja cloture.",
-    fix: "Utilisez une date dans une periode ouverte, ou demandez au Dirigeant de reouvrir la periode dans Parametres.",
-  },
-  {
-    status: "422",
-    code: "INVOICE_IMMUTABLE",
-    cause: "Tentative de modification (PATCH) ou suppression d'une facture deja soumise ou certifiee DGI.",
-    fix: "Ne modifiez jamais une facture certifiee : emettez un avoir (type: credit_note) pour la corriger.",
-  },
-  {
-    status: "429",
-    code: "SANDBOX_DAILY_LIMIT_REACHED",
-    cause: "Plafond journalier de factures simulees atteint dans votre espace Sandbox (500 par jour par defaut).",
-    fix: "Attendez le lendemain (heure du Benin), reinitialisez votre Sandbox ou demandez un relevement temporaire au support.",
+    code: "API_PROFILE_REVOKED / SUSPENDED",
+    cause: "L'etablissement ou la filiale liee a cette cle clw_live_ est suspendu ou revoque.",
+    fix: "Deposez la preuve de paiement sur la fiche du profil dans Parametres > Integrations. Les autres filiales actives ne sont pas bloquees.",
   },
   {
     status: "422",
     code: "MECEF_IFU_MISMATCH",
-    cause: "Le jeton e-MECeF DGI saisi appartient a un autre numero IFU que celui de l'etablissement ou de la filiale.",
-    fix: "Recuperez le jeton associe au bon IFU sur SyGMEF (portail DGI) et suivez les etapes dans details.remediation_steps, ou modifiez l'IFU du profil.",
+    cause: "Le jeton e-MECeF fourni sur SyGMEF appartient a un autre IFU que celui de l'etablissement configure.",
+    fix: "Suivez les etapes dans details.remediation_steps : connectez-vous au compte SyGMEF correspondant a cet IFU exact puis copiez son jeton.",
   },
   {
-    status: "403",
-    code: "API_PROFILE_REVOKED",
-    cause: "L'etablissement ou la filiale rattachee a votre cle clw_live_ a ete revoque ou suspendu (paiement en retard ou action administrateur).",
-    fix: "Ouvrez Parametres > Integrations pour verifier le motif sur la fiche du profil ou deposer le justificatif de paiement. Les autres etablissements restent actifs.",
+    status: "422",
+    code: "MECEF_TOKEN_INVALID",
+    cause: "Jeton e-MECeF expire, incomplet ou issu du mauvais portail (Test vs Production).",
+    fix: "Verifiez l'environnement choisi et testez le jeton dans Parametres > Integrations ou via PUT /api/v1/company/mecef.",
+  },
+  {
+    status: "409",
+    code: "IDEMPOTENCY_CONFLICT / IN_PROGRESS",
+    cause: "La meme Idempotency-Key a ete envoyee deux fois en parallele ou avec un JSON different.",
+    fix: "Utilisez un UUID v4 neuf pour chaque vente distincte, et attendez quelques secondes avant de reessayer en cas d'interruption reseau.",
+  },
+  {
+    status: "422",
+    code: "INVOICE_IMMUTABLE / CREDIT_NOTE_EXCEEDS_ORIGINAL",
+    cause: "Modification interdite d'une facture certifiee, ou avoir superieur au montant restant de la facture.",
+    fix: "Pour annuler ou reduire une facture certifiee, emettez un avoir (credit_note) inferieur ou egal au solde initial.",
   },
   {
     status: "422",
     code: "MISSING_CLIENT_EMAIL",
-    cause: "Appel de POST /send-email sans adresse to alors que le client de la facture n'a pas d'email enregistre.",
-    fix: "Passez un champ to explicite dans le corps JSON de /send-email ou renseignez l'adresse mail du client lors de la creation.",
+    cause: "Appel de POST /send-email sans champ to alors que le client n'a pas d'e-mail enregistre.",
+    fix: "Passez une adresse valide dans le champ to du payload /send-email.",
   },
   {
     status: "410",
     code: "PUBLIC_LINK_EXPIRED",
-    cause: "Le lien temporaire de consultation de la facture PDF (/public/invoices/...) a depasse sa duree de validite ou a ete revoque.",
-    fix: "Generez un nouveau lien public via POST /api/v1/invoices/{id}/public-link (duree configurable de 15 minutes a 30 jours).",
+    cause: "Lien public /public/invoices/... arrive a expiration ou revoque.",
+    fix: "Generez un nouveau lien temporaire via POST /api/v1/invoices/{id}/public-link.",
+  },
+  {
+    status: "429",
+    code: "RATE_LIMIT_EXCEEDED / SANDBOX_DAILY_LIMIT_REACHED",
+    cause: "Limite par minute depassee ou plafond journalier Sandbox de 500 factures atteint.",
+    fix: "Lisez l'en-tete HTTP Retry-After avant de relancer, ou reinitialisez votre espace Sandbox dans Integrations.",
   },
 ];
 
 const WEBHOOK_DESCRIPTIONS: Record<(typeof WEBHOOK_EVENTS)[number], string> = {
-  "invoice.normalized": "Facture ou avoir confirme par la DGI avec Code MECeF et QR Code prets.",
+  "invoice.normalized": "Facture ou avoir confirme par la DGI avec Code MECeF, QR Code brut et PDF prets.",
   "invoice.mecef_failed": "Rejet definitif par la DGI (ex: jeton invalide, IFU incorrect).",
   "invoice.paid": "Nouveau paiement enregistre sur la facture (solde mis a jour).",
   "invoice.converted": "Devis / proforma transforme en facture definitive.",
   "accounting_entry.validated": "Ecriture comptable SYSCOHADA figee dans le grand livre.",
-  "webhook.ping": "Evenement de test envoye depuis le bouton Tester de Parametres > Webhooks.",
+  "webhook.ping": "Evenement de test envoye depuis Parametres > Webhooks.",
 };
 
 export default function DevelopersPage() {
@@ -221,143 +207,247 @@ export default function DevelopersPage() {
     <div className="min-h-screen flex flex-col bg-background text-ink font-sans tabular-nums">
       <PublicHeader />
 
-      <main className="flex-1">
+      <main className="flex-1 min-w-0">
         {/* Hero */}
-        <section className="border-b border-border bg-background-secondary py-12 sm:py-16">
+        <section className="border-b border-border bg-background-secondary py-10 sm:py-16">
           <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 space-y-6">
             <div className="inline-flex items-center gap-2 px-3 py-1 rounded border border-border bg-background text-xs font-semibold text-ink">
-              <Code2 className="h-4 w-4 text-ink" aria-hidden="true" />
-              <span>Documentation Developpeurs &amp; Integrateurs · OpenAPI {spec.openapi}</span>
+              <Code2 className="h-4 w-4 text-ink shrink-0" aria-hidden="true" />
+              <span>Documentation API Ceilow v1 (OpenAPI {spec.openapi})</span>
             </div>
 
-            <h1 className="font-display text-3xl sm:text-5xl font-bold text-ink tracking-tight max-w-4xl">
-              Branchez votre logiciel, site e-commerce ou caisse a la facture normalisee DGI et a la comptabilite
+            <h1 className="font-display text-2xl sm:text-4xl lg:text-5xl font-bold text-ink tracking-tight max-w-4xl">
+              Connectez votre caisse, site web ou ERP a la facture normalisee DGI du Benin
             </h1>
 
             <p className="text-sm sm:text-base text-muted max-w-3xl leading-relaxed">
-              Vous n&apos;avez pas besoin de connaitre la comptabilite ni les details techniques de la DGI. Votre application envoie une requete JSON simple a Ceilow, et Ceilow s&apos;occupe des calculs de TVA et d&apos;AIB, de la certification DGI e-MECeF, du PDF conforme, du QR Code et des ecritures SYSCOHADA.
+              Vous n&apos;avez pas besoin d&apos;etre comptable. Votre logiciel envoie une requete JSON simple avec vos lignes de vente, et Ceilow gere les calculs TVA / AIB, la certification DGI e-MECeF, les tickets thermiques 80 mm / 58 mm, le QR Code ESC/POS et les liens clients.
             </p>
 
-            <div className="pt-1">
+            <div className="pt-1 overflow-x-auto max-w-full">
               <BaseUrlCopyBox />
             </div>
 
-            <div className="flex flex-wrap items-center gap-3 pt-1">
+            <div className="flex flex-col sm:flex-row flex-wrap items-stretch sm:items-center gap-3 pt-1">
               <Link
                 href="/parametres?tab=integrations"
-                className="min-h-[44px] px-5 inline-flex items-center gap-2 rounded bg-primary text-ink font-semibold text-sm hover:bg-primary/90 transition-colors"
+                className="min-h-[44px] px-5 inline-flex items-center justify-center gap-2 rounded bg-primary text-ink font-semibold text-sm hover:bg-primary/90 transition-colors"
               >
-                <KeyRound className="h-4 w-4" aria-hidden="true" />
-                <span>Creer mes cles API (Sandbox ou Live)</span>
-                <ArrowRight className="h-4 w-4" aria-hidden="true" />
+                <KeyRound className="h-4 w-4 shrink-0" aria-hidden="true" />
+                <span>Ouvrir mon espace Integrations</span>
+                <ArrowRight className="h-4 w-4 shrink-0" aria-hidden="true" />
               </Link>
               <a
                 href="/api/v1/openapi.json?download=1"
                 download="ceilow-api-v1-openapi.json"
-                title="Fichier JSON standard a importer en 1 clic dans Postman, Insomnia ou Swagger pour tester toutes les routes API."
-                className="min-h-[44px] px-5 inline-flex items-center gap-2 rounded border border-border bg-background text-ink font-semibold text-sm hover:bg-background-secondary transition-colors"
+                title="Plan complet de toutes les routes API a importer en 1 clic dans Postman ou Insomnia."
+                className="min-h-[44px] px-5 inline-flex items-center justify-center gap-2 rounded border border-border bg-background text-ink font-semibold text-sm hover:bg-background-secondary transition-colors"
               >
-                <FileJson className="h-4 w-4" aria-hidden="true" />
-                <span>Telecharger pour Postman (OpenAPI)</span>
+                <FileJson className="h-4 w-4 shrink-0" aria-hidden="true" />
+                <span>Telecharger OpenAPI (Postman)</span>
               </a>
             </div>
           </div>
         </section>
 
         {/* Sommaire rapide */}
-        <section className="border-b border-border bg-background py-4">
+        <nav
+          aria-label="Sommaire documentation"
+          className="border-b border-border bg-background py-4"
+        >
           <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 flex flex-wrap gap-2 text-xs">
             {[
-              { href: "#comprendre", label: "1. Comment ca marche" },
-              { href: "#glossaire", label: "2. Notions metier sans jargon" },
-              { href: "#sandbox-vs-live", label: "3. Sandbox vs Production (Live)" },
-              { href: "#exemples", label: "4. Exemples de code" },
-              { href: "#referentiels", label: "5. Taxes, paiements et droits" },
-              { href: "#webhooks", label: "6. Webhooks & OAuth 2.0" },
-              { href: "#depannage", label: "7. Resoudre les erreurs" },
-              { href: "#endpoints", label: `8. Toutes les routes (${pathItems.length})` },
+              { href: "#demarrage", label: "1. Demarrage rapide" },
+              { href: "#multi-entites", label: "2. Multi-IFU & Filiales" },
+              { href: "#impression", label: "3. Impression & Partage" },
+              { href: "#glossaire", label: "4. Notions metier" },
+              { href: "#sandbox-vs-live", label: "5. Sandbox vs Production" },
+              { href: "#exemples", label: "6. Exemples de code" },
+              { href: "#referentiels", label: "7. Valeurs exactes" },
+              { href: "#webhooks", label: "8. Webhooks & OAuth" },
+              { href: "#depannage", label: "9. Depannage" },
+              { href: "#endpoints", label: `10. Routes (${pathItems.length})` },
             ].map((nav) => (
               <a
                 key={nav.href}
                 href={nav.href}
-                className="min-h-[36px] px-3 inline-flex items-center rounded border border-border bg-background-secondary text-ink font-medium hover:bg-primary/15 transition-colors"
+                className="min-h-[40px] px-3 inline-flex items-center rounded border border-border bg-background-secondary text-ink font-medium hover:bg-primary/15 transition-colors"
               >
                 {nav.label}
               </a>
             ))}
           </div>
-        </section>
+        </nav>
 
-        {/* 1. Comment ca marche */}
-        <section id="comprendre" className="py-12 border-b border-border">
+        {/* 1. Demarrage rapide */}
+        <section id="demarrage" className="py-12 border-b border-border">
           <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 space-y-6">
             <div className="space-y-1.5">
               <h2 className="font-display text-2xl font-bold text-ink">
-                1. Comment fonctionne l&apos;integration en pratique ?
+                1. Demarrage rapide : de la caisse a la facture DGI
               </h2>
               <p className="text-sm text-muted">
-                Le cycle complet tient en 4 etapes automatiques, que vous soyez sur une caisse de restaurant, une boutique en ligne ou un ERP d&apos;entreprise.
+                Testez d&apos;abord sans ecrire une ligne de code grace au testeur visuel integre dans Parametres &gt; Integrations, puis connectez votre logiciel en 4 etapes.
               </p>
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
               <div className="rounded border border-border bg-background p-5 space-y-2">
                 <span className="text-xs font-mono font-semibold text-muted">ETAPE 1</span>
-                <h3 className="text-sm font-semibold text-ink">Votre app envoie la vente</h3>
+                <h3 className="text-sm font-semibold text-ink">Testez sans jeton DGI</h3>
                 <p className="text-xs text-muted leading-relaxed">
-                  Appelez <code className="font-mono text-ink">POST /api/v1/invoices</code> avec le client, les articles et <code className="font-mono text-ink">auto_normalize: true</code>. Ajoutez toujours <code className="font-mono text-ink">Idempotency-Key</code>.
+                  Creez une cle Sandbox (<code className="font-mono text-ink">clw_test_...</code>) ou utilisez le testeur visuel dans Integrations pour simuler votre premier ticket en 30 secondes.
                 </p>
               </div>
               <div className="rounded border border-border bg-background p-5 space-y-2">
                 <span className="text-xs font-mono font-semibold text-muted">ETAPE 2</span>
-                <h3 className="text-sm font-semibold text-ink">Ceilow certifie a la DGI</h3>
+                <h3 className="text-sm font-semibold text-ink">Envoyez la vente</h3>
                 <p className="text-xs text-muted leading-relaxed">
-                  Ceilow calcule HT, TVA et AIB, contacte e-MECeF, recupere le Code MECeF + NIM et passe l&apos;ecriture comptable SYSCOHADA correspondante.
+                  Appelez <code className="font-mono text-ink">POST /api/v1/invoices</code> avec <code className="font-mono text-ink">auto_normalize: true</code>, <code className="font-mono text-ink">branch_name</code>, <code className="font-mono text-ink">operator_name</code> et l&apos;en-tete <code className="font-mono text-ink">Idempotency-Key</code>.
                 </p>
               </div>
               <div className="rounded border border-border bg-background p-5 space-y-2">
                 <span className="text-xs font-mono font-semibold text-muted">ETAPE 3</span>
-                <h3 className="text-sm font-semibold text-ink">Vous imprimez le QR / PDF</h3>
+                <h3 className="text-sm font-semibold text-ink">Imprimez ou partagez</h3>
                 <p className="text-xs text-muted leading-relaxed">
-                  Recuperez <code className="font-mono text-ink">/qrcode?format=raw</code> (ESC/POS), <code className="font-mono text-ink">/pdf?format=ticket</code> (80 mm) ou <code className="font-mono text-ink">ticket58</code> / <code className="font-mono text-ink">a4</code>, envoyez par e-mail via <code className="font-mono text-ink">/send-email</code> ou creez un lien client via <code className="font-mono text-ink">/public-link</code>.
+                  Recuperez le PDF <code className="font-mono text-ink">80 mm</code>, <code className="font-mono text-ink">58 mm</code> ou <code className="font-mono text-ink">A4</code>, le QR brut ESC/POS (<code className="font-mono text-ink">/qrcode?format=raw</code>), un lien public temporaire ou envoyez par e-mail.
                 </p>
               </div>
               <div className="rounded border border-border bg-background p-5 space-y-2">
                 <span className="text-xs font-mono font-semibold text-muted">ETAPE 4</span>
-                <h3 className="text-sm font-semibold text-ink">Encaissement &amp; suivi</h3>
+                <h3 className="text-sm font-semibold text-ink">Suivez vos appels</h3>
                 <p className="text-xs text-muted leading-relaxed">
-                  Si le client paie plus tard (ou en Mobile Money), envoyez <code className="font-mono text-ink">POST /payments</code>. En cas d&apos;erreur sur une facture, creez un avoir (<code className="font-mono text-ink">credit_note</code>).
+                  Consultez le journal detaille dans Integrations (recherche par route ou <code className="font-mono text-ink">request_id</code>, filiale, diagnostic guide en cas d&apos;erreur).
                 </p>
               </div>
             </div>
 
-            {/* Flux asynchrone explique simplement */}
             <div className="rounded border border-border bg-background-secondary p-4 sm:p-5 space-y-2">
               <div className="flex items-center gap-2 text-xs font-semibold text-ink">
-                <Layers className="h-4 w-4" aria-hidden="true" />
-                <span>Que faire si la DGI est lente au moment de la vente ?</span>
+                <Layers className="h-4 w-4 shrink-0" aria-hidden="true" />
+                <span>Que se passe-t-il si le serveur DGI est lent au moment de la vente ?</span>
               </div>
               <p className="text-xs text-muted leading-relaxed">
-                Par defaut (<code className="font-mono text-ink">normalization_mode: &quot;sync&quot;</code>), Ceilow attend la DGI jusqu&apos;a 15 secondes et repond <strong className="text-ink">HTTP 201</strong> avec le Code MECeF pret. Si la DGI met plus de 15 secondes, Ceilow ne fait pas planter votre caisse : il repond <strong className="text-ink">HTTP 202</strong> avec <code className="font-mono text-ink">mecef.state = &quot;submitted&quot;</code>, et un robot de reprise verifie le resultat toutes les minutes en arriere-plan puis vous previent par webhook (<code className="font-mono text-ink">invoice.normalized</code>) ou via <code className="font-mono text-ink">GET /api/v1/invoices/&#123;id&#125;</code>.
+                Par defaut (<code className="font-mono text-ink">normalization_mode: &quot;sync&quot;</code>), Ceilow attend la DGI jusqu&apos;a 15 secondes et repond <strong className="text-ink">HTTP 201</strong> avec le Code MECeF pret. Si la DGI met plus de temps, Ceilow repond <strong className="text-ink">HTTP 202</strong> avec <code className="font-mono text-ink">mecef.state = &quot;submitted&quot;</code>, verifie automatiquement en arriere-plan et vous previent via le webhook <code className="font-mono text-ink">invoice.normalized</code> (ou via <code className="font-mono text-ink">POST /retry-mecef</code>).
               </p>
             </div>
           </div>
         </section>
 
-        {/* 2. Glossaire sans jargon */}
+        {/* 2. Multi-IFU & Multi-filiales */}
+        <section id="multi-entites" className="py-12 border-b border-border bg-background-secondary">
+          <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 space-y-6">
+            <div className="space-y-1.5">
+              <div className="inline-flex items-center gap-2 text-xs font-semibold text-muted">
+                <Building2 className="h-4 w-4 text-ink" aria-hidden="true" />
+                <span>MULTI-BOUTIQUES &amp; INTEGRATEURS</span>
+              </div>
+              <h2 className="font-display text-2xl font-bold text-ink">
+                2. Gerer plusieurs entreprises (IFU) ou plusieurs filiales depuis un seul compte
+              </h2>
+              <p className="text-sm text-muted">
+                En Production, chaque cle API <code className="font-mono text-ink">clw_live_...</code> est liee a un profil fiscal precis. Votre logiciel n&apos;a jamais a passer l&apos;IFU emetteur manuellement dans les appels : la cle identifie automatiquement le bon etablissement et son jeton DGI.
+              </p>
+            </div>
+
+            <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+              <div className="rounded border border-border bg-background p-5 space-y-3">
+                <div className="flex items-center gap-2 text-sm font-semibold text-ink">
+                  <Building2 className="h-4 w-4 shrink-0" aria-hidden="true" />
+                  <span>Cas A : Plusieurs clients ou societes (IFU differents)</span>
+                </div>
+                <p className="text-xs text-muted leading-relaxed">
+                  Exemple : un integrateur configure la societe A (IFU propre) puis ajoute la societe B (IFU propre).
+                </p>
+                <ul className="space-y-1.5 text-xs text-ink list-disc list-inside">
+                  <li>Chaque etablissement demande son propre jeton e-MECeF DGI.</li>
+                  <li>Ceilow verifie automatiquement aupres de la DGI que le jeton correspond exactement a l&apos;IFU saisi (erreur guidee <code className="font-mono">MECEF_IFU_MISMATCH</code> sinon).</li>
+                  <li><strong>Isolation comptable totale</strong> : les factures emises pour un IFU different du dossier principal Ceilow n&apos;apparaissent jamais dans votre comptabilite web (<code className="font-mono">is_web_accounting_synced = false</code>).</li>
+                </ul>
+              </div>
+
+              <div className="rounded border border-border bg-background p-5 space-y-3">
+                <div className="flex items-center gap-2 text-sm font-semibold text-ink">
+                  <GitBranch className="h-4 w-4 shrink-0" aria-hidden="true" />
+                  <span>Cas B : Plusieurs boutiques ou caisses (meme IFU)</span>
+                </div>
+                <p className="text-xs text-muted leading-relaxed">
+                  Exemple : Boutique Cotonou et Boutique Calavi sous le meme IFU.
+                </p>
+                <ul className="space-y-1.5 text-xs text-ink list-disc list-inside">
+                  <li>3 choix pour le jeton e-MECeF : saisir un jeton API dedie, importer en 1 clic le jeton deja configure dans Ceilow Web (si meme IFU), ou heriter du jeton de l&apos;etablissement parent.</li>
+                  <li>Chaque filiale affiche son propre nom et son adresse sur les tickets PDF 80 mm / 58 mm et A4.</li>
+                  <li><strong>Rotation gratuite</strong> : creer ou renouveler plusieurs cles pour la meme filiale n&apos;ajoute aucun cout.</li>
+                </ul>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        {/* 3. Impression thermique, QR brut & partage client */}
+        <section id="impression" className="py-12 border-b border-border">
+          <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 space-y-6">
+            <div className="space-y-1.5">
+              <div className="inline-flex items-center gap-2 text-xs font-semibold text-muted">
+                <Printer className="h-4 w-4 text-ink" aria-hidden="true" />
+                <span>CAISSES POS, TICKETS &amp; ENVOI CLIENT</span>
+              </div>
+              <h2 className="font-display text-2xl font-bold text-ink">
+                3. Quel endpoint utiliser pour imprimer ou envoyer la facture ?
+              </h2>
+              <p className="text-sm text-muted">
+                Choisissez le format adapte a votre materiel de caisse ou a votre parcours client.
+              </p>
+            </div>
+
+            {/* Cartes mobiles < lg */}
+            <div className="space-y-3 lg:hidden">
+              {PRINT_AND_SHARE_CAPABILITIES.map((row) => (
+                <div key={row.useCase} className="rounded border border-border bg-background-secondary p-4 space-y-2 text-xs">
+                  <p className="font-semibold text-ink">{row.useCase}</p>
+                  <code className="block font-mono text-[11px] text-ink bg-background border border-border rounded p-2 break-all">
+                    {row.method}
+                  </code>
+                  <p className="text-muted leading-relaxed">{row.output}</p>
+                </div>
+              ))}
+            </div>
+
+            {/* Tableau desktop >= lg */}
+            <div className="hidden lg:block rounded border border-border bg-background overflow-hidden">
+              <table className="w-full text-left text-xs">
+                <thead>
+                  <tr className="border-b border-border bg-background-secondary text-muted uppercase font-semibold">
+                    <th className="px-4 py-3">Besoin</th>
+                    <th className="px-4 py-3">Route API</th>
+                    <th className="px-4 py-3">Resultat</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-border">
+                  {PRINT_AND_SHARE_CAPABILITIES.map((row) => (
+                    <tr key={row.useCase}>
+                      <td className="px-4 py-3 font-semibold text-ink">{row.useCase}</td>
+                      <td className="px-4 py-3 font-mono text-ink">{row.method}</td>
+                      <td className="px-4 py-3 text-muted">{row.output}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </section>
+
+        {/* 4. Glossaire */}
         <section id="glossaire" className="py-12 border-b border-border bg-background-secondary">
           <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 space-y-6">
             <div className="space-y-1.5">
               <div className="inline-flex items-center gap-2 text-xs font-semibold text-muted">
                 <BookOpen className="h-4 w-4 text-ink" aria-hidden="true" />
-                <span>POUR LES DEVELOPPEURS NON COMPTABLES</span>
+                <span>POUR DEVELOPPEURS NON COMPTABLES</span>
               </div>
               <h2 className="font-display text-2xl font-bold text-ink">
-                2. Comprendre chaque notion metier en 1 minute
+                4. Comprendre chaque terme metier simplement
               </h2>
-              <p className="text-sm text-muted">
-                Toutes les notions fiscales et comptables beninoises rencontrees dans les payloads JSON, traduites simplement.
-              </p>
             </div>
 
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
@@ -371,15 +461,15 @@ export default function DevelopersPage() {
           </div>
         </section>
 
-        {/* 3. Sandbox vs Production (Live) */}
+        {/* 5. Sandbox vs Production */}
         <section id="sandbox-vs-live" className="py-12 border-b border-border">
           <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 space-y-6">
             <div className="space-y-1.5">
               <h2 className="font-display text-2xl font-bold text-ink">
-                3. Sandbox (Test) vs Production (Live) : comment passer en reel ?
+                5. Sandbox (Test) vs Production (Live)
               </h2>
               <p className="text-sm text-muted">
-                Vous utilisez exactement la meme URL (<code className="font-mono text-ink">https://ceilow.com/api/v1</code>) : c&apos;est le prefixe de votre cle API qui decide automatiquement de l&apos;environnement.
+                La meme URL (<code className="font-mono text-ink">https://ceilow.com/api/v1</code>) sert pour les deux modes : le prefixe de votre cle (<code className="font-mono text-ink">clw_test_</code> ou <code className="font-mono text-ink">clw_live_</code>) choisit l&apos;environnement automatiquement.
               </p>
             </div>
 
@@ -387,61 +477,57 @@ export default function DevelopersPage() {
               <div className="rounded border border-border bg-background p-6 space-y-3">
                 <div className="flex items-center justify-between gap-2">
                   <h3 className="text-base font-semibold text-ink">
-                    Environnement Sandbox (<code className="font-mono text-xs">clw_test_...</code>)
+                    Mode Test / Sandbox (<code className="font-mono text-xs">clw_test_...</code>)
                   </h3>
                   <span className="px-2.5 py-0.5 rounded bg-warning/15 text-xs font-semibold text-ink">
-                    Test isole
+                    Gratuit &amp; immediat
                   </span>
                 </div>
                 <ul className="space-y-2 text-xs text-muted">
-                  <li>Accessible des la creation de votre compte Ceilow, sans jeton DGI requis.</li>
-                  <li>Inclut un <strong className="text-ink">testeur visuel zero code</strong> dans Parametres &gt; Integrations pour generer un ticket en 1 clic et verifier le QR brut ESC/POS.</li>
-                  <li>Toutes les donnees vivent dans un dossier copie totalement separe de votre comptabilite reelle.</li>
-                  <li>Genere des factures PDF (80 mm, 58 mm, A4) et QR Codes avec la mention <strong className="text-ink">SIMULATION, SANS VALEUR FISCALE</strong>.</li>
-                  <li>Limites : 120 requetes/minute et 500 factures simulees/jour par defaut (0 FCFA, sans limite de duree).</li>
+                  <li>Disponible des l&apos;inscription, sans demande prealable et sans jeton DGI.</li>
+                  <li>Inclut un testeur visuel zero code dans Parametres &gt; Integrations pour generer un ticket et inspecter les formats PDF / QR brut.</li>
+                  <li>Donnees isolees de votre comptabilite reelle, factures marquees <strong className="text-ink">SIMULATION</strong>.</li>
+                  <li>Cadence : 120 requetes/minute et jusqu&apos;a 500 factures simulees/jour par defaut.</li>
                 </ul>
               </div>
 
               <div className="rounded border border-border bg-background p-6 space-y-3">
                 <div className="flex items-center justify-between gap-2">
                   <h3 className="text-base font-semibold text-ink">
-                    Environnement Production (<code className="font-mono text-xs">clw_live_...</code>)
+                    Mode Reel / Production (<code className="font-mono text-xs">clw_live_...</code>)
                   </h3>
                   <span className="px-2.5 py-0.5 rounded bg-success/20 text-xs font-semibold text-ink">
                     Officiel DGI
                   </span>
                 </div>
                 <p className="text-xs text-muted leading-relaxed">
-                  La facturation API Production est distincte de l&apos;abonnement comptable Ceilow (13 000 FCFA/mois ou 130 000 FCFA/an par defaut pour 5 000 factures incluses, puis 3 FCFA/facture sans aucune coupure de caisse). Pour activer <code className="font-mono text-ink">clw_live_...</code> dans Parametres &gt; Integrations :
+                  L&apos;acces API Production est distinct de l&apos;abonnement comptable Ceilow. Les conditions tarifaires (forfait mensuel ou annuel et volume mensuel inclus) sont definies par l&apos;equipe Ceilow selon votre besoin lors de l&apos;examen de votre demande. Au-dela du volume inclus, vos caisses restent actives sans coupure.
                 </p>
                 <ol className="space-y-2 text-xs text-ink list-decimal list-inside">
                   <li>
-                    <strong>Demande d&apos;acces Production approuvee</strong> depuis Parametres &gt; Integrations (essai gratuit de 7 jours unique par IFU a la premiere cle reelle).
+                    <strong>Demande approuvee</strong> depuis Parametres &gt; Integrations (essai gratuit de 7 jours unique par IFU a la premiere activation).
                   </li>
                   <li>
-                    <strong>IFU valide (13 chiffres)</strong> renseigne dans la fiche de l&apos;entreprise (Parametres &gt; Entreprise).
+                    <strong>Etablissement ou filiale configure</strong> avec un IFU a 13 chiffres et un jeton e-MECeF verifie aupres de la DGI.
                   </li>
                   <li>
-                    <strong>Jeton e-MECeF DGI verifie</strong> dans Parametres &gt; Certification e-MECeF (collez le jeton delivre par la DGI sur SyGMEF et cliquez sur Tester la connexion).
+                    <strong>Remplacement de cle</strong> : remplacez simplement <code className="font-mono text-ink">clw_test_...</code> par la cle <code className="font-mono text-ink">clw_live_...</code> de la filiale dans votre application.
                   </li>
                 </ol>
-                <p className="text-xs text-muted leading-relaxed">
-                  Une fois pret, remplacez simplement <code className="font-mono text-ink">clw_test_...</code> par la cle <code className="font-mono text-ink">clw_live_...</code> de l&apos;etablissement ou de la filiale dans votre ERP. Pour les comptes multi-IFU, un historique separe est disponible dans Integrations et les factures d&apos;un IFU tiers n&apos;ecrivent jamais dans votre comptabilite web principale.
-                </p>
               </div>
             </div>
           </div>
         </section>
 
-        {/* 4. Exemples interactifs */}
+        {/* 6. Exemples interactifs */}
         <section id="exemples" className="py-12 border-b border-border bg-background-secondary">
           <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 space-y-6">
             <div className="space-y-1.5">
               <h2 className="font-display text-2xl font-bold text-ink">
-                4. Exemples prets a copier par cas d&apos;usage
+                6. Exemples prets a copier par scenario
               </h2>
               <p className="text-sm text-muted">
-                Choisissez l&apos;action metier puis votre langage (cURL, Node.js, Python ou PHP). Tous les montants finaux en FCFA sont des nombres entiers.
+                Selectionnez l&apos;action puis votre langage (cURL, Node.js, Python ou PHP). Les montants finaux en FCFA sont des nombres entiers.
               </p>
             </div>
 
@@ -449,20 +535,19 @@ export default function DevelopersPage() {
           </div>
         </section>
 
-        {/* 5. Referentiels exacts : Groupes de taxes, AIB, Moyens de paiement, Profils cles */}
+        {/* 7. Referentiels */}
         <section id="referentiels" className="py-12 border-b border-border">
           <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 space-y-8">
             <div className="space-y-1.5">
               <h2 className="font-display text-2xl font-bold text-ink">
-                5. Valeurs exactes acceptees par l&apos;API (Groupes DGI, Paiements, Profils)
+                7. Valeurs exactes acceptees par l&apos;API
               </h2>
               <p className="text-sm text-muted">
-                Utilisez exactement ces codes dans vos requetes JSON. En cas de doute sur la TVA applicable a un article, utilisez le groupe <code className="font-mono text-ink">&quot;B&quot;</code> (18 %) ou <code className="font-mono text-ink">&quot;A&quot;</code> (exonere).
+                En cas de doute sur la TVA applicable a un produit standard au Benin, utilisez le groupe <code className="font-mono text-ink">&quot;B&quot;</code> (18 %) ou <code className="font-mono text-ink">&quot;A&quot;</code> (exonere).
               </p>
             </div>
 
             <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-              {/* Groupes de taxation DGI + AIB */}
               <div className="rounded border border-border bg-background p-5 space-y-4">
                 <h3 className="text-sm font-semibold text-ink">
                   Groupes de taxation DGI (<code className="font-mono text-xs">lines[].tax_group</code>)
@@ -493,7 +578,6 @@ export default function DevelopersPage() {
                 </div>
               </div>
 
-              {/* Moyens de paiement */}
               <div className="rounded border border-border bg-background p-5 space-y-4">
                 <h3 className="text-sm font-semibold text-ink">
                   Moyens de paiement (<code className="font-mono text-xs">payment_method</code>)
@@ -514,16 +598,15 @@ export default function DevelopersPage() {
               </div>
             </div>
 
-            {/* Profils de cles API */}
             <div className="rounded border border-border bg-background p-5 space-y-4">
               <h3 className="text-sm font-semibold text-ink">
-                Profils de cles API disponibles (Presets)
+                Profils de permissions predefinis (Presets)
               </h3>
               <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-3 text-xs">
                 {(Object.entries(API_V1_PRESETS) as Array<[string, string[]]>).map(([preset, scopes]) => (
                   <div key={preset} className="rounded border border-border bg-background-secondary p-3.5 space-y-2">
                     <code className="font-mono font-semibold text-ink block">{preset}</code>
-                    <p className="text-muted leading-relaxed">
+                    <p className="text-muted leading-relaxed break-words">
                       {scopes.length} permissions : {scopes.join(", ")}
                     </p>
                   </div>
@@ -533,26 +616,26 @@ export default function DevelopersPage() {
           </div>
         </section>
 
-        {/* 6. Webhooks & OAuth 2.0 Partenaires */}
+        {/* 8. Webhooks & OAuth 2.0 */}
         <section id="webhooks" className="py-12 border-b border-border bg-background-secondary">
           <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 space-y-6">
             <div className="space-y-1.5">
               <h2 className="font-display text-2xl font-bold text-ink">
-                6. Webhooks temps reel et Connexion Partenaires OAuth 2.0
+                8. Webhooks temps reel &amp; Connexion OAuth 2.0
               </h2>
               <p className="text-sm text-muted">
-                Recevez automatiquement une notification HTTP sur votre serveur des qu&apos;une facture est certifiee ou payee, sans interroger l&apos;API en boucle.
+                Recevez automatiquement une notification HTTPS des qu&apos;une facture est certifiee ou payee, sans interroger l&apos;API en boucle.
               </p>
             </div>
 
             <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-              <div className="rounded border border-border bg-background p-6 space-y-4">
+              <div className="rounded border border-border bg-background p-6 space-y-4 min-w-0">
                 <div className="flex items-center gap-2 text-ink font-semibold text-base">
-                  <Webhook className="h-4 w-4" aria-hidden="true" />
+                  <Webhook className="h-4 w-4 shrink-0" aria-hidden="true" />
                   <h3>Evenements et verification HMAC-SHA256</h3>
                 </div>
                 <p className="text-xs text-muted leading-relaxed">
-                  Chaque appel inclut l&apos;en-tete <code className="font-mono text-ink">X-Ceilow-Signature: t=&lt;unix&gt;,v1=&lt;hmac&gt;</code>. Repondez sous 10 secondes en HTTP 2xx ; en cas d&apos;echec, Ceilow reessaie automatiquement avec backoff exponentiel. Les URL locales ou privees (protection anti-SSRF) sont bloquees.
+                  Chaque appel inclut <code className="font-mono text-ink">X-Ceilow-Signature: t=&lt;unix&gt;,v1=&lt;hmac&gt;</code>. Repondez sous 10 secondes en HTTP 2xx ; en cas d&apos;echec, Ceilow reessaie automatiquement.
                 </p>
                 <div className="divide-y divide-border text-xs">
                   {WEBHOOK_EVENTS.map((ev) => (
@@ -564,16 +647,16 @@ export default function DevelopersPage() {
                 </div>
               </div>
 
-              <div className="rounded border border-border bg-background p-6 space-y-4">
+              <div className="rounded border border-border bg-background p-6 space-y-4 min-w-0">
                 <WebhookVerifierSnippet />
 
                 <div className="pt-3 border-t border-border space-y-2">
                   <div className="flex items-center gap-2 text-sm font-semibold text-ink">
-                    <Link2 className="h-4 w-4" aria-hidden="true" />
-                    <span>Vous etes editeur d&apos;un logiciel SaaS multi-clients ? (OAuth 2.0)</span>
+                    <Link2 className="h-4 w-4 shrink-0" aria-hidden="true" />
+                    <span>Editeur SaaS multi-clients (OAuth 2.0)</span>
                   </div>
                   <p className="text-xs text-muted leading-relaxed">
-                    Au lieu de demander a vos clients de copier-coller une cle API manuellement, redirigez-les vers <code className="font-mono text-ink">/oauth/authorize</code> (avec <code className="font-mono text-ink">client_id</code>, <code className="font-mono text-ink">redirect_uri</code> et <code className="font-mono text-ink">code_challenge</code> PKCE), echangez le code sur <code className="font-mono text-ink">POST /api/v1/oauth/token</code> puis passez l&apos;en-tete <code className="font-mono text-ink">X-Ceilow-Company-Id</code> sur chaque appel API.
+                    Redirigez vos clients vers <code className="font-mono text-ink">/oauth/authorize</code> (PKCE), echangez le code sur <code className="font-mono text-ink">POST /api/v1/oauth/token</code> puis envoyez <code className="font-mono text-ink">X-Ceilow-Company-Id</code> sur vos appels.
                   </p>
                 </div>
               </div>
@@ -581,19 +664,19 @@ export default function DevelopersPage() {
           </div>
         </section>
 
-        {/* 7. Guide de depannage */}
+        {/* 9. Depannage */}
         <section id="depannage" className="py-12 border-b border-border">
           <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 space-y-6">
             <div className="space-y-1.5">
               <div className="inline-flex items-center gap-2 text-xs font-semibold text-muted">
                 <ShieldCheck className="h-4 w-4 text-ink" aria-hidden="true" />
-                <span>TROUBLESHOOTING</span>
+                <span>DIAGNOSTIC &amp; CORRECTIFS</span>
               </div>
               <h2 className="font-display text-2xl font-bold text-ink">
-                7. Codes d&apos;erreur courants et comment les resoudre
+                9. Codes d&apos;erreur courants et solutions
               </h2>
               <p className="text-sm text-muted">
-                Chaque erreur contient <code className="font-mono text-ink">error_code</code> et <code className="font-mono text-ink">request_id</code> pour diagnostiquer immediatement.
+                Chaque reponse d&apos;erreur renvoie <code className="font-mono text-ink">error_code</code>, <code className="font-mono text-ink">request_id</code> et eventuellement <code className="font-mono text-ink">details.remediation_steps</code>.
               </p>
             </div>
 
@@ -604,8 +687,8 @@ export default function DevelopersPage() {
                   className="rounded border border-border bg-background p-4 grid grid-cols-1 lg:grid-cols-12 gap-3 text-xs"
                 >
                   <div className="lg:col-span-4 space-y-1">
-                    <div className="flex items-center gap-2">
-                      <span className="px-2 py-0.5 rounded bg-error/15 text-ink font-mono font-bold">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="px-2 py-0.5 rounded bg-destructive/15 text-destructive-deep font-mono font-bold">
                         HTTP {err.status}
                       </span>
                       <code className="font-mono font-semibold text-ink break-all">{err.code}</code>
@@ -616,7 +699,7 @@ export default function DevelopersPage() {
                     <span>{err.cause}</span>
                   </div>
                   <div className="lg:col-span-4 text-ink flex items-start gap-1.5">
-                    <CheckCircle2 className="h-3.5 w-3.5 text-ink shrink-0 mt-0.5" aria-hidden="true" />
+                    <CheckCircle2 className="h-3.5 w-3.5 text-success-deep shrink-0 mt-0.5" aria-hidden="true" />
                     <span>{err.fix}</span>
                   </div>
                 </div>
@@ -625,12 +708,12 @@ export default function DevelopersPage() {
           </div>
         </section>
 
-        {/* 8. Explorateur dynamique des Endpoints */}
+        {/* 10. Explorateur OpenAPI */}
         <section id="endpoints" className="py-12 sm:py-16 bg-background-secondary">
           <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 space-y-6">
             <div>
               <h2 className="font-display text-2xl font-bold text-ink">
-                8. Reference complete des Endpoints ({pathItems.length} routes)
+                10. Reference complete des Endpoints ({pathItems.length} routes)
               </h2>
               <p className="text-sm text-muted mt-1">
                 Generee directement depuis le contrat OpenAPI 3.1 du serveur. Recherchez une route ou filtrez par domaine.

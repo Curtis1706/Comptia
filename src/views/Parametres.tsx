@@ -27,6 +27,11 @@ import {
   Search,
   ChevronDown,
   Check,
+  LayoutGrid,
+  KeyRound,
+  FlaskConical,
+  Receipt,
+  Activity,
 } from "lucide-react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { fetcher } from "@/lib/fetcher";
@@ -48,7 +53,7 @@ import { PermissionsMatrix } from "@/components/settings/PermissionsMatrix";
 import { ApiAccessPanel } from "@/components/features/api/ApiAccessPanel";
 import { ApiKeysManager } from "@/components/features/api/ApiKeysManager";
 import { ApiCallLogsTable } from "@/components/features/api/ApiCallLogsTable";
-import { SandboxStatusCard } from "@/components/features/api/SandboxStatusCard";
+import { SandboxVisualTester } from "@/components/features/api/SandboxVisualTester";
 import { WebhooksManager } from "@/components/features/api/WebhooksManager";
 import { PartnerLinksManager } from "@/components/features/api/PartnerLinksManager";
 import { usePermissions } from "@/hooks/usePermissions";
@@ -1268,25 +1273,32 @@ const UsersTable = () => {
 // =============================================================================
 // ONGLET 6 : INTÉGRATIONS & API PUBLIQUE
 // =============================================================================
-const Integrations = ({ canManage }: { canManage: boolean }) => {
-  const [techToolsOpen, setTechToolsOpen] = useState(false);
-  const [preselectedProfileId, setPreselectedProfileId] = useState<string | null>(null);
+type IntegrationSubTab = "overview" | "keys" | "tester" | "invoices" | "logs";
 
-  const openAndScrollToTools = () => {
-    setTechToolsOpen(true);
-    setTimeout(() => {
-      document.getElementById("api-technical-tools")?.scrollIntoView({ behavior: "smooth" });
-    }, 60);
-  };
+const INTEGRATION_SUBTABS: Array<{
+  id: IntegrationSubTab;
+  label: string;
+  Icon: typeof LayoutGrid;
+}> = [
+  { id: "overview", label: "Vue d'ensemble", Icon: LayoutGrid },
+  { id: "keys", label: "Cles & Etablissements", Icon: KeyRound },
+  { id: "tester", label: "Testeur Sandbox", Icon: FlaskConical },
+  { id: "invoices", label: "Factures API", Icon: Receipt },
+  { id: "logs", label: "Logs & Webhooks", Icon: Activity },
+];
+
+const Integrations = ({ canManage }: { canManage: boolean }) => {
+  const [activeSubTab, setActiveSubTab] = useState<IntegrationSubTab>("overview");
+  const [preselectedProfileId, setPreselectedProfileId] = useState<string | null>(null);
 
   const handleCreateKeyForProfile = (profileId: string) => {
     setPreselectedProfileId(profileId);
-    openAndScrollToTools();
+    setActiveSubTab("keys");
   };
 
   return (
-    <div className="flex flex-col p-4 sm:p-6 gap-6 font-sans tabular-nums">
-      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 pb-4 border-b border-border">
+    <div className="flex flex-col p-4 sm:p-6 gap-5 font-sans tabular-nums">
+      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 pb-4 border-b border-border">
         <div>
           <h2 className="text-base font-semibold text-ink">Integrations et API Publique Ceilow (v1)</h2>
           <p className="text-xs text-muted mt-0.5">
@@ -1297,7 +1309,7 @@ const Integrations = ({ canManage }: { canManage: boolean }) => {
           href="/developers"
           target="_blank"
           rel="noopener noreferrer"
-          className="min-h-[44px] px-3 inline-flex items-center justify-center rounded border border-border bg-background text-xs font-semibold text-ink hover:bg-background-secondary transition-colors"
+          className="min-h-[44px] px-3 inline-flex items-center justify-center rounded border border-border bg-background text-xs font-semibold text-ink hover:bg-background-secondary transition-colors shrink-0"
         >
           Documentation /developers
         </a>
@@ -1308,50 +1320,69 @@ const Integrations = ({ canManage }: { canManage: boolean }) => {
           Acces restreint : seuls les roles Dirigeant (owner) et Administrateur (admin) peuvent gerer les cles API, les webhooks et les partenaires SaaS.
         </div>
       ) : (
-        <div className="space-y-6">
-          <ApiAccessPanel
-            onOpenTechnicalTools={openAndScrollToTools}
-            onCreateKeyForProfile={handleCreateKeyForProfile}
-          />
-
+        <div className="space-y-5">
+          {/* Barre de sous-onglets intuitive et scrollable sur mobile */}
           <div
-            id="api-technical-tools"
-            className="rounded-xl border border-border bg-background overflow-hidden"
+            role="tablist"
+            aria-label="Sections Integrations API"
+            className="flex items-center gap-1.5 overflow-x-auto pb-1 border-b border-border"
           >
-            <button
-              type="button"
-              onClick={() => setTechToolsOpen((prev) => !prev)}
-              aria-expanded={techToolsOpen}
-              className="w-full min-h-[44px] px-4 py-3.5 flex items-center justify-between gap-3 bg-background-secondary text-left hover:bg-background-secondary/80 transition-colors cursor-pointer"
-            >
-              <div>
-                <span className="block text-sm font-semibold text-ink">
-                  Outils techniques : cles API, webhooks, partenaires et journaux
-                </span>
-                <span className="block text-[11px] text-muted mt-0.5">
-                  {techToolsOpen
-                    ? "Masquer les parametres techniques"
-                    : "Afficher pour creer une cle, copier l'URL API ou consulter les appels"}
-                </span>
-              </div>
-              <span className="text-xs font-semibold text-ink shrink-0">
-                {techToolsOpen ? "Replier" : "Afficher"}
-              </span>
-            </button>
-
-            {techToolsOpen && (
-              <div className="p-4 sm:p-5 space-y-8 border-t border-border">
-                <SandboxStatusCard />
-                <ApiKeysManager
-                  preselectedProfileId={preselectedProfileId}
-                  onConsumePreselectedProfile={() => setPreselectedProfileId(null)}
-                />
-                <WebhooksManager />
-                <PartnerLinksManager />
-                <ApiCallLogsTable />
-              </div>
-            )}
+            {INTEGRATION_SUBTABS.map(({ id, label, Icon }) => {
+              const active = activeSubTab === id;
+              return (
+                <button
+                  key={id}
+                  type="button"
+                  role="tab"
+                  aria-selected={active}
+                  onClick={() => setActiveSubTab(id)}
+                  className={cn(
+                    "min-h-[44px] px-3.5 rounded-lg inline-flex items-center gap-2 text-xs whitespace-nowrap transition-colors cursor-pointer shrink-0",
+                    active
+                      ? "bg-primary/20 text-ink font-semibold"
+                      : "text-muted hover:text-ink hover:bg-background-secondary"
+                  )}
+                >
+                  <Icon className="w-4 h-4 shrink-0" aria-hidden="true" />
+                  <span>{label}</span>
+                </button>
+              );
+            })}
           </div>
+
+          {activeSubTab === "overview" && (
+            <ApiAccessPanel
+              section="overview"
+              onGoToKeys={() => setActiveSubTab("keys")}
+              onGoToTester={() => setActiveSubTab("tester")}
+              onCreateKeyForProfile={handleCreateKeyForProfile}
+            />
+          )}
+
+          {activeSubTab === "keys" && (
+            <div className="space-y-6">
+              <ApiAccessPanel
+                section="profiles"
+                onCreateKeyForProfile={handleCreateKeyForProfile}
+              />
+              <ApiKeysManager
+                preselectedProfileId={preselectedProfileId}
+                onConsumePreselectedProfile={() => setPreselectedProfileId(null)}
+              />
+            </div>
+          )}
+
+          {activeSubTab === "tester" && <SandboxVisualTester />}
+
+          {activeSubTab === "invoices" && <ApiAccessPanel section="invoices" />}
+
+          {activeSubTab === "logs" && (
+            <div className="space-y-8">
+              <ApiCallLogsTable />
+              <WebhooksManager />
+              <PartnerLinksManager />
+            </div>
+          )}
         </div>
       )}
     </div>

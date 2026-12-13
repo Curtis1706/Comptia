@@ -172,7 +172,7 @@ export default function MentionsLegalesPage() {
                 La plateforme Ceilow est développée et éditée par <strong className="text-ink font-semibold">Digiplex Agency</strong>, immatriculée au Registre du commerce et du crédit mobilier (RCCM) sous le numéro <span className="tabular-nums font-mono text-ink">RB/PNO/26 B 7147</span>.
               </p>
               <p className="text-base text-text-muted leading-relaxed">
-                Siège social : Cotonou, République du Bénin. Contact : <a href="mailto:contact@ceilow.com" className="text-ink underline hover:text-primary transition-colors">contact@ceilow.com</a> · <a href="tel:+2290197554953" className="tabular-nums text-ink underline hover:text-primary transition-colors">+229 01 97 55 49 53</a>.
+                Siège social : Cotonou, République du Bénin. Contact : <a href="mailto:contact@ceilow.com" className="text-ink underline hover:text-primary transition-colors">contact@ceilow.com</a> · <a href="https://wa.me/2290162789305" target="_blank" rel="noopener noreferrer" className="tabular-nums text-ink underline hover:text-primary transition-colors">WhatsApp +229 01 62 78 93 05</a>.
               </p>
             </section>
 

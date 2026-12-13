@@ -63,7 +63,7 @@ export function SandboxVisualTester() {
   const [operatorName, setOperatorName] = useState("Caissier Demo");
   const [clientName, setClientName] = useState("Client Comptoir Demo");
   const [description, setDescription] = useState("Menu Dejeuner + Boisson");
-  const [unitPriceTtc, setUnitPriceTtc] = useState("4500");
+  const [unitPriceTtc, setUnitPriceTtc] = useState("5900");
   const [quantity, setQuantity] = useState("1");
   const [taxGroup, setTaxGroup] = useState<"B" | "A" | "E">("B");
   const [submitting, setSubmitting] = useState(false);

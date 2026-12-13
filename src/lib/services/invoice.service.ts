@@ -5,7 +5,8 @@ import { toNumber } from "@/lib/accounting";
 import { nextFormattedReference } from "@/lib/sequence";
 import { logAction } from "@/lib/audit";
 import { ApiV1DomainError } from "@/lib/api-v1-auth";
-import { distributedRateLimit, RATE_LIMITS } from "@/lib/rate-limit";
+import { getSandboxDailyLimit } from "@/lib/services/api-access.service";
+import { countSandboxInvoicesToday } from "@/lib/services/api-usage.service";
 import { AccountingService } from "@/lib/services/accounting.service";
 import { MecefStateMachineService } from "@/lib/services/mecef-state-machine.service";
 import { enqueueWebhookEvent } from "@/lib/services/webhook-outbox.service";
@@ -369,16 +370,16 @@ export class InvoiceService {
       requireCompanyMecefTokenInLive?: boolean;
     }
   ) {
-    // Quota journalier Sandbox (500 factures/jour)
+    // Plafond journalier Sandbox configurable par client (500 factures simulees/jour par defaut)
     if (ctx.environment === "test") {
-      const rlQuota = await distributedRateLimit(
-        `sandbox:daily_invoices:${ctx.companyId}`,
-        RATE_LIMITS.v1SandboxDailyInvoices
-      );
-      if (!rlQuota.success) {
+      const [dailyLimit, usedToday] = await Promise.all([
+        getSandboxDailyLimit(ctx.companyId),
+        countSandboxInvoicesToday(ctx.companyId),
+      ]);
+      if (usedToday >= dailyLimit) {
         throw new ApiV1DomainError(
-          "Quota journalier Sandbox depasse (500 factures par jour). Reinitialisez le Sandbox ou reessayez demain.",
-          "SANDBOX_DAILY_QUOTA_EXCEEDED",
+          `Plafond journalier Sandbox atteint (${usedToday}/${dailyLimit} factures simulees aujourd'hui). Reprenez demain ou demandez un relevement temporaire au support.`,
+          "SANDBOX_DAILY_LIMIT_REACHED",
           429
         );
       }

@@ -298,6 +298,10 @@ model Company {
   subscription              Subscription?
   platform_emails           PlatformEmail[]
   activity_days             CompanyActivityDay[]
+  api_access_subscription   ApiAccessSubscription?
+  api_access_requests       ApiAccessRequest[]
+  api_payment_proofs        ApiPaymentProof[]
+  api_monthly_usage         ApiMonthlyUsageSnapshot[]
 
   @@unique([ifu, is_sandbox_tenant])
   @@index([ifu])
@@ -332,6 +336,8 @@ model User {
   api_keys_created      ApiKey[]             @relation("ApiKeyCreator")
   login_events          UserLoginEvent[]
   password_reset_tokens PasswordResetToken[]
+  api_access_requests   ApiAccessRequest[]
+  api_payment_proofs    ApiPaymentProof[]
 
   @@index([company_id])
   @@index([email])
@@ -957,22 +963,29 @@ model FiscalPeriod {
 }
 
 model PartnerApp {
-  id                 String   @id @default(cuid())
-  name               String
-  slug               String   @unique
-  owner_email        String
-  client_id          String   @unique
-  client_secret_hash String
-  redirect_uris      String[]
-  default_scopes     String[]
-  is_active          Boolean  @default(true)
-  is_verified        Boolean  @default(false)
-  created_at         DateTime @default(now())
-  updated_at         DateTime @updatedAt
+  id                        String   @id @default(cuid())
+  name                      String
+  slug                      String   @unique
+  owner_email               String
+  client_id                 String   @unique
+  client_secret_hash        String
+  redirect_uris             String[]
+  default_scopes            String[]
+  is_active                 Boolean  @default(true)
+  is_verified               Boolean  @default(false)
+  default_monthly_fee_xof   Decimal? @db.Decimal(12, 2)
+  default_annual_fee_xof    Decimal? @db.Decimal(12, 2)
+  default_included_invoices Int?
+  default_overage_fee_xof   Decimal? @db.Decimal(12, 2)
+  created_at                DateTime @default(now())
+  updated_at                DateTime @updatedAt
 
-  links         PartnerCompanyLink[]
-  auth_codes    PartnerAuthCode[]
-  access_tokens PartnerAccessToken[]
+  links             PartnerCompanyLink[]
+  auth_codes        PartnerAuthCode[]
+  access_tokens     PartnerAccessToken[]
+  api_subscriptions ApiAccessSubscription[]
+  api_payment_proofs ApiPaymentProof[]
+  api_ifu_trials    ApiIfuTrialRegistry[]
 }
 
 model PartnerCompanyLink {
@@ -1155,6 +1168,14 @@ enum AdminAuditAction {
   NOTE_DELETE
   PLATFORM_EMAIL_SENT
   ENV_REVEAL
+  API_ACCESS_APPROVE
+  API_ACCESS_REJECT
+  API_ACCESS_REVOKE
+  API_PLAN_CONFIGURE
+  API_SANDBOX_TOGGLE
+  API_PAYMENT_APPROVE
+  API_PAYMENT_REJECT
+  API_PAYMENT_CONFIG_UPDATE
 }
 
 enum SubscriptionPlan {
@@ -1200,6 +1221,8 @@ model AdminUser {
   audit_logs                AdminAuditLog[]
   internal_notes            AdminCompanyNote[]
   sent_platform_emails      PlatformEmail[]
+  reviewed_api_requests     ApiAccessRequest[]
+  reviewed_api_payments     ApiPaymentProof[]
 
   @@index([email])
   @@index([role, is_active])
@@ -1293,6 +1316,11 @@ model SystemConfig {
   default_ocr_quota            Int       @default(50)
   max_invoice_per_month        Int       @default(1000)
   dgi_alert_threshold          Decimal   @db.Decimal(5, 2) @default(5.0)
+  api_pay_mobile_number        String?
+  api_pay_holder_name          String?
+  api_pay_mobile_networks      String[]  @default(["MTN MoMo", "Moov Money", "Celtiis Cash"])
+  api_pay_bank_details         String?   @db.Text
+  api_pay_instructions         String?   @db.Text
   updated_by_admin_id          String?
   updated_at                   DateTime  @updatedAt
 }
@@ -1439,6 +1467,168 @@ model RateLimitBucket {
   reset_at   DateTime
 
   @@index([reset_at])
+}
+
+// ============================================================
+// API BILLING & ACCESS CONTROL (003-api-billing-access)
+// ============================================================
+
+enum ApiAccessStatus {
+  none
+  pending
+  approved
+  rejected
+  revoked
+}
+
+enum ApiBillingStatus {
+  not_started
+  trialing
+  active
+  grace
+  suspended
+  payment_review
+}
+
+enum ApiBillingMode {
+  direct
+  partner
+}
+
+enum ApiPaymentProofStatus {
+  pending
+  approved
+  rejected
+}
+
+enum ApiBillingFrequency {
+  monthly
+  yearly
+}
+
+model ApiAccessSubscription {
+  id                        String              @id @default(cuid())
+  company_id                String              @unique
+  access_status             ApiAccessStatus     @default(none)
+  billing_status            ApiBillingStatus    @default(not_started)
+  billing_mode              ApiBillingMode      @default(direct)
+  partner_app_id            String?
+  billing_frequency         ApiBillingFrequency @default(monthly)
+  monthly_fee_xof           Decimal             @db.Decimal(12, 2) @default(13000)
+  annual_fee_xof            Decimal             @db.Decimal(12, 2) @default(130000)
+  included_monthly_invoices Int                 @default(5000)
+  overage_unit_fee_xof      Decimal             @db.Decimal(12, 2) @default(3)
+  sandbox_daily_limit       Int                 @default(500)
+  sandbox_blocked_at        DateTime?
+  production_enabled_at     DateTime?
+  trial_started_at          DateTime?
+  trial_ends_at             DateTime?
+  grace_ends_at             DateTime?
+  current_period_start      DateTime?
+  current_period_end        DateTime?
+  payment_review_since      DateTime?
+  decision_reason           String?             @db.Text
+  reminder_stage            String?
+  last_quota_alert_month    String?
+  last_quota_alert_level    Int?
+  created_at                DateTime            @default(now())
+  updated_at                DateTime            @updatedAt
+
+  company        Company           @relation(fields: [company_id], references: [id], onDelete: Cascade)
+  partner_app    PartnerApp?       @relation(fields: [partner_app_id], references: [id], onDelete: SetNull)
+  payment_proofs ApiPaymentProof[]
+
+  @@index([access_status])
+  @@index([billing_status, current_period_end])
+  @@index([partner_app_id])
+}
+
+model ApiAccessRequest {
+  id                       String              @id @default(cuid())
+  company_id               String
+  requested_by_user_id     String
+  use_case                 String
+  estimated_monthly_volume Int
+  preferred_billing_mode   ApiBillingMode      @default(direct)
+  preferred_frequency      ApiBillingFrequency @default(monthly)
+  notes                    String?             @db.Text
+  status                   String              @default("pending")
+  reviewed_by_admin_id     String?
+  reviewed_at              DateTime?
+  decision_reason          String?             @db.Text
+  created_at               DateTime            @default(now())
+
+  company           Company    @relation(fields: [company_id], references: [id], onDelete: Cascade)
+  requested_by_user User       @relation(fields: [requested_by_user_id], references: [id], onDelete: Cascade)
+  reviewed_by_admin AdminUser? @relation(fields: [reviewed_by_admin_id], references: [id], onDelete: SetNull)
+
+  @@index([company_id, status])
+  @@index([status, created_at])
+}
+
+model ApiPaymentProof {
+  id                   String                @id @default(cuid())
+  company_id           String
+  subscription_id      String
+  partner_app_id       String?
+  submitted_by_user_id String
+  billing_frequency    ApiBillingFrequency
+  months_covered       Int
+  expected_amount_xof  Decimal               @db.Decimal(12, 2)
+  payment_method       String
+  transaction_ref      String
+  proof_storage_key    String
+  proof_mime_type      String
+  notes                String?               @db.Text
+  status               ApiPaymentProofStatus @default(pending)
+  reviewed_by_admin_id String?
+  reviewed_at          DateTime?
+  rejection_reason     String?               @db.Text
+  created_at           DateTime              @default(now())
+
+  company           Company               @relation(fields: [company_id], references: [id], onDelete: Cascade)
+  subscription      ApiAccessSubscription @relation(fields: [subscription_id], references: [id], onDelete: Cascade)
+  partner_app       PartnerApp?           @relation(fields: [partner_app_id], references: [id], onDelete: SetNull)
+  submitted_by_user User                  @relation(fields: [submitted_by_user_id], references: [id], onDelete: Cascade)
+  reviewed_by_admin AdminUser?            @relation(fields: [reviewed_by_admin_id], references: [id], onDelete: SetNull)
+
+  @@unique([payment_method, transaction_ref])
+  @@index([status, created_at])
+  @@index([company_id, created_at])
+}
+
+model ApiIfuTrialRegistry {
+  id               String   @id @default(cuid())
+  ifu              String   @unique
+  first_company_id String
+  partner_app_id   String?
+  trial_started_at DateTime
+  trial_ends_at    DateTime
+  created_at       DateTime @default(now())
+
+  partner_app PartnerApp? @relation(fields: [partner_app_id], references: [id], onDelete: SetNull)
+
+  @@index([partner_app_id])
+  @@index([first_company_id])
+}
+
+model ApiMonthlyUsageSnapshot {
+  id                 String   @id @default(cuid())
+  company_id         String
+  billing_month      String
+  certified_invoices Int      @default(0)
+  included_quota     Int      @default(5000)
+  overage_invoices   Int      @default(0)
+  base_fee_xof       Decimal  @db.Decimal(12, 2) @default(0)
+  overage_fee_xof    Decimal  @db.Decimal(12, 2) @default(0)
+  total_due_xof      Decimal  @db.Decimal(12, 2) @default(0)
+  is_billable        Boolean  @default(false)
+  recomputed_at      DateTime @default(now())
+
+  company Company @relation(fields: [company_id], references: [id], onDelete: Cascade)
+
+  @@unique([company_id, billing_month])
+  @@index([billing_month])
 }
 
 

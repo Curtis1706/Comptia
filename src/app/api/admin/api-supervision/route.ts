@@ -151,7 +151,20 @@ export const GET = withAdmin("system:read", async (req: NextRequest) => {
         revoked_at: true,
         created_at: true,
         company: {
-          select: { id: true, name: true, ifu: true },
+          select: {
+            id: true,
+            name: true,
+            ifu: true,
+            api_access_subscription: {
+              select: {
+                access_status: true,
+                billing_status: true,
+                billing_mode: true,
+                sandbox_daily_limit: true,
+                included_monthly_invoices: true,
+              },
+            },
+          },
         },
       },
     }),
@@ -171,7 +184,20 @@ export const GET = withAdmin("system:read", async (req: NextRequest) => {
         error_code: true,
         created_at: true,
         company: {
-          select: { id: true, name: true, ifu: true },
+          select: {
+            id: true,
+            name: true,
+            ifu: true,
+            api_access_subscription: {
+              select: {
+                access_status: true,
+                billing_status: true,
+                billing_mode: true,
+                sandbox_daily_limit: true,
+                included_monthly_invoices: true,
+              },
+            },
+          },
         },
       },
     }),

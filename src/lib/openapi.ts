@@ -7,7 +7,7 @@ export function buildOpenApiSpec(serverUrl = "https://ceilow.com") {
       title: "API Publique Ceilow (v1)",
       version: "1.0.0",
       description:
-        "API REST officielle pour l'integration de la facturation certifiee DGI e-MECeF Benin, de la comptabilite SYSCOHADA revisee, des reglements Mobile Money et des webhooks temps reel.",
+        "API REST officielle pour l'integration de la facturation certifiee DGI e-MECeF Benin, de la comptabilite SYSCOHADA revisee, des reglements Mobile Money et des webhooks temps reel. Mode Test (clw_test_) ouvert gratuitement des l'inscription (500 factures simulees/jour par defaut). Mode Reel Production (clw_live_) ouvert apres autorisation Ceilow, essai gratuit 7 jours par IFU et continuite sans coupure au depassement du volume mensuel.",
       contact: {
         name: "Support API Ceilow",
         email: "contact@ceilow.com",
@@ -66,7 +66,11 @@ export function buildOpenApiSpec(serverUrl = "https://ceilow.com") {
             success: { type: "boolean", const: false },
             data: { type: "null" },
             error: { type: "string" },
-            error_code: { type: "string" },
+            error_code: {
+              type: "string",
+              description:
+                "Code machine (ex: UNAUTHORIZED, API_PRODUCTION_NOT_APPROVED, API_SUBSCRIPTION_SUSPENDED, API_SANDBOX_BLOCKED, SANDBOX_DAILY_LIMIT_REACHED, MECEF_NOT_CONFIGURED, VALIDATION_ERROR).",
+            },
             request_id: { type: "string" },
             errors: {
               type: "array",
@@ -152,7 +156,9 @@ export function buildOpenApiSpec(serverUrl = "https://ceilow.com") {
           responses: {
             "201": { description: "Creee (et certifiee si auto_normalize=true et sync)" },
             "202": { description: "Creee, certification DGI asynchrone en cours" },
+            "403": { description: "API_PRODUCTION_NOT_APPROVED, API_SUBSCRIPTION_SUSPENDED ou API_SANDBOX_BLOCKED" },
             "422": { description: "Erreur validation ou plafond avoir depasse" },
+            "429": { description: "RATE_LIMIT_EXCEEDED ou SANDBOX_DAILY_LIMIT_REACHED" },
           },
         },
       },

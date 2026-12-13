@@ -1,6 +1,6 @@
 "use client";
 
-import React from "react";
+import React, { useEffect, useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import Image from "next/image";
@@ -136,6 +136,22 @@ interface AdminSidebarProps {
 
 export function AdminSidebar({ role }: AdminSidebarProps) {
   const pathname = usePathname();
+  const [apiAttentionCount, setApiAttentionCount] = useState(0);
+
+  useEffect(() => {
+    if (!hasPermission(role, "system:read")) return;
+    let active = true;
+    fetch("/api/admin/api-billing?tab=summary", { credentials: "include" })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((json) => {
+        if (!active || !json?.success) return;
+        setApiAttentionCount(Number(json.data?.total_attention || 0));
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [role, pathname]);
 
   return (
     <aside className="w-64 bg-background-secondary border-r border-border flex flex-col shrink-0 min-h-screen">
@@ -212,7 +228,15 @@ export function AdminSidebar({ role }: AdminSidebarProps) {
               )}
             >
               <Icon className={cn("w-4 h-4", isActive ? "text-ink dark:text-primary" : "text-muted")} />
-              <span>{item.label}</span>
+              <span className="flex-1">{item.label}</span>
+              {item.href === "/admin/api" && apiAttentionCount > 0 && (
+                <span
+                  title={`${apiAttentionCount} demande(s) ou preuve(s) API en attente`}
+                  className="inline-flex items-center justify-center min-w-[20px] h-5 px-1.5 rounded-full bg-primary text-[10px] font-bold text-ink tabular-nums"
+                >
+                  {apiAttentionCount}
+                </span>
+              )}
             </Link>
           );
         })}

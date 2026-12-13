@@ -23,12 +23,26 @@ export async function GET(req: Request) {
     `${url.protocol}//${url.host}`;
 
   const spec = buildOpenApiSpec(baseUrl);
+  const isDownload = url.searchParams.get("download") === "1";
+
+  const headers: Record<string, string> = {
+    "X-Request-Id": requestId,
+    "Access-Control-Allow-Origin": "*",
+    "Cache-Control": "public, max-age=300",
+  };
+
+  if (isDownload) {
+    headers["Content-Type"] = "application/json; charset=utf-8";
+    headers["Content-Disposition"] =
+      'attachment; filename="ceilow-api-v1-openapi.json"';
+    return new NextResponse(JSON.stringify(spec, null, 2), {
+      status: 200,
+      headers,
+    });
+  }
+
   return NextResponse.json(spec, {
     status: 200,
-    headers: {
-      "X-Request-Id": requestId,
-      "Access-Control-Allow-Origin": "*",
-      "Cache-Control": "public, max-age=300",
-    },
+    headers,
   });
 }

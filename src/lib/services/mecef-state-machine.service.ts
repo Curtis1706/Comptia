@@ -20,6 +20,7 @@ import { logger } from "@/lib/observability/logger";
 import { AccountingService } from "@/lib/services/accounting.service";
 import { PdfService } from "@/lib/services/pdf.service";
 import { enqueueWebhookEvent } from "@/lib/services/webhook-outbox.service";
+import { recordCertifiedApiInvoice } from "@/lib/services/api-usage.service";
 import { sendMecefAlertEmail } from "@/lib/email";
 
 const SYNC_BUDGET_MS = 15_000;
@@ -441,6 +442,14 @@ export class MecefStateMachineService {
 
       return upd;
     });
+
+    // Comptabilisation mensuelle API Production (jamais bloquante)
+    if (
+      params.environment === "live" &&
+      (updatedInvoice.api_key_id || updatedInvoice.partner_app_id)
+    ) {
+      void recordCertifiedApiInvoice(params.companyId, now);
+    }
 
     // Archivage PDF immuable hors transaction SQL longue
     try {

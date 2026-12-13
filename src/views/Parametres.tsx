@@ -45,6 +45,7 @@ import { signOut } from "next-auth/react";
 
 import { MecefDiagnostic } from "@/components/settings/MecefDiagnostic";
 import { PermissionsMatrix } from "@/components/settings/PermissionsMatrix";
+import { ApiAccessPanel } from "@/components/features/api/ApiAccessPanel";
 import { ApiKeysManager } from "@/components/features/api/ApiKeysManager";
 import { ApiCallLogsTable } from "@/components/features/api/ApiCallLogsTable";
 import { SandboxStatusCard } from "@/components/features/api/SandboxStatusCard";
@@ -1274,13 +1275,22 @@ const UsersTable = () => {
 // ONGLET 6 : INTÉGRATIONS & API PUBLIQUE
 // =============================================================================
 const Integrations = ({ canManage }: { canManage: boolean }) => {
+  const [techToolsOpen, setTechToolsOpen] = useState(false);
+
+  const openAndScrollToTools = () => {
+    setTechToolsOpen(true);
+    setTimeout(() => {
+      document.getElementById("api-technical-tools")?.scrollIntoView({ behavior: "smooth" });
+    }, 60);
+  };
+
   return (
     <div className="flex flex-col p-4 sm:p-6 gap-6 font-sans tabular-nums">
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 pb-4 border-b border-border">
         <div>
           <h2 className="text-base font-semibold text-ink">Integrations et API Publique Ceilow (v1)</h2>
           <p className="text-xs text-muted mt-0.5">
-            Gerez vos cles d&apos;acces ERP/POS, votre environnement Sandbox isole et vos journaux d&apos;appels.
+            Testez votre caisse ou logiciel gratuitement, puis activez la facturation officielle en Production selon vos besoins.
           </p>
         </div>
         <a
@@ -1298,12 +1308,44 @@ const Integrations = ({ canManage }: { canManage: boolean }) => {
           Acces restreint : seuls les roles Dirigeant (owner) et Administrateur (admin) peuvent gerer les cles API, les webhooks et les partenaires SaaS.
         </div>
       ) : (
-        <div className="space-y-8">
-          <SandboxStatusCard />
-          <ApiKeysManager />
-          <WebhooksManager />
-          <PartnerLinksManager />
-          <ApiCallLogsTable />
+        <div className="space-y-6">
+          <ApiAccessPanel onOpenTechnicalTools={openAndScrollToTools} />
+
+          <div
+            id="api-technical-tools"
+            className="rounded-xl border border-border bg-background overflow-hidden"
+          >
+            <button
+              type="button"
+              onClick={() => setTechToolsOpen((prev) => !prev)}
+              aria-expanded={techToolsOpen}
+              className="w-full min-h-[44px] px-4 py-3.5 flex items-center justify-between gap-3 bg-background-secondary text-left hover:bg-background-secondary/80 transition-colors cursor-pointer"
+            >
+              <div>
+                <span className="block text-sm font-semibold text-ink">
+                  Outils techniques : cles API, webhooks, partenaires et journaux
+                </span>
+                <span className="block text-[11px] text-muted mt-0.5">
+                  {techToolsOpen
+                    ? "Masquer les parametres techniques"
+                    : "Afficher pour creer une cle, copier l'URL API ou consulter les appels"}
+                </span>
+              </div>
+              <span className="text-xs font-semibold text-ink shrink-0">
+                {techToolsOpen ? "Replier" : "Afficher"}
+              </span>
+            </button>
+
+            {techToolsOpen && (
+              <div className="p-4 sm:p-5 space-y-8 border-t border-border">
+                <SandboxStatusCard />
+                <ApiKeysManager />
+                <WebhooksManager />
+                <PartnerLinksManager />
+                <ApiCallLogsTable />
+              </div>
+            )}
+          </div>
         </div>
       )}
     </div>

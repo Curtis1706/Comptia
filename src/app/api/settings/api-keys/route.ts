@@ -7,6 +7,14 @@ import {
 } from "@/lib/validators/api-v1";
 import { generatePrefixedToken, hashApiKey } from "@/lib/crypto";
 import { getOrCreateSandboxCompany } from "@/lib/services/sandbox-provisioner.service";
+import {
+  activateLiveAccessAndTrialTx,
+  ApiAccessTrialConflictError,
+  assertSandboxAllowed,
+  computeEffectiveBillingState,
+  getOrCreateApiSubscription,
+} from "@/lib/services/api-access.service";
+import { countSandboxInvoicesToday } from "@/lib/services/api-usage.service";
 import { logAction } from "@/lib/audit";
 import { RATE_LIMITS } from "@/lib/rate-limit";
 
@@ -19,7 +27,7 @@ export async function GET(req: Request) {
     const { searchParams } = new URL(req.url);
     const environment = searchParams.get("environment") as "test" | "live" | null;
 
-    const [keys, company, sandbox] = await Promise.all([
+    const [keys, company, sandbox, sub] = await Promise.all([
       prisma.apiKey.findMany({
         where: {
           company_id: user.company_id,
@@ -50,32 +58,42 @@ export async function GET(req: Request) {
         where: { parent_company_id: user.company_id },
         select: { id: true, updated_at: true },
       }),
+      getOrCreateApiSubscription(user.company_id),
     ]);
 
-    const todayStart = new Date();
-    todayStart.setHours(0, 0, 0, 0);
+    const effectiveBilling = computeEffectiveBillingState(sub);
 
     const [sandboxInvoicesCount, sandboxInvoicesToday] = sandbox
       ? await Promise.all([
           prisma.invoice.count({ where: { company_id: sandbox.id } }),
-          prisma.invoice.count({
-            where: { company_id: sandbox.id, created_at: { gte: todayStart } },
-          }),
+          countSandboxInvoicesToday(sandbox.id),
         ])
       : [0, 0];
 
+    const isApproved = sub.access_status === "approved";
+
     return successJson({
       keys,
-      live_prerequisites: {
-        ifu_valid: Boolean(company?.ifu && /^\d{13}$/.test(company.ifu)),
-        mecef_verified: Boolean(company?.mecef_verified_at),
+      access: {
+        access_status: sub.access_status,
+        billing_status: sub.billing_status,
+        effective_billing_status: effectiveBilling.effectiveStatus,
+        sandbox_blocked: Boolean(sub.sandbox_blocked_at),
+        decision_reason: sub.decision_reason,
       },
+      live_prerequisites: isApproved
+        ? {
+            ifu_valid: Boolean(company?.ifu && /^\d{13}$/.test(company.ifu)),
+            mecef_verified: Boolean(company?.mecef_verified_at),
+          }
+        : null,
       sandbox: {
         exists: Boolean(sandbox),
         sandbox_company_id: sandbox?.id || null,
         invoices_count: sandboxInvoicesCount,
         daily_invoices_used: sandboxInvoicesToday,
-        daily_invoices_limit: RATE_LIMITS.v1SandboxDailyInvoices.limit,
+        daily_invoices_limit: sub.sandbox_daily_limit,
+        blocked: Boolean(sub.sandbox_blocked_at),
         last_activity_at: sandbox?.updated_at || null,
       },
     });
@@ -112,7 +130,31 @@ export async function POST(req: Request) {
       return errorResponse("Entreprise principale introuvable", 404);
     }
 
+    const sub = await getOrCreateApiSubscription(company.id);
+
+    if (environment === "test") {
+      const sbCheck = await assertSandboxAllowed(company.id);
+      if (!sbCheck.allowed) {
+        return errorResponse(sbCheck.message, sbCheck.status);
+      }
+    }
+
     if (environment === "live") {
+      if (sub.access_status !== "approved") {
+        return errorResponse(
+          "Acces API Production non autorise. Envoyez d'abord une demande d'acces depuis l'onglet Integrations.",
+          403
+        );
+      }
+
+      const effective = computeEffectiveBillingState(sub);
+      if (effective.isSuspended) {
+        return errorResponse(
+          "Acces API Production suspendu en attente de reglement. Deposez votre preuve de paiement pour creer une cle Production.",
+          403
+        );
+      }
+
       if (!/^\d{13}$/.test(company.ifu)) {
         return errorResponse(
           "Impossible de creer une cle de Production : renseignez un IFU valide (13 chiffres) dans Parametres > Entreprise.",
@@ -137,35 +179,52 @@ export async function POST(req: Request) {
     const prefix = rawSecret.slice(0, 17);
     const keyHash = hashApiKey(rawSecret);
 
-    const created = await prisma.apiKey.create({
-      data: {
-        company_id: company.id,
-        target_company_id: targetCompany.id,
-        created_by_user_id: user.id,
-        name,
-        prefix,
-        key_hash: keyHash,
-        environment,
-        preset,
-        scopes,
-        ip_allowlist: ip_allowlist || [],
-        rate_limit_rpm:
-          environment === "live" ? RATE_LIMITS.v1Live.limit : RATE_LIMITS.v1Test.limit,
-        expires_at: expires_at ?? null,
-      },
-      select: {
-        id: true,
-        name: true,
-        prefix: true,
-        environment: true,
-        preset: true,
-        scopes: true,
-        ip_allowlist: true,
-        rate_limit_rpm: true,
-        expires_at: true,
-        created_at: true,
-      },
-    });
+    let created;
+    try {
+      created = await prisma.$transaction(async (tx) => {
+        if (environment === "live") {
+          await activateLiveAccessAndTrialTx(tx, {
+            companyId: company.id,
+            ifu: company.ifu,
+          });
+        }
+
+        return tx.apiKey.create({
+          data: {
+            company_id: company.id,
+            target_company_id: targetCompany.id,
+            created_by_user_id: user.id,
+            name,
+            prefix,
+            key_hash: keyHash,
+            environment,
+            preset,
+            scopes,
+            ip_allowlist: ip_allowlist || [],
+            rate_limit_rpm:
+              environment === "live" ? RATE_LIMITS.v1Live.limit : RATE_LIMITS.v1Test.limit,
+            expires_at: expires_at ?? null,
+          },
+          select: {
+            id: true,
+            name: true,
+            prefix: true,
+            environment: true,
+            preset: true,
+            scopes: true,
+            ip_allowlist: true,
+            rate_limit_rpm: true,
+            expires_at: true,
+            created_at: true,
+          },
+        });
+      });
+    } catch (txErr) {
+      if (txErr instanceof ApiAccessTrialConflictError) {
+        return errorResponse(txErr.message, 403);
+      }
+      throw txErr;
+    }
 
     await logAction({
       company_id: user.company_id,

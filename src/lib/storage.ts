@@ -14,6 +14,7 @@ import {
  */
 export interface StorageService {
   uploadFile(file: Buffer, filename: string, folder: string, mimeType?: string): Promise<string>;
+  uploadPrivateFile(file: Buffer, filename: string, folder: string, mimeType?: string): Promise<string>;
   getSignedUrl(fileUrl: string): Promise<string>;
   deleteFile(fileUrl: string): Promise<void>;
   getFileBuffer(fileUrl: string): Promise<Buffer | null>;
@@ -108,6 +109,47 @@ class CloudflareR2StorageService implements StorageService {
 
     // 2. Fallback local / Serverless (/tmp ou public/uploads)
     return this.uploadLocal(file, filename, folder);
+  }
+
+  /**
+   * Stockage strictement prive (ex: justificatifs de paiement) :
+   * envoie sur R2 sous un prefixe prive, ou uniquement dans os.tmpdir() en repli local,
+   * sans jamais exposer d'URL publique ni ecrire dans public/.
+   */
+  async uploadPrivateFile(
+    file: Buffer,
+    filename: string,
+    folder: string,
+    mimeType?: string
+  ): Promise<string> {
+    const cleanFolder = folder.replace(/^\/+|\/+$/g, "");
+    const key = `${cleanFolder}/${filename}`;
+
+    if (this.isR2Configured() && this.s3Client) {
+      try {
+        await this.s3Client.send(
+          new PutObjectCommand({
+            Bucket: this.bucket,
+            Key: key,
+            Body: file,
+            ContentType: mimeType || "application/octet-stream",
+          })
+        );
+        try {
+          const tmpDir = path.join(os.tmpdir(), cleanFolder);
+          fs.mkdirSync(tmpDir, { recursive: true });
+          fs.writeFileSync(path.join(tmpDir, filename), file);
+        } catch {}
+        return key;
+      } catch (r2Err) {
+        console.error("[storage.uploadPrivateFile] Erreur upload R2, basculement tmp :", r2Err);
+      }
+    }
+
+    const tmpDir = path.join(os.tmpdir(), cleanFolder);
+    fs.mkdirSync(tmpDir, { recursive: true });
+    fs.writeFileSync(path.join(tmpDir, filename), file);
+    return key;
   }
 
   private writeLocalCache(file: Buffer, folder: string, filename: string): void {

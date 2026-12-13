@@ -675,3 +675,330 @@ export async function sendInvoicePdfEmail(params: {
     ],
   });
 }
+
+// =============================================================================
+// E-MAILS CONTROLE D'ACCES & FACTURATION API (003-api-billing-access)
+// =============================================================================
+
+function formatXofEmail(amount: number): string {
+  return (
+    new Intl.NumberFormat("fr-FR")
+      .format(Math.round(amount))
+      .replace(/[\u202F\u00A0\s]/g, " ") + " FCFA"
+  );
+}
+
+export async function getSuperAdminAlertEmails(): Promise<string[]> {
+  try {
+    const admins = await prisma.adminUser.findMany({
+      where: { is_active: true, role: "super_admin" },
+      select: { email: true },
+    });
+    const emails = admins.map((a) => a.email.trim()).filter(Boolean);
+    if (emails.length > 0) return Array.from(new Set(emails));
+  } catch {
+    // fallback env ci-dessous
+  }
+
+  const fallback =
+    process.env.ADMIN_ALERT_EMAIL?.trim() ||
+    process.env.RESEND_FALLBACK_ADMIN_EMAIL?.trim() ||
+    "contact@ceilow.com";
+  return [fallback];
+}
+
+export async function sendApiAccessRequestAdminEmail(params: {
+  companyName: string;
+  companyIfu: string;
+  requesterName: string;
+  requesterEmail: string;
+  useCase: string;
+  estimatedVolume: number;
+  preferredMode: "direct" | "partner";
+  preferredFrequency: "monthly" | "yearly";
+  notes?: string | null;
+}): Promise<SendEmailResult> {
+  const recipients = await getSuperAdminAlertEmails();
+  const baseUrl = getAppBaseUrl();
+  const adminUrl = `${baseUrl}/admin/api`;
+
+  const bodyHtml = `
+    <p style="margin:0 0 14px 0;color:#332E29;">
+      Une entreprise vient de demander l'activation du mode reel (Production) de l'API Ceilow.
+    </p>
+    <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" bgcolor="#F5F4F2" style="background-color:#F5F4F2;border:1px solid #D8D5D0;border-radius:8px;margin-bottom:16px;">
+      <tr>
+        <td style="padding:10px 12px;font-size:13px;color:#8A857D;">Entreprise</td>
+        <td style="padding:10px 12px;font-size:13px;font-weight:700;color:#332E29;text-align:right;">${escapeHtml(params.companyName)} (${escapeHtml(params.companyIfu)})</td>
+      </tr>
+      <tr>
+        <td style="padding:8px 12px;border-top:1px solid #D8D5D0;font-size:13px;color:#8A857D;">Demandeur</td>
+        <td style="padding:8px 12px;border-top:1px solid #D8D5D0;font-size:13px;color:#332E29;text-align:right;">${escapeHtml(params.requesterName)} (${escapeHtml(params.requesterEmail)})</td>
+      </tr>
+      <tr>
+        <td style="padding:8px 12px;border-top:1px solid #D8D5D0;font-size:13px;color:#8A857D;">Usage / Volume</td>
+        <td style="padding:8px 12px;border-top:1px solid #D8D5D0;font-size:13px;color:#332E29;text-align:right;">${escapeHtml(params.useCase)} / ${params.estimatedVolume} factures/mois</td>
+      </tr>
+      <tr>
+        <td style="padding:8px 12px;border-top:1px solid #D8D5D0;font-size:13px;color:#8A857D;">Formule souhaitee</td>
+        <td style="padding:8px 12px;border-top:1px solid #D8D5D0;font-size:13px;color:#332E29;text-align:right;">${params.preferredMode === "partner" ? "Partenaire (Option A)" : "Direct (Option B)"} / ${params.preferredFrequency === "yearly" ? "Annuel" : "Mensuel"}</td>
+      </tr>
+    </table>
+    ${
+      params.notes
+        ? `<p style="margin:0 0 12px 0;font-size:13px;color:#332E29;"><strong>Commentaire :</strong> ${escapeHtml(params.notes)}</p>`
+        : ""
+    }`;
+
+  const html = wrapEmailLayout({
+    title: "Nouvelle demande d'acces API Production",
+    preheader: `${params.companyName} demande l'activation API Production`,
+    bodyHtml,
+    ctaLabel: "Examiner dans /admin/api",
+    ctaUrl: adminUrl,
+  });
+
+  return sendTransactionalEmail({
+    to: recipients,
+    subject: `[Ceilow Admin] Demande API Production : ${params.companyName}`,
+    html,
+    text: `Nouvelle demande d'acces API Production pour ${params.companyName} (${params.companyIfu}). Usage: ${params.useCase}, volume estime: ${params.estimatedVolume}/mois. Ouvrir ${adminUrl}`,
+  });
+}
+
+export async function sendApiAccessDecisionEmail(params: {
+  to: string;
+  companyName: string;
+  decision: "approved" | "rejected" | "revoked";
+  reason: string;
+  monthlyFeeXof?: number;
+  annualFeeXof?: number;
+  includedInvoices?: number;
+  overageFeeXof?: number;
+}): Promise<SendEmailResult> {
+  const integrationsUrl = `${getAppBaseUrl()}/parametres?sec=integrations`;
+  const titleMap = {
+    approved: "Acces API Production autorise",
+    rejected: "Demande d'acces API Production refusee",
+    revoked: "Acces API Production revoque",
+  };
+
+  const summaryBlock =
+    params.decision === "approved"
+      ? `
+      <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" bgcolor="#F5F4F2" style="background-color:#F5F4F2;border:1px solid #D8D5D0;border-radius:8px;margin:16px 0;">
+        <tr>
+          <td style="padding:10px 12px;font-size:13px;color:#8A857D;">Forfait mensuel</td>
+          <td style="padding:10px 12px;font-size:13px;font-weight:700;color:#332E29;text-align:right;">${escapeHtml(formatXofEmail(params.monthlyFeeXof ?? 13000))}</td>
+        </tr>
+        <tr>
+          <td style="padding:8px 12px;border-top:1px solid #D8D5D0;font-size:13px;color:#8A857D;">Forfait annuel</td>
+          <td style="padding:8px 12px;border-top:1px solid #D8D5D0;font-size:13px;font-weight:700;color:#332E29;text-align:right;">${escapeHtml(formatXofEmail(params.annualFeeXof ?? 130000))}</td>
+        </tr>
+        <tr>
+          <td style="padding:8px 12px;border-top:1px solid #D8D5D0;font-size:13px;color:#8A857D;">Volume inclus</td>
+          <td style="padding:8px 12px;border-top:1px solid #D8D5D0;font-size:13px;color:#332E29;text-align:right;">${params.includedInvoices ?? 5000} factures certifiees / mois</td>
+        </tr>
+        <tr>
+          <td style="padding:8px 12px;border-top:1px solid #D8D5D0;font-size:13px;color:#8A857D;">Au-dela (sans coupure)</td>
+          <td style="padding:8px 12px;border-top:1px solid #D8D5D0;font-size:13px;color:#332E29;text-align:right;">${escapeHtml(formatXofEmail(params.overageFeeXof ?? 3))} / facture</td>
+        </tr>
+      </table>`
+      : `<p style="margin:12px 0;padding:12px;background-color:#F5F4F2;border:1px solid #D8D5D0;border-radius:8px;font-size:13px;color:#332E29;"><strong>Motif :</strong> ${escapeHtml(params.reason)}</p>`;
+
+  const intro =
+    params.decision === "approved"
+      ? `Bonne nouvelle : l'acces au mode reel (Production) de l'API Ceilow est desormais ouvert pour <strong>${escapeHtml(params.companyName)}</strong>. Vous pouvez creer votre premiere cle de Production et demarrer l'essai gratuit de 7 jours.`
+      : params.decision === "rejected"
+      ? `Votre demande d'acces au mode reel (Production) pour <strong>${escapeHtml(params.companyName)}</strong> n'a pas pu etre acceptee pour le moment.`
+      : `L'acces au mode reel (Production) pour <strong>${escapeHtml(params.companyName)}</strong> a ete revoque. Vos donnees comptables et factures deja certifiees restent intactes.`;
+
+  const html = wrapEmailLayout({
+    title: titleMap[params.decision],
+    preheader: `${titleMap[params.decision]} - ${params.companyName}`,
+    bodyHtml: `<p style="margin:0 0 12px 0;color:#332E29;">${intro}</p>${summaryBlock}`,
+    ctaLabel: "Ouvrir Parametres > Integrations",
+    ctaUrl: integrationsUrl,
+  });
+
+  return sendTransactionalEmail({
+    to: params.to,
+    subject: `${titleMap[params.decision]} - ${params.companyName}`,
+    html,
+    text: `${titleMap[params.decision]} pour ${params.companyName}. Motif : ${params.reason}. Rendez-vous sur ${integrationsUrl}`,
+  });
+}
+
+export async function sendApiPaymentProofAdminEmail(params: {
+  companyName: string;
+  companyIfu: string;
+  billingFrequency: "monthly" | "yearly";
+  expectedAmountXof: number;
+  paymentMethod: string;
+  transactionRef: string;
+}): Promise<SendEmailResult> {
+  const recipients = await getSuperAdminAlertEmails();
+  const adminUrl = `${getAppBaseUrl()}/admin/api`;
+
+  const bodyHtml = `
+    <p style="margin:0 0 14px 0;color:#332E29;">
+      Une nouvelle preuve de paiement API vient d'etre deposee et attend votre verification.
+    </p>
+    <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" bgcolor="#F5F4F2" style="background-color:#F5F4F2;border:1px solid #D8D5D0;border-radius:8px;">
+      <tr>
+        <td style="padding:10px 12px;font-size:13px;color:#8A857D;">Entreprise</td>
+        <td style="padding:10px 12px;font-size:13px;font-weight:700;color:#332E29;text-align:right;">${escapeHtml(params.companyName)} (${escapeHtml(params.companyIfu)})</td>
+      </tr>
+      <tr>
+        <td style="padding:8px 12px;border-top:1px solid #D8D5D0;font-size:13px;color:#8A857D;">Montant attendu</td>
+        <td style="padding:8px 12px;border-top:1px solid #D8D5D0;font-size:13px;font-weight:700;color:#332E29;text-align:right;">${escapeHtml(formatXofEmail(params.expectedAmountXof))} (${params.billingFrequency === "yearly" ? "Annuel" : "Mensuel"})</td>
+      </tr>
+      <tr>
+        <td style="padding:8px 12px;border-top:1px solid #D8D5D0;font-size:13px;color:#8A857D;">Canal / Reference</td>
+        <td style="padding:8px 12px;border-top:1px solid #D8D5D0;font-size:13px;font-family:monospace;color:#332E29;text-align:right;">${escapeHtml(params.paymentMethod)} / ${escapeHtml(params.transactionRef)}</td>
+      </tr>
+    </table>`;
+
+  const html = wrapEmailLayout({
+    title: "Nouvelle preuve de paiement API a verifier",
+    preheader: `${params.companyName} a soumis une preuve de paiement (${params.transactionRef})`,
+    bodyHtml,
+    ctaLabel: "Verifier la capture",
+    ctaUrl: adminUrl,
+  });
+
+  return sendTransactionalEmail({
+    to: recipients,
+    subject: `[Ceilow Admin] Preuve de paiement API : ${params.companyName}`,
+    html,
+    text: `Preuve de paiement API soumise par ${params.companyName} (${formatXofEmail(params.expectedAmountXof)}, ref ${params.transactionRef}). Verifier dans ${adminUrl}`,
+  });
+}
+
+export async function sendApiPaymentDecisionEmail(params: {
+  to: string;
+  companyName: string;
+  decision: "approved" | "rejected";
+  reason: string;
+  amountXof: number;
+  periodEnd?: Date | null;
+}): Promise<SendEmailResult> {
+  const integrationsUrl = `${getAppBaseUrl()}/parametres?sec=integrations`;
+  const title =
+    params.decision === "approved"
+      ? "Paiement API valide"
+      : "Justificatif de paiement API refuse";
+
+  const endStr = params.periodEnd
+    ? new Intl.DateTimeFormat("fr-FR", {
+        day: "2-digit",
+        month: "long",
+        year: "numeric",
+      }).format(params.periodEnd)
+    : null;
+
+  const bodyHtml =
+    params.decision === "approved"
+      ? `<p style="margin:0 0 12px 0;color:#332E29;">Votre paiement de <strong>${escapeHtml(formatXofEmail(params.amountXof))}</strong> pour l'API Ceilow de <strong>${escapeHtml(params.companyName)}</strong> a ete valide.${endStr ? ` Votre abonnement est actif jusqu'au <strong>${escapeHtml(endStr)}</strong>.` : ""}</p>`
+      : `<p style="margin:0 0 12px 0;color:#332E29;">Votre justificatif de paiement pour <strong>${escapeHtml(params.companyName)}</strong> n'a pas pu etre valide.</p><p style="margin:0;padding:12px;background-color:#F5F4F2;border:1px solid #D8D5D0;border-radius:8px;font-size:13px;color:#332E29;"><strong>Motif :</strong> ${escapeHtml(params.reason)}</p>`;
+
+  const html = wrapEmailLayout({
+    title,
+    preheader: `${title} - ${params.companyName}`,
+    bodyHtml,
+    ctaLabel: "Voir mon espace API",
+    ctaUrl: integrationsUrl,
+  });
+
+  return sendTransactionalEmail({
+    to: params.to,
+    subject: `${title} - ${params.companyName}`,
+    html,
+    text: `${title} pour ${params.companyName}. ${params.reason}. ${integrationsUrl}`,
+  });
+}
+
+export async function sendApiTrialReminderEmail(params: {
+  to: string;
+  companyName: string;
+  stage: "trial_j2" | "trial_j1" | "grace" | "suspended";
+  deadline?: Date | null;
+}): Promise<SendEmailResult> {
+  const integrationsUrl = `${getAppBaseUrl()}/parametres?sec=integrations`;
+  const deadlineStr = params.deadline
+    ? new Intl.DateTimeFormat("fr-FR", {
+        day: "2-digit",
+        month: "long",
+        year: "numeric",
+      }).format(params.deadline)
+    : "";
+
+  const copyMap = {
+    trial_j2: {
+      title: "Fin de votre essai gratuit API dans 2 jours",
+      body: `L'essai gratuit de l'API Production pour <strong>${escapeHtml(params.companyName)}</strong> se termine le <strong>${escapeHtml(deadlineStr)}</strong>. Pour eviter toute interruption de votre caisse, deposez votre justificatif de paiement des maintenant.`,
+    },
+    trial_j1: {
+      title: "Dernier jour d'essai gratuit API",
+      body: `L'essai gratuit de l'API Production pour <strong>${escapeHtml(params.companyName)}</strong> se termine demain (${escapeHtml(deadlineStr)}). Reglez votre forfait mensuel ou annuel et deposez votre capture pour garder l'API active sans interruption.`,
+    },
+    grace: {
+      title: "Delai de grace de 3 jours active sur votre API",
+      body: `La periode API de <strong>${escapeHtml(params.companyName)}</strong> est arrivee a echeance. Votre API continue de fonctionner pendant un delai de grace de 3 jours jusqu'au <strong>${escapeHtml(deadlineStr)}</strong> afin de vous laisser le temps de regler.`,
+    },
+    suspended: {
+      title: "Acces API Production suspendu",
+      body: `Le delai de grace est ecoule sans paiement valide pour <strong>${escapeHtml(params.companyName)}</strong>. Les nouvelles certifications via l'API Production sont suspendues, mais vos factures deja certifiees restent accessibles en lecture. Deposez votre preuve de paiement pour reactiver l'API immediatement apres validation.`,
+    },
+  }[params.stage];
+
+  const html = wrapEmailLayout({
+    title: copyMap.title,
+    preheader: `${copyMap.title} - ${params.companyName}`,
+    bodyHtml: `<p style="margin:0;color:#332E29;">${copyMap.body}</p>`,
+    ctaLabel: "Regler et deposer ma preuve",
+    ctaUrl: integrationsUrl,
+  });
+
+  return sendTransactionalEmail({
+    to: params.to,
+    subject: `${copyMap.title} - ${params.companyName}`,
+    html,
+    text: `${copyMap.title} pour ${params.companyName}. Rendez-vous sur ${integrationsUrl}`,
+  });
+}
+
+export async function sendApiQuotaAlertEmail(params: {
+  to: string;
+  companyName: string;
+  level: 80 | 100;
+  certifiedInvoices: number;
+  includedQuota: number;
+  overageUnitFeeXof: number;
+}): Promise<SendEmailResult> {
+  const integrationsUrl = `${getAppBaseUrl()}/parametres?sec=integrations`;
+  const title =
+    params.level === 80
+      ? "80 % du volume mensuel API atteint"
+      : "Volume mensuel inclus atteint (continuite active)";
+
+  const body =
+    params.level === 80
+      ? `Votre entreprise <strong>${escapeHtml(params.companyName)}</strong> a certifie <strong>${params.certifiedInvoices}</strong> factures sur les <strong>${params.includedQuota}</strong> incluses ce mois-ci. Au-dela du volume inclus, votre caisse continuera sans coupure au tarif unitaire de ${escapeHtml(formatXofEmail(params.overageUnitFeeXof))} par facture supplementaire.`
+      : `Votre entreprise <strong>${escapeHtml(params.companyName)}</strong> a atteint le seuil de <strong>${params.includedQuota}</strong> factures certifiees incluses ce mois-ci (${params.certifiedInvoices} certifiees). <strong>Votre caisse continue de fonctionner sans aucune coupure</strong> : chaque facture supplementaire est simplement comptabilisee a ${escapeHtml(formatXofEmail(params.overageUnitFeeXof))}.`;
+
+  const html = wrapEmailLayout({
+    title,
+    preheader: `${title} - ${params.companyName}`,
+    bodyHtml: `<p style="margin:0;color:#332E29;">${body}</p>`,
+    ctaLabel: "Consulter ma consommation API",
+    ctaUrl: integrationsUrl,
+  });
+
+  return sendTransactionalEmail({
+    to: params.to,
+    subject: `${title} - ${params.companyName}`,
+    html,
+    text: `${title} (${params.certifiedInvoices}/${params.includedQuota}). Continuite active sans coupure. ${integrationsUrl}`,
+  });
+}

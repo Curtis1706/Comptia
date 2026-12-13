@@ -10,6 +10,7 @@ import {
 import { ApiV1DomainError } from "@/lib/api-v1-auth";
 import { logAction } from "@/lib/audit";
 import { seedAccountsForCompany } from "@/lib/syscohada-seed";
+import { provisionPartnerSubscriptionTx } from "@/lib/services/api-access.service";
 import { API_V1_SCOPES } from "@/lib/validators/api-v1";
 
 const AUTH_CODE_TTL_MS = 5 * 60 * 1000;
@@ -300,26 +301,36 @@ export class PartnerOAuthService {
           return created;
         });
 
-    await prisma.partnerCompanyLink.upsert({
-      where: {
-        partner_app_id_company_id: {
+    await prisma.$transaction(async (tx) => {
+      await tx.partnerCompanyLink.upsert({
+        where: {
+          partner_app_id_company_id: {
+            partner_app_id: app.id,
+            company_id: company.id,
+          },
+        },
+        create: {
           partner_app_id: app.id,
           company_id: company.id,
+          scopes: params.scopes,
+          environment: params.environment,
+          status: "active",
         },
-      },
-      create: {
-        partner_app_id: app.id,
-        company_id: company.id,
-        scopes: params.scopes,
-        environment: params.environment,
-        status: "active",
-      },
-      update: {
-        scopes: params.scopes,
-        environment: params.environment,
-        status: "active",
-        revoked_at: null,
-      },
+        update: {
+          scopes: params.scopes,
+          environment: params.environment,
+          status: "active",
+          revoked_at: null,
+        },
+      });
+
+      if (params.environment === "live") {
+        await provisionPartnerSubscriptionTx(tx, {
+          companyId: company.id,
+          ifu: company.ifu,
+          partnerAppId: app.id,
+        });
+      }
     });
 
     const tokens = await this.issueTokenPair({

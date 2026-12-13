@@ -89,9 +89,20 @@ export function ApiKeysManager() {
 
   const payload = res?.data ?? res;
   const allKeys = (payload?.keys || []) as any[];
-  const keys = allKeys.filter((k) => k.environment === envTab);
+  const access = payload?.access || {
+    access_status: "none",
+    effective_billing_status: "not_started",
+    sandbox_blocked: false,
+  };
+  const productionApproved = access.access_status === "approved";
+  const effectiveEnvTab: "test" | "live" = productionApproved ? envTab : "test";
+  const keys = allKeys.filter((k) => k.environment === effectiveEnvTab);
   const prereq = payload?.live_prerequisites || { ifu_valid: false, mecef_verified: false };
-  const liveReady = prereq.ifu_valid && prereq.mecef_verified;
+  const liveReady =
+    productionApproved &&
+    prereq.ifu_valid &&
+    prereq.mecef_verified &&
+    access.effective_billing_status !== "suspended";
 
   const handleToggleScope = (scope: ApiScope) => {
     setCustomScopes((prev) =>
@@ -119,7 +130,7 @@ export function ApiKeysManager() {
         credentials: "include",
         body: JSON.stringify({
           name: name.trim(),
-          environment: envTab,
+          environment: effectiveEnvTab,
           preset,
           scopes: preset === "custom" ? customScopes : undefined,
           ip_allowlist: ipList,
@@ -136,6 +147,7 @@ export function ApiKeysManager() {
         setIpAllowlistRaw("");
         setExpiresAt("");
         queryClient.invalidateQueries({ queryKey: ["settings-api-keys"] });
+        queryClient.invalidateQueries({ queryKey: ["settings-api-access"] });
       } else {
         toast.error(result.error || "Creation de cle refusee.");
       }
@@ -166,6 +178,7 @@ export function ApiKeysManager() {
       if (resp.ok && result.success) {
         toast.success(`Cle "${revokeTarget.name}" revoquee immediatement.`);
         queryClient.invalidateQueries({ queryKey: ["settings-api-keys"] });
+        queryClient.invalidateQueries({ queryKey: ["settings-api-access"] });
       } else {
         toast.error(result.error || "Echec de la revocation.");
       }
@@ -208,12 +221,12 @@ export function ApiKeysManager() {
               <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
             </a>
             <a
-              href="/api/v1/openapi.json"
-              target="_blank"
-              rel="noopener noreferrer"
+              href="/api/v1/openapi.json?download=1"
+              download="ceilow-api-v1-openapi.json"
+              title="Telecharge le plan complet des routes API a importer en 1 clic dans Postman ou Insomnia"
               className="min-h-[36px] px-3 inline-flex items-center gap-1.5 rounded border border-border bg-background text-xs font-medium text-muted hover:text-ink transition-colors"
             >
-              <span>OpenAPI 3.1</span>
+              <span>Importer dans Postman (OpenAPI)</span>
               <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
             </a>
           </div>
@@ -263,52 +276,60 @@ export function ApiKeysManager() {
         <Button
           type="button"
           onClick={() => setCreateOpen(true)}
-          disabled={envTab === "live" && !liveReady}
+          disabled={
+            (effectiveEnvTab === "live" && !liveReady) ||
+            (effectiveEnvTab === "test" && Boolean(access.sandbox_blocked))
+          }
           className="min-h-[44px] bg-primary text-ink hover:bg-primary/90 font-semibold text-xs"
         >
           <Plus className="mr-1.5 h-4 w-4" aria-hidden="true" />
-          Creer une cle {envTab === "test" ? "Sandbox" : "Production"}
+          Creer une cle {effectiveEnvTab === "test" ? "Sandbox" : "Production"}
         </Button>
       </div>
 
-      {/* Onglets environnement Test vs Live */}
+      {/* Onglets environnement Test vs Live (Production masquee tant que non autorisee) */}
       <div className="inline-flex rounded border border-border bg-background-secondary p-1 gap-1">
         <button
           type="button"
           onClick={() => setEnvTab("test")}
           className={cn(
             "min-h-[44px] px-4 rounded text-xs font-semibold transition-colors cursor-pointer",
-            envTab === "test"
+            effectiveEnvTab === "test"
               ? "bg-primary/15 text-ink"
               : "text-muted hover:text-ink"
           )}
         >
           Sandbox (Test)
         </button>
-        <button
-          type="button"
-          onClick={() => setEnvTab("live")}
-          className={cn(
-            "min-h-[44px] px-4 rounded text-xs font-semibold transition-colors cursor-pointer",
-            envTab === "live"
-              ? "bg-primary/15 text-ink"
-              : "text-muted hover:text-ink"
-          )}
-        >
-          Production (Live)
-        </button>
+        {productionApproved && (
+          <button
+            type="button"
+            onClick={() => setEnvTab("live")}
+            className={cn(
+              "min-h-[44px] px-4 rounded text-xs font-semibold transition-colors cursor-pointer",
+              effectiveEnvTab === "live"
+                ? "bg-primary/15 text-ink"
+                : "text-muted hover:text-ink"
+            )}
+          >
+            Production (Live)
+          </button>
+        )}
       </div>
 
-      {/* Bandeau prerequis Live */}
-      {envTab === "live" && !liveReady && (
+      {/* Bandeau prerequis Live (visible uniquement apres approbation Production) */}
+      {productionApproved && effectiveEnvTab === "live" && !liveReady && (
         <div className="rounded border border-warning/40 bg-warning/10 p-4 flex items-start gap-3 text-xs text-ink">
           <ShieldAlert className="h-4 w-4 text-warning-deep shrink-0 mt-0.5" aria-hidden="true" />
           <div>
-            <p className="font-semibold">Prerequis Production requis avant d&apos;emettre une cle Live</p>
+            <p className="font-semibold">Conditions requises avant d&apos;emettre une cle Production</p>
             <ul className="mt-1 space-y-0.5 text-muted list-disc list-inside">
               {!prereq.ifu_valid && <li>IFU valide (13 chiffres) manquant dans Parametres &gt; Entreprise.</li>}
               {!prereq.mecef_verified && (
                 <li>Connexion e-MECeF DGI non verifiee dans Parametres &gt; Certification e-MECeF.</li>
+              )}
+              {access.effective_billing_status === "suspended" && (
+                <li>Abonnement API suspendu : deposez une preuve de paiement ci-dessus pour reactiver la creation de cle.</li>
               )}
             </ul>
           </div>

@@ -17,6 +17,10 @@ import {
 import { logger, enqueueApiCallLog, flushLogs } from "@/lib/observability/logger";
 import { captureError, type CaptureErrorContext } from "@/lib/observability/capture-error";
 import { getOrCreateSandboxCompany } from "@/lib/services/sandbox-provisioner.service";
+import {
+  assertProductionAllowed,
+  assertSandboxAllowed,
+} from "@/lib/services/api-access.service";
 import type { ApiScope } from "@/lib/validators/api-v1";
 
 export interface ApiAuthContext {
@@ -36,6 +40,17 @@ export interface ApiAuthContext {
 }
 
 const LAST_USED_THROTTLE_MS = 60_000;
+
+function isCertifiedInvoiceReadRoute(req: Request): boolean {
+  if (req.method.toUpperCase() !== "GET") return false;
+  try {
+    const pathname = new URL(req.url).pathname.replace(/\/+$/, "");
+    if (pathname === "/api/v1/invoices") return true;
+    return /^\/api\/v1\/invoices\/[^/]+(\/(pdf|qrcode|mecef-logs))?$/.test(pathname);
+  } catch {
+    return false;
+  }
+}
 
 function isIpAllowed(ip: string, allowlist: string[]): boolean {
   if (!allowlist || allowlist.length === 0) return true;
@@ -277,6 +292,51 @@ export async function requireApiAuth(
     };
   }
 
+  // Controle d'acces et facturation API (Sandbox libre sauf abus, Production verrouillee)
+  if (apiKey.environment === "live") {
+    const prodCheck = await assertProductionAllowed(apiKey.company_id, {
+      isCertifiedInvoiceRead: isCertifiedInvoiceReadRoute(req),
+    });
+    if (!prodCheck.allowed) {
+      return {
+        ok: false,
+        errorCode: prodCheck.code,
+        status: prodCheck.status,
+        meta: {
+          companyId: apiKey.company_id,
+          environment: apiKey.environment,
+          apiKeyId: apiKey.id,
+        },
+        response: apiV1Error({
+          error: prodCheck.message,
+          error_code: prodCheck.code,
+          status: prodCheck.status,
+          request_id: requestId,
+        }),
+      };
+    }
+  } else {
+    const sbCheck = await assertSandboxAllowed(apiKey.company_id);
+    if (!sbCheck.allowed) {
+      return {
+        ok: false,
+        errorCode: sbCheck.code,
+        status: sbCheck.status,
+        meta: {
+          companyId: apiKey.company_id,
+          environment: apiKey.environment,
+          apiKeyId: apiKey.id,
+        },
+        response: apiV1Error({
+          error: sbCheck.message,
+          error_code: sbCheck.code,
+          status: sbCheck.status,
+          request_id: requestId,
+        }),
+      };
+    }
+  }
+
   const scopesSet = new Set(apiKey.scopes);
   const missingScope = requiredScopes.find((s) => !scopesSet.has(s));
   if (missingScope) {
@@ -461,6 +521,11 @@ async function authenticatePartnerToken(
       ok: false,
       errorCode: "COMPANY_SUSPENDED",
       status: 403,
+      meta: {
+        companyId: accessToken.company_id,
+        environment: accessToken.environment,
+        partnerAppId: accessToken.partner_app_id,
+      },
       response: apiV1Error({
         error: "Acces API suspendu pour cette entreprise",
         error_code: "COMPANY_SUSPENDED",
@@ -468,6 +533,50 @@ async function authenticatePartnerToken(
         request_id: requestId,
       }),
     };
+  }
+
+  if (accessToken.environment === "live") {
+    const prodCheck = await assertProductionAllowed(accessToken.company_id, {
+      isCertifiedInvoiceRead: isCertifiedInvoiceReadRoute(req),
+    });
+    if (!prodCheck.allowed) {
+      return {
+        ok: false,
+        errorCode: prodCheck.code,
+        status: prodCheck.status,
+        meta: {
+          companyId: accessToken.company_id,
+          environment: accessToken.environment,
+          partnerAppId: accessToken.partner_app_id,
+        },
+        response: apiV1Error({
+          error: prodCheck.message,
+          error_code: prodCheck.code,
+          status: prodCheck.status,
+          request_id: requestId,
+        }),
+      };
+    }
+  } else {
+    const sbCheck = await assertSandboxAllowed(accessToken.company_id);
+    if (!sbCheck.allowed) {
+      return {
+        ok: false,
+        errorCode: sbCheck.code,
+        status: sbCheck.status,
+        meta: {
+          companyId: accessToken.company_id,
+          environment: accessToken.environment,
+          partnerAppId: accessToken.partner_app_id,
+        },
+        response: apiV1Error({
+          error: sbCheck.message,
+          error_code: sbCheck.code,
+          status: sbCheck.status,
+          request_id: requestId,
+        }),
+      };
+    }
   }
 
   const activeScopes = new Set(

@@ -24,6 +24,19 @@ import { toast } from "sonner";
 import { StatCard } from "@/components/admin/StatCard";
 import { StatusBadge, type StatusVariant } from "@/components/admin/StatusBadge";
 import { ConfirmDialog } from "@/components/admin/ConfirmDialog";
+import { ApiRequestsTable } from "@/components/admin/api/ApiRequestsTable";
+import { ApiDecisionDialog } from "@/components/admin/api/ApiDecisionDialog";
+import { ApiClientsTable } from "@/components/admin/api/ApiClientsTable";
+import { ApiPaymentsTable } from "@/components/admin/api/ApiPaymentsTable";
+import { ApiPaymentConfigForm } from "@/components/admin/api/ApiPaymentConfigForm";
+import { ApiStatementsTable } from "@/components/admin/api/ApiStatementsTable";
+import { ApiClientDetailDrawer } from "@/components/admin/api/ApiClientDetailDrawer";
+import {
+  formatXofAdmin,
+  type AdminApiBillingPayload,
+  type ApiAccessRequestRow,
+  type ApiClientSubscriptionRow,
+} from "@/components/admin/api/types";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 
@@ -105,7 +118,16 @@ interface SupervisionPayload {
   webhookDeliveries: WebhookDeliveryRow[];
 }
 
-type ActiveTab = "logs" | "partners" | "keys" | "webhooks";
+type ActiveTab =
+  | "requests"
+  | "clients"
+  | "payments"
+  | "statements"
+  | "logs"
+  | "partners"
+  | "keys"
+  | "webhooks"
+  | "payment_config";
 
 const PRESET_SCOPES: Record<"pos" | "erp_full" | "read_only", string[]> = {
   pos: [
@@ -164,9 +186,23 @@ function getWebhookStatusLabel(status: string): { label: string; variant: Status
 
 export default function AdminApiSupervisionPage() {
   const [data, setData] = useState<SupervisionPayload | null>(null);
+  const [billing, setBilling] = useState<AdminApiBillingPayload | null>(null);
+  const [billingMonth, setBillingMonth] = useState<string>(() => {
+    const now = new Date(Date.now() + 60 * 60 * 1000);
+    return `${now.getUTCFullYear()}-${String(now.getUTCMonth() + 1).padStart(2, "0")}`;
+  });
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const [activeTab, setActiveTab] = useState<ActiveTab>("logs");
+  const [activeTab, setActiveTab] = useState<ActiveTab>("requests");
+
+  // Modales et tiroir facturation API
+  const [decisionState, setDecisionState] = useState<{
+    mode: "approve_request" | "reject_request" | "edit_subscription";
+    requestRow?: ApiAccessRequestRow | null;
+    subscriptionRow?: ApiClientSubscriptionRow | null;
+  } | null>(null);
+  const [inspectedClient, setInspectedClient] =
+    useState<ApiClientSubscriptionRow | null>(null);
 
   // Filtres Logs
   const [envFilter, setEnvFilter] = useState<string>("all");
@@ -197,6 +233,8 @@ export default function AdminApiSupervisionPage() {
     description: string;
     confirmLabel: string;
     isDestructive: boolean;
+    endpoint?: string;
+    method?: "POST" | "PATCH";
     payload: Record<string, unknown>;
   } | null>(null);
   const [actionLoading, setActionLoading] = useState(false);
@@ -210,19 +248,32 @@ export default function AdminApiSupervisionPage() {
       if (statusFilter !== "all") qs.set("statusGroup", statusFilter);
       if (searchQuery.trim()) qs.set("q", searchQuery.trim());
 
-      const res = await fetch(`/api/admin/api-supervision?${qs.toString()}`);
-      const json = await res.json();
+      const billingQs = new URLSearchParams({ month: billingMonth });
+      if (searchQuery.trim()) billingQs.set("q", searchQuery.trim());
+
+      const [res, billingRes] = await Promise.all([
+        fetch(`/api/admin/api-supervision?${qs.toString()}`),
+        fetch(`/api/admin/api-billing?${billingQs.toString()}`),
+      ]);
+      const [json, billingJson] = await Promise.all([
+        res.json(),
+        billingRes.json(),
+      ]);
       if (!res.ok || !json.success) {
         throw new Error(json.error || "Erreur lors du chargement de la supervision API.");
       }
+      if (!billingRes.ok || !billingJson.success) {
+        throw new Error(billingJson.error || "Erreur lors du chargement de la facturation API.");
+      }
       setData(json.data);
+      setBilling(billingJson.data);
     } catch (err: any) {
       setError(err.message || "Erreur réseau.");
       toast.error(err.message || "Impossible de charger les données API.");
     } finally {
       setIsLoading(false);
     }
-  }, [envFilter, statusFilter, searchQuery]);
+  }, [envFilter, statusFilter, searchQuery, billingMonth]);
 
   useEffect(() => {
     void loadData();
@@ -300,8 +351,8 @@ export default function AdminApiSupervisionPage() {
     if (!confirmState) return;
     setActionLoading(true);
     try {
-      const res = await fetch("/api/admin/api-supervision", {
-        method: "POST",
+      const res = await fetch(confirmState.endpoint || "/api/admin/api-supervision", {
+        method: confirmState.method || "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ ...confirmState.payload, reason }),
       });
@@ -423,7 +474,7 @@ export default function AdminApiSupervisionPage() {
         </div>
       )}
 
-      {/* Cartes KPI */}
+      {/* Cartes KPI Facturation & Supervision */}
       {isLoading && !data ? (
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
           {Array.from({ length: 4 }).map((_, i) => (
@@ -431,51 +482,99 @@ export default function AdminApiSupervisionPage() {
           ))}
         </div>
       ) : (
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-          <StatCard
-            title="Appels API (24 h)"
-            value={kpis?.calls24h ?? 0}
-            explanation={`${kpis?.testCalls24h ?? 0} en Sandbox · ${kpis?.liveCalls24h ?? 0} en Production (latence moy. ${kpis?.avgLatencyMs24h ?? 0} ms)`}
-            icon={<Activity className="w-4 h-4" />}
-          />
-          <StatCard
-            title="Taux d'erreurs 4xx / 5xx"
-            value={`${kpis?.errorRate24h ?? 0}%`}
-            explanation={`${kpis?.errors24h ?? 0} requête(s) en erreur HTTP >= 400 sur les dernières 24 heures`}
-            variant={(kpis?.errorRate24h ?? 0) > 15 ? "warning" : "default"}
-            icon={<AlertCircle className="w-4 h-4" />}
-          />
-          <StatCard
-            title="Clés API & Partenaires"
-            value={`${(kpis?.activeTestKeys ?? 0) + (kpis?.activeLiveKeys ?? 0)} / ${kpis?.partnerAppsTotal ?? 0}`}
-            explanation={`${kpis?.activeTestKeys ?? 0} clés test, ${kpis?.activeLiveKeys ?? 0} clés live actives · ${kpis?.partnerAppsVerified ?? 0} SaaS vérifié(s)`}
-            icon={<KeyRound className="w-4 h-4" />}
-          />
-          <StatCard
-            title="Webhooks à surveiller"
-            value={kpis?.failingWebhooksCount ?? 0}
-            explanation="Livraisons en attente de retry ou abandonnées (dead_letter)"
-            variant={(kpis?.failingWebhooksCount ?? 0) > 0 ? "warning" : "default"}
-            icon={<Webhook className="w-4 h-4" />}
-          />
+        <div className="space-y-4">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+            <StatCard
+              title="Demandes en attente"
+              value={billing?.kpis.pending_requests ?? 0}
+              explanation="Entreprises qui demandent l'ouverture du Mode Reel (Production)"
+              variant={(billing?.kpis.pending_requests ?? 0) > 0 ? "warning" : "default"}
+              icon={<ShieldCheck className="w-4 h-4" />}
+            />
+            <StatCard
+              title="Preuves a verifier"
+              value={billing?.kpis.pending_payments ?? 0}
+              explanation="Justificatifs Mobile Money ou virement en attente de validation"
+              variant={(billing?.kpis.pending_payments ?? 0) > 0 ? "warning" : "default"}
+              icon={<KeyRound className="w-4 h-4" />}
+            />
+            <StatCard
+              title="Clients API actifs"
+              value={billing?.kpis.active_clients ?? 0}
+              explanation="Dossiers autorises en essai, actifs, en grace ou en verif paiement"
+              icon={<Activity className="w-4 h-4" />}
+            />
+            <StatCard
+              title="Revenu attendu du mois"
+              value={formatXofAdmin(billing?.kpis.expected_monthly_revenue_xof ?? 0)}
+              explanation={`Forfaits + ${billing?.kpis.overage_invoices_month ?? 0} facture(s) en depassement sur ${billing?.billing_month ?? ""}`}
+              icon={<Webhook className="w-4 h-4" />}
+            />
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+            <StatCard
+              title="Appels API (24 h)"
+              value={kpis?.calls24h ?? 0}
+              explanation={`${kpis?.testCalls24h ?? 0} en Sandbox · ${kpis?.liveCalls24h ?? 0} en Production (latence moy. ${kpis?.avgLatencyMs24h ?? 0} ms)`}
+              icon={<Activity className="w-4 h-4" />}
+            />
+            <StatCard
+              title="Taux d'erreurs 4xx / 5xx"
+              value={`${kpis?.errorRate24h ?? 0}%`}
+              explanation={`${kpis?.errors24h ?? 0} requête(s) en erreur HTTP >= 400 sur les dernières 24 heures`}
+              variant={(kpis?.errorRate24h ?? 0) > 15 ? "warning" : "default"}
+              icon={<AlertCircle className="w-4 h-4" />}
+            />
+            <StatCard
+              title="Clés API & Partenaires"
+              value={`${(kpis?.activeTestKeys ?? 0) + (kpis?.activeLiveKeys ?? 0)} / ${kpis?.partnerAppsTotal ?? 0}`}
+              explanation={`${kpis?.activeTestKeys ?? 0} clés test, ${kpis?.activeLiveKeys ?? 0} clés live actives · ${kpis?.partnerAppsVerified ?? 0} SaaS vérifié(s)`}
+              icon={<KeyRound className="w-4 h-4" />}
+            />
+            <StatCard
+              title="Webhooks à surveiller"
+              value={kpis?.failingWebhooksCount ?? 0}
+              explanation="Livraisons en attente de retry ou abandonnées (dead_letter)"
+              variant={(kpis?.failingWebhooksCount ?? 0) > 0 ? "warning" : "default"}
+              icon={<Webhook className="w-4 h-4" />}
+            />
+          </div>
         </div>
       )}
 
       {/* Onglets */}
-      <div className="border-b border-border flex flex-wrap gap-2 text-xs font-medium">
+      <div className="border-b border-border flex flex-wrap gap-1.5 text-xs font-medium">
         {(
           [
-            { id: "logs", label: `Journal des appels (${data?.callLogs.length ?? 0})` },
-            { id: "partners", label: `Partenaires SaaS (${data?.partnerApps.length ?? 0})` },
-            { id: "keys", label: `Clés API clients (${data?.apiKeys.length ?? 0})` },
+            {
+              id: "requests",
+              label: `Demandes (${billing?.kpis.pending_requests ?? 0})`,
+            },
+            {
+              id: "clients",
+              label: `Clients API (${billing?.clients.length ?? 0})`,
+            },
+            {
+              id: "payments",
+              label: `Preuves de paiement (${billing?.kpis.pending_payments ?? 0})`,
+            },
+            {
+              id: "statements",
+              label: "Releves mensuels",
+            },
+            { id: "logs", label: `Activite API (${data?.callLogs.length ?? 0})` },
+            { id: "partners", label: `Partenaires (${data?.partnerApps.length ?? 0})` },
+            { id: "keys", label: `Cles API (${data?.apiKeys.length ?? 0})` },
             { id: "webhooks", label: `Webhooks (${data?.webhookDeliveries.length ?? 0})` },
+            { id: "payment_config", label: "Coordonnees paiement" },
           ] as Array<{ id: ActiveTab; label: string }>
         ).map((tab) => (
           <button
             key={tab.id}
             type="button"
             onClick={() => setActiveTab(tab.id)}
-            className={`min-h-[44px] px-4 rounded-t-lg transition-colors ${
+            className={`min-h-[44px] px-3.5 rounded-t-lg transition-colors cursor-pointer ${
               activeTab === tab.id
                 ? "bg-primary/20 text-ink font-semibold"
                 : "text-muted hover:text-ink hover:bg-background-secondary"
@@ -485,6 +584,97 @@ export default function AdminApiSupervisionPage() {
           </button>
         ))}
       </div>
+
+      {/* Onglet Demandes d'acces */}
+      {activeTab === "requests" && (
+        <ApiRequestsTable
+          requests={billing?.requests ?? []}
+          onApprove={(row) =>
+            setDecisionState({ mode: "approve_request", requestRow: row })
+          }
+          onReject={(row) =>
+            setDecisionState({ mode: "reject_request", requestRow: row })
+          }
+        />
+      )}
+
+      {/* Onglet Clients API */}
+      {activeTab === "clients" && (
+        <ApiClientsTable
+          clients={billing?.clients ?? []}
+          onInspectClient={(row) => setInspectedClient(row)}
+          onEditContract={(row) =>
+            setDecisionState({ mode: "edit_subscription", subscriptionRow: row })
+          }
+          onRevokeProduction={(row) =>
+            setConfirmState({
+              title: `Revoquer l'acces Production : ${row.company.name}`,
+              description:
+                "Toutes les cles Production (clw_live_) et jetons partenaires de cette entreprise seront revoques immediatement.",
+              confirmLabel: "Revoquer l'acces Production",
+              isDestructive: true,
+              endpoint: `/api/admin/api-billing/subscriptions/${row.company_id}`,
+              method: "PATCH",
+              payload: { action: "revoke_production" },
+            })
+          }
+          onReinstateProduction={(row) =>
+            setConfirmState({
+              title: `Reautoriser l'acces Production : ${row.company.name}`,
+              description:
+                "L'entreprise pourra de nouveau emettre et utiliser ses cles Production selon son contrat.",
+              confirmLabel: "Autoriser la Production",
+              isDestructive: false,
+              endpoint: `/api/admin/api-billing/subscriptions/${row.company_id}`,
+              method: "PATCH",
+              payload: { action: "reinstate_production" },
+            })
+          }
+          onToggleSandboxBlock={(row) =>
+            setConfirmState({
+              title: row.sandbox_blocked
+                ? `Debloquer le Sandbox : ${row.company.name}`
+                : `Bloquer le Sandbox : ${row.company.name}`,
+              description: row.sandbox_blocked
+                ? "Le client pourra de nouveau effectuer des tests Sandbox gratuits."
+                : "Les appels avec une cle Sandbox seront rejetes avec le code API_SANDBOX_BLOCKED.",
+              confirmLabel: row.sandbox_blocked ? "Debloquer" : "Bloquer le Sandbox",
+              isDestructive: !row.sandbox_blocked,
+              endpoint: `/api/admin/api-billing/subscriptions/${row.company_id}`,
+              method: "PATCH",
+              payload: {
+                action: row.sandbox_blocked ? "unblock_sandbox" : "block_sandbox",
+              },
+            })
+          }
+        />
+      )}
+
+      {/* Onglet Preuves de paiement */}
+      {activeTab === "payments" && (
+        <ApiPaymentsTable
+          payments={billing?.payments ?? []}
+          onUpdated={() => void loadData()}
+        />
+      )}
+
+      {/* Onglet Releves mensuels Option A / B */}
+      {activeTab === "statements" && billing && (
+        <ApiStatementsTable
+          billingMonth={billingMonth}
+          onMonthChange={(m) => setBillingMonth(m)}
+          partnerStatements={billing.statements.partner_consolidated}
+          directStatements={billing.statements.direct_establishments}
+        />
+      )}
+
+      {/* Onglet Coordonnees officielles de paiement */}
+      {activeTab === "payment_config" && billing && (
+        <ApiPaymentConfigForm
+          config={billing.payment_config}
+          onSaved={() => void loadData()}
+        />
+      )}
 
       {/* Onglet 1 : Journal d'appels API */}
       {activeTab === "logs" && (
@@ -1028,6 +1218,61 @@ export default function AdminApiSupervisionPage() {
         requireReason={true}
         onConfirm={handleConfirmAction}
         onCancel={() => setConfirmState(null)}
+      />
+
+      {/* Dialogue decision / edition contrat API */}
+      <ApiDecisionDialog
+        open={Boolean(decisionState)}
+        onOpenChange={(o) => !o && setDecisionState(null)}
+        mode={decisionState?.mode ?? "approve_request"}
+        requestRow={decisionState?.requestRow}
+        subscriptionRow={decisionState?.subscriptionRow}
+        partners={billing?.partners ?? []}
+        onCompleted={() => void loadData()}
+      />
+
+      {/* Tiroir fiche technique & actions client API */}
+      <ApiClientDetailDrawer
+        client={inspectedClient}
+        onClose={() => setInspectedClient(null)}
+        apiKeys={data?.apiKeys ?? []}
+        callLogs={data?.callLogs ?? []}
+        webhookDeliveries={data?.webhookDeliveries ?? []}
+        onEditContract={(row) => {
+          setInspectedClient(null);
+          setDecisionState({ mode: "edit_subscription", subscriptionRow: row });
+        }}
+        onQuickAction={(companyId, quickAction) => {
+          setInspectedClient(null);
+          const labels = {
+            extend_trial: "Prolonger l'essai gratuit de 7 jours",
+            waive_payment: "Exonerer le client (0 FCFA, actif 12 mois)",
+            block_sandbox: "Bloquer l'acces Sandbox (abus)",
+            unblock_sandbox: "Debloquer l'acces Sandbox",
+          };
+          setConfirmState({
+            title: labels[quickAction],
+            description: "Cette action sera appliquee immediatement et enregistree dans l'audit.",
+            confirmLabel: "Confirmer",
+            isDestructive: quickAction === "block_sandbox",
+            endpoint: `/api/admin/api-billing/subscriptions/${companyId}`,
+            method: "PATCH",
+            payload: { action: quickAction },
+          });
+        }}
+        onRevokeProduction={(row) => {
+          setInspectedClient(null);
+          setConfirmState({
+            title: `Revoquer l'acces Production : ${row.company.name}`,
+            description:
+              "Toutes les cles Production (clw_live_) et jetons partenaires de cette entreprise seront revoques immediatement.",
+            confirmLabel: "Revoquer l'acces Production",
+            isDestructive: true,
+            endpoint: `/api/admin/api-billing/subscriptions/${row.company_id}`,
+            method: "PATCH",
+            payload: { action: "revoke_production" },
+          });
+        }}
       />
     </div>
   );

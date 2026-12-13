@@ -68,6 +68,11 @@ const GLOSSARY_ITEMS = [
     plain:
       "Retenue fiscale beninoise calculee sur certaines prestations B2B : 1 % si votre client a un IFU valide a 13 chiffres (rate_1), 5 % s'il n'en a pas (rate_5), ou 0 % si non applicable (none).",
   },
+  {
+    term: "OpenAPI 3.1 (Fichier JSON)",
+    plain:
+      "Le plan complet de toutes les routes de l'API Ceilow dans un seul fichier. Un developpeur l'importe en 1 clic dans Postman ou Insomnia pour tester l'API sans rien taper a la main, ou pour generer automatiquement le code client.",
+  },
 ];
 
 const ERROR_TROUBLESHOOTING = [
@@ -82,6 +87,24 @@ const ERROR_TROUBLESHOOTING = [
     code: "FORBIDDEN_SCOPE",
     cause: "Votre cle n'a pas la permission requise (ex: cle read_only utilisee pour creer une facture).",
     fix: "Creez une cle avec le profil pos ou erp_full, ou ajoutez le scope manquant.",
+  },
+  {
+    status: "403",
+    code: "API_PRODUCTION_NOT_APPROVED",
+    cause: "L'acces au Mode Reel (Production) n'a pas encore ete autorise ou a ete revoque par Ceilow.",
+    fix: "Ouvrez Parametres > Integrations pour envoyer votre demande d'activation Production ou consulter le motif.",
+  },
+  {
+    status: "403",
+    code: "API_SUBSCRIPTION_SUSPENDED",
+    cause: "L'essai de 7 jours ou la periode payee est expiree apres les 3 jours de grace. Note : la lecture des factures deja certifiees (GET) reste autorisee.",
+    fix: "Deposez votre justificatif de paiement dans Parametres > Integrations pour reactiver l'emission en Production.",
+  },
+  {
+    status: "403",
+    code: "API_SANDBOX_BLOCKED",
+    cause: "Le Mode Test (Sandbox) a ete temporairement bloque suite a un usage anormal.",
+    fix: "Contactez le support Ceilow pour verifier votre script et reactiver le Sandbox.",
   },
   {
     status: "403",
@@ -121,9 +144,9 @@ const ERROR_TROUBLESHOOTING = [
   },
   {
     status: "429",
-    code: "SANDBOX_DAILY_QUOTA_EXCEEDED",
-    cause: "Plafond de 500 factures par jour atteint dans votre espace Sandbox.",
-    fix: "Reinitialisez votre Sandbox dans Parametres > Integrations ou passez sur une cle Production.",
+    code: "SANDBOX_DAILY_LIMIT_REACHED",
+    cause: "Plafond journalier de factures simulees atteint dans votre espace Sandbox (500 par jour par defaut).",
+    fix: "Attendez le lendemain (heure du Benin), reinitialisez votre Sandbox ou demandez un relevement temporaire au support.",
   },
 ];
 
@@ -190,13 +213,13 @@ export default function DevelopersPage() {
                 <ArrowRight className="h-4 w-4" aria-hidden="true" />
               </Link>
               <a
-                href="/api/v1/openapi.json"
-                target="_blank"
-                rel="noopener noreferrer"
+                href="/api/v1/openapi.json?download=1"
+                download="ceilow-api-v1-openapi.json"
+                title="Fichier JSON standard a importer en 1 clic dans Postman, Insomnia ou Swagger pour tester toutes les routes API."
                 className="min-h-[44px] px-5 inline-flex items-center gap-2 rounded border border-border bg-background text-ink font-semibold text-sm hover:bg-background-secondary transition-colors"
               >
                 <FileJson className="h-4 w-4" aria-hidden="true" />
-                <span>Telecharger OpenAPI 3.1 (JSON)</span>
+                <span>Telecharger pour Postman (OpenAPI)</span>
               </a>
             </div>
           </div>
@@ -335,7 +358,7 @@ export default function DevelopersPage() {
                   <li>Accessible des la creation de votre compte Ceilow, sans jeton DGI requis.</li>
                   <li>Toutes les donnees vivent dans un dossier copie totalement separe de votre comptabilite reelle.</li>
                   <li>Genere des factures PDF et QR Codes avec la mention <strong className="text-ink">SIMULATION, SANS VALEUR FISCALE</strong>.</li>
-                  <li>Limites : 120 requetes/minute et 500 factures/jour (reinitialisable en 1 clic dans Parametres).</li>
+                  <li>Limites : 120 requetes/minute et 500 factures simulees/jour par defaut (0 FCFA, sans limite de duree).</li>
                 </ul>
               </div>
 
@@ -349,9 +372,12 @@ export default function DevelopersPage() {
                   </span>
                 </div>
                 <p className="text-xs text-muted leading-relaxed">
-                  Pour debloquer l&apos;onglet <strong className="text-ink">Production (Live)</strong> et creer une cle <code className="font-mono text-ink">clw_live_...</code> dans Parametres &gt; Integrations, 2 conditions suffisent :
+                  La facturation API Production est distincte de l&apos;abonnement comptable Ceilow (13 000 FCFA/mois ou 130 000 FCFA/an par defaut pour 5 000 factures incluses, puis 3 FCFA/facture sans aucune coupure de caisse). Pour activer <code className="font-mono text-ink">clw_live_...</code> dans Parametres &gt; Integrations :
                 </p>
                 <ol className="space-y-2 text-xs text-ink list-decimal list-inside">
+                  <li>
+                    <strong>Demande d&apos;acces Production approuvee</strong> depuis Parametres &gt; Integrations (essai gratuit de 7 jours unique par IFU a la premiere cle reelle).
+                  </li>
                   <li>
                     <strong>IFU valide (13 chiffres)</strong> renseigne dans la fiche de l&apos;entreprise (Parametres &gt; Entreprise).
                   </li>

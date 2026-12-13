@@ -378,7 +378,7 @@ export function SandboxVisualTester() {
                       variant="outline"
                       size="sm"
                       onClick={handleCopyQrRaw}
-                      className="min-h-[36px] text-xs"
+                      className="min-h-[44px] text-xs"
                     >
                       {copiedQr ? (
                         <>
@@ -434,7 +434,7 @@ export function SandboxVisualTester() {
                   <button
                     type="button"
                     onClick={() => setFormatTab("ticket")}
-                    className={`min-h-[38px] inline-flex items-center gap-1.5 rounded-md px-3 text-xs font-medium transition-colors ${
+                    className={`min-h-[44px] inline-flex items-center gap-1.5 rounded-md px-3 text-xs font-medium transition-colors ${
                       formatTab === "ticket"
                         ? "bg-primary/20 text-ink font-semibold"
                         : "text-muted hover:text-ink"
@@ -446,7 +446,7 @@ export function SandboxVisualTester() {
                   <button
                     type="button"
                     onClick={() => setFormatTab("ticket58")}
-                    className={`min-h-[38px] inline-flex items-center gap-1.5 rounded-md px-3 text-xs font-medium transition-colors ${
+                    className={`min-h-[44px] inline-flex items-center gap-1.5 rounded-md px-3 text-xs font-medium transition-colors ${
                       formatTab === "ticket58"
                         ? "bg-primary/20 text-ink font-semibold"
                         : "text-muted hover:text-ink"
@@ -458,7 +458,7 @@ export function SandboxVisualTester() {
                   <button
                     type="button"
                     onClick={() => setFormatTab("a4")}
-                    className={`min-h-[38px] inline-flex items-center gap-1.5 rounded-md px-3 text-xs font-medium transition-colors ${
+                    className={`min-h-[44px] inline-flex items-center gap-1.5 rounded-md px-3 text-xs font-medium transition-colors ${
                       formatTab === "a4"
                         ? "bg-primary/20 text-ink font-semibold"
                         : "text-muted hover:text-ink"

@@ -1297,7 +1297,7 @@ const Integrations = ({ canManage }: { canManage: boolean }) => {
   };
 
   return (
-    <div className="flex flex-col p-4 sm:p-6 gap-5 font-sans tabular-nums">
+    <div className="flex flex-col p-4 sm:p-6 gap-5 font-sans tabular-nums min-w-0">
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 pb-4 border-b border-border">
         <div>
           <h2 className="text-base font-semibold text-ink">Integrations et API Publique Ceilow (v1)</h2>
@@ -1320,7 +1320,7 @@ const Integrations = ({ canManage }: { canManage: boolean }) => {
           Acces restreint : seuls les roles Dirigeant (owner) et Administrateur (admin) peuvent gerer les cles API, les webhooks et les partenaires SaaS.
         </div>
       ) : (
-        <div className="space-y-5">
+        <div className="space-y-5 min-w-0">
           {/* Barre de sous-onglets intuitive et scrollable sur mobile */}
           <div
             role="tablist"

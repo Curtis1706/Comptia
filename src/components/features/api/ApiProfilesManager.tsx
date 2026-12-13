@@ -317,7 +317,7 @@ export function ApiProfilesManager({
                     variant="outline"
                     disabled={busyId === `test:${prof.id}`}
                     onClick={() => handleTestDgi(prof)}
-                    className="min-h-[40px] border-border bg-background text-ink text-xs"
+                    className="min-h-[44px] border-border bg-background text-ink text-xs"
                   >
                     {busyId === `test:${prof.id}` ? (
                       <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" aria-hidden="true" />
@@ -334,7 +334,7 @@ export function ApiProfilesManager({
                       disabled={busyId === `import:${prof.id}`}
                       onClick={() => handleImportWeb(prof)}
                       title="Copier le jeton verifie depuis Parametres > Certification e-MECeF"
-                      className="min-h-[40px] border-border bg-background text-ink text-xs"
+                      className="min-h-[44px] border-border bg-background text-ink text-xs"
                     >
                       {busyId === `import:${prof.id}` ? (
                         <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" aria-hidden="true" />
@@ -353,7 +353,7 @@ export function ApiProfilesManager({
                         setWizardParent(prof);
                         setWizardOpen(true);
                       }}
-                      className="min-h-[40px] border-border bg-background text-ink text-xs"
+                      className="min-h-[44px] border-border bg-background text-ink text-xs"
                     >
                       <Plus className="mr-1 h-3.5 w-3.5" aria-hidden="true" />
                       Ajouter filiale
@@ -364,7 +364,7 @@ export function ApiProfilesManager({
                     <Button
                       type="button"
                       onClick={() => setPayTarget(prof)}
-                      className="min-h-[40px] bg-primary text-ink hover:bg-primary/90 text-xs font-semibold"
+                      className="min-h-[44px] bg-primary text-ink hover:bg-primary/90 text-xs font-semibold"
                     >
                       <CreditCard className="mr-1.5 h-3.5 w-3.5" aria-hidden="true" />
                       Payer / Activer
@@ -376,7 +376,7 @@ export function ApiProfilesManager({
                       type="button"
                       variant="outline"
                       onClick={() => onCreateKeyForProfile(prof.id)}
-                      className="min-h-[40px] border-border bg-background text-ink text-xs font-semibold"
+                      className="min-h-[44px] border-border bg-background text-ink text-xs font-semibold"
                     >
                       <KeyRound className="mr-1.5 h-3.5 w-3.5" aria-hidden="true" />
                       Nouvelle cle
@@ -387,7 +387,7 @@ export function ApiProfilesManager({
                     type="button"
                     onClick={() => setDeleteTarget(prof)}
                     aria-label={`Supprimer ${prof.branch_name || prof.name}`}
-                    className="ml-auto min-h-[40px] min-w-[40px] inline-flex items-center justify-center rounded border border-border text-muted hover:text-destructive-deep cursor-pointer"
+                    className="ml-auto min-h-[44px] min-w-[44px] inline-flex items-center justify-center rounded border border-border text-muted hover:text-destructive-deep cursor-pointer"
                   >
                     <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
                   </button>

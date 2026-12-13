@@ -293,13 +293,13 @@ export function ApiAccessPanel({
             )}
           </div>
 
-          <div className="flex flex-wrap gap-2">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
             {onGoToTester && (
               <Button
                 type="button"
                 disabled={sandbox.blocked}
                 onClick={onGoToTester}
-                className="min-h-[44px] flex-1 bg-primary text-ink hover:bg-primary/90 text-xs font-semibold"
+                className="min-h-[44px] w-full bg-primary text-ink hover:bg-primary/90 text-xs font-semibold"
               >
                 <Sparkles className="mr-1.5 h-4 w-4" aria-hidden="true" />
                 Simuler un ticket
@@ -310,7 +310,7 @@ export function ApiAccessPanel({
               variant="outline"
               disabled={sandbox.blocked}
               onClick={handleGoToKeys}
-              className="min-h-[44px] flex-1 border-border bg-background text-ink hover:bg-background-secondary text-xs font-semibold"
+              className="min-h-[44px] w-full border-border bg-background text-ink hover:bg-background-secondary text-xs font-semibold"
             >
               <KeyRound className="mr-1.5 h-4 w-4" aria-hidden="true" />
               Gerer mes cles
@@ -321,14 +321,17 @@ export function ApiAccessPanel({
               disabled={sandbox.blocked || resetting}
               onClick={() => setResetOpen(true)}
               title="Vider les factures et compteurs Sandbox sans toucher aux donnees reelles"
-              className="min-h-[44px] border-border bg-background text-muted hover:text-ink hover:bg-background-secondary text-xs"
+              className={cn(
+                "min-h-[44px] w-full border-border bg-background text-muted hover:text-ink hover:bg-background-secondary text-xs",
+                onGoToTester && "sm:col-span-2"
+              )}
             >
               {resetting ? (
                 <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
               ) : (
                 <RotateCcw className="h-4 w-4" aria-hidden="true" />
               )}
-              <span className="ml-1.5">Reinitialiser</span>
+              <span className="ml-1.5">Reinitialiser le Sandbox</span>
             </Button>
           </div>
         </section>

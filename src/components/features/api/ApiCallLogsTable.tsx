@@ -524,7 +524,7 @@ export function ApiCallLogsTable() {
                           type="button"
                           variant="outline"
                           onClick={() => void handleCopyRequestId(log.request_id)}
-                          className="min-h-[36px] text-[11px] px-2.5"
+                          className="min-h-[44px] text-[11px] px-2.5"
                         >
                           {copiedId === log.request_id ? (
                             <>
@@ -597,7 +597,7 @@ export function ApiCallLogsTable() {
                               setExpandedId(isExpanded ? null : log.id);
                             }}
                             aria-label={isExpanded ? "Replier les details" : "Deplier les details"}
-                            className="min-h-[40px] min-w-[40px] inline-flex items-center justify-center text-muted hover:text-ink cursor-pointer"
+                            className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center text-muted hover:text-ink cursor-pointer"
                           >
                             {isExpanded ? (
                               <ChevronDown className="h-4 w-4" aria-hidden="true" />
@@ -675,7 +675,7 @@ export function ApiCallLogsTable() {
                                   e.stopPropagation();
                                   void handleCopyRequestId(log.request_id);
                                 }}
-                                className="min-h-[36px] text-xs px-3"
+                                className="min-h-[44px] text-xs px-3"
                               >
                                 {copiedId === log.request_id ? (
                                   <>
@@ -724,7 +724,7 @@ export function ApiCallLogsTable() {
                   setLimit(Number(e.target.value));
                   setPage(1);
                 }}
-                className="min-h-[40px] rounded border border-border bg-background px-2.5 text-xs text-ink"
+                className="min-h-[44px] rounded border border-border bg-background px-2.5 text-xs text-ink"
               >
                 <option value={10}>10 / page</option>
                 <option value={20}>20 / page</option>

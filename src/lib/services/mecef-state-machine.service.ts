@@ -13,6 +13,8 @@ import {
   postInvoice,
   renderMecefQrDataUrl,
   resolveCompanyMecefConfig,
+  resolveFiscalProfileMecefConfig,
+  verifyDgiTokenAgainstIfu,
   type MecefSecurityElements,
 } from "@/lib/mecef";
 import { ApiV1DomainError } from "@/lib/api-v1-auth";
@@ -20,7 +22,10 @@ import { logger } from "@/lib/observability/logger";
 import { AccountingService } from "@/lib/services/accounting.service";
 import { PdfService } from "@/lib/services/pdf.service";
 import { enqueueWebhookEvent } from "@/lib/services/webhook-outbox.service";
-import { recordCertifiedApiInvoice } from "@/lib/services/api-usage.service";
+import {
+  recordCertifiedApiInvoice,
+  recordProfileCertifiedInvoice,
+} from "@/lib/services/api-usage.service";
 import { sendMecefAlertEmail } from "@/lib/email";
 
 const SYNC_BUDGET_MS = 15_000;
@@ -75,6 +80,34 @@ export class MecefStateMachineService {
         getPaymentTypes(companyId, config).catch(() => null),
       ]);
 
+      const detectedIfu = String(status?.ifu || "")
+        .trim()
+        .replace(/\s+/g, "");
+      const expectedIfu = String(config.ifu || "")
+        .trim()
+        .replace(/\s+/g, "");
+      if (
+        config.mode === "production" &&
+        detectedIfu &&
+        expectedIfu &&
+        detectedIfu !== expectedIfu
+      ) {
+        const mismatchErr = await verifyDgiTokenAgainstIfu({
+          token: config.token,
+          mode: "production",
+          expectedIfu,
+          companyId,
+        }).catch((e) => e);
+        throw new ApiV1DomainError(
+          mismatchErr?.message ||
+            `Discordance IFU : le jeton correspond a l'IFU ${detectedIfu} au lieu de ${expectedIfu}.`,
+          "MECEF_IFU_MISMATCH",
+          422,
+          undefined,
+          mismatchErr?.details
+        );
+      }
+
       const detectedNim =
         status?.nim ||
         status?.emcfList?.[0]?.nim ||
@@ -128,6 +161,7 @@ export class MecefStateMachineService {
         lines: true,
         client: true,
         company: true,
+        fiscal_profile: true,
         created_by_user: true,
       },
     });
@@ -149,10 +183,16 @@ export class MecefStateMachineService {
     // Verification configuration AVANT de marquer en cours
     let config;
     try {
-      config = await resolveCompanyMecefConfig(params.companyId, {
-        requireCompanyToken:
-          params.requireCompanyTokenInLive && !invoice.company.is_sandbox_tenant,
-      });
+      const requireToken =
+        params.requireCompanyTokenInLive && !invoice.company.is_sandbox_tenant;
+      config =
+        invoice.fiscal_profile_id && !invoice.company.is_sandbox_tenant
+          ? await resolveFiscalProfileMecefConfig(invoice.fiscal_profile_id, {
+              requireCompanyToken: requireToken,
+            })
+          : await resolveCompanyMecefConfig(params.companyId, {
+              requireCompanyToken: requireToken,
+            });
     } catch (err: any) {
       throw new ApiV1DomainError(
         err.message || "Configuration e-MECeF manquante",
@@ -196,7 +236,7 @@ export class MecefStateMachineService {
         security = await generateSimulatedSecurityElements({
           invoice,
           nim: config.nim || "TS01000001",
-          ifu: invoice.company.ifu || config.ifu,
+          ifu: invoice.fiscal_profile?.ifu || invoice.company.ifu || config.ifu,
           verificationUrl: config.verificationUrl,
           sequenceNumber: Math.max(1, invoice.mecef_attempts),
         });
@@ -319,6 +359,7 @@ export class MecefStateMachineService {
         return {
           codeMECeFDGI: details.codeMECeFDGI,
           qrCode: qr,
+          qrCodeRaw: typeof details.qrCode === "string" ? details.qrCode : undefined,
           nim: details.nim || config.nim,
           counters: details.counters || "",
           dateTime: details.dateTime || new Date().toISOString(),
@@ -369,6 +410,7 @@ export class MecefStateMachineService {
     return {
       codeMECeFDGI: confirmData.codeMECeFDGI,
       qrCode: qrCodeDataUrl,
+      qrCodeRaw: typeof confirmData.qrCode === "string" ? confirmData.qrCode : undefined,
       nim: confirmData.nim || config.nim,
       counters: confirmData.counters,
       dateTime: confirmData.dateTime,
@@ -401,23 +443,26 @@ export class MecefStateMachineService {
           mecef_uid: params.security.uid || params.invoice.mecef_uid,
           mecef_dgi_code: params.security.codeMECeFDGI,
           mecef_qr_code: params.security.qrCode,
+          mecef_qr_raw: params.security.qrCodeRaw || null,
           mecef_nim: params.security.nim,
           mecef_counters: params.security.counters,
           mecef_datetime: parseMecefDateTime(params.security.dateTime),
           mecef_confirmed_at: now,
           mecef_last_error: null,
         },
-        include: { lines: true, client: true, payments: true },
+        include: { lines: true, client: true, payments: true, fiscal_profile: true },
       });
 
-      await AccountingService.ensureSalesEntryValidatedOnConfirm(tx, {
-        companyId: params.companyId,
-        environment: params.environment,
-        invoice: upd,
-        userId: upd.created_by,
-        apiKeyId: upd.api_key_id,
-        partnerAppId: upd.partner_app_id,
-      });
+      if (upd.is_web_accounting_synced !== false) {
+        await AccountingService.ensureSalesEntryValidatedOnConfirm(tx, {
+          companyId: params.companyId,
+          environment: params.environment,
+          invoice: upd,
+          userId: upd.created_by,
+          apiKeyId: upd.api_key_id,
+          partnerAppId: upd.partner_app_id,
+        });
+      }
 
       await enqueueWebhookEvent(tx, {
         companyId: params.companyId,
@@ -443,12 +488,19 @@ export class MecefStateMachineService {
       return upd;
     });
 
-    // Comptabilisation mensuelle API Production (jamais bloquante)
+    // Comptabilisation mensuelle API Production (entreprise + profil fiscal, jamais bloquante)
     if (
       params.environment === "live" &&
       (updatedInvoice.api_key_id || updatedInvoice.partner_app_id)
     ) {
       void recordCertifiedApiInvoice(params.companyId, now);
+      if (updatedInvoice.fiscal_profile_id) {
+        void recordProfileCertifiedInvoice(
+          updatedInvoice.fiscal_profile_id,
+          params.companyId,
+          now
+        );
+      }
     }
 
     // Archivage PDF immuable hors transaction SQL longue
@@ -463,7 +515,13 @@ export class MecefStateMachineService {
 
     return prisma.invoice.findUnique({
       where: { id: updatedInvoice.id },
-      include: { lines: true, client: true, payments: true },
+      include: {
+        lines: true,
+        client: true,
+        payments: true,
+        company: true,
+        fiscal_profile: true,
+      },
     });
   }
 

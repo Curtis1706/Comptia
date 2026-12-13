@@ -236,6 +236,124 @@ export function computeEffectiveBillingState(
   };
 }
 
+export type ProfileBillingInput = {
+  id: string;
+  name: string;
+  branch_name: string | null;
+  is_active: boolean;
+  revoked_at: Date | null;
+  revoked_reason: string | null;
+  billing_status: ApiBillingStatus;
+  trial_ends_at: Date | null;
+  grace_ends_at: Date | null;
+  current_period_end: Date | null;
+  monthly_fee_xof: Prisma.Decimal | number;
+  annual_fee_xof: Prisma.Decimal | number;
+};
+
+export function computeProfileBillingState(
+  profile: ProfileBillingInput,
+  now = new Date()
+): EffectiveBillingState {
+  if (profile.revoked_at || !profile.is_active) {
+    return {
+      effectiveStatus: "suspended",
+      graceEndsAt: profile.grace_ends_at,
+      isSuspended: true,
+      daysRemaining: 0,
+    };
+  }
+  return computeEffectiveBillingState(
+    {
+      billing_status: profile.billing_status,
+      trial_ends_at: profile.trial_ends_at,
+      grace_ends_at: profile.grace_ends_at,
+      current_period_end: profile.current_period_end,
+      monthly_fee_xof: profile.monthly_fee_xof as Prisma.Decimal,
+      annual_fee_xof: profile.annual_fee_xof as Prisma.Decimal,
+    },
+    now
+  );
+}
+
+export type ProfileProductionAccessCheck =
+  | {
+      allowed: true;
+      profile: ProfileBillingInput & { owner_company_id: string; ifu: string };
+      effective: EffectiveBillingState;
+    }
+  | {
+      allowed: false;
+      code: ApiV1ErrorCode;
+      status: number;
+      message: string;
+    };
+
+/**
+ * Controle l'acces Production d'un etablissement ou d'une filiale specifique (FR-012).
+ * Les routes de lecture/PDF sur factures certifiees restent accessibles sauf revocation ciblee.
+ */
+export async function assertProfileProductionAllowed(
+  fiscalProfileId: string,
+  options?: { isCertifiedInvoiceRead?: boolean }
+): Promise<ProfileProductionAccessCheck> {
+  const profile = await prisma.apiFiscalProfile.findUnique({
+    where: { id: fiscalProfileId },
+    select: {
+      id: true,
+      owner_company_id: true,
+      name: true,
+      branch_name: true,
+      ifu: true,
+      is_active: true,
+      revoked_at: true,
+      revoked_reason: true,
+      billing_status: true,
+      trial_ends_at: true,
+      grace_ends_at: true,
+      current_period_end: true,
+      monthly_fee_xof: true,
+      annual_fee_xof: true,
+    },
+  });
+
+  if (!profile) {
+    return {
+      allowed: false,
+      code: "API_PROFILE_REVOKED",
+      status: 403,
+      message: "Ce profil fiscal ou cette filiale n'existe plus ou a ete desactive.",
+    };
+  }
+
+  if (profile.revoked_at || !profile.is_active) {
+    return {
+      allowed: false,
+      code: "API_PROFILE_REVOKED",
+      status: 403,
+      message: profile.revoked_reason
+        ? `Acces revoque pour ce profil/filiale : ${profile.revoked_reason}`
+        : "Acces revoque pour ce profil ou cette filiale. Les autres filiales actives ne sont pas affectees.",
+    };
+  }
+
+  const effective = computeProfileBillingState(profile);
+  if (effective.isSuspended && !options?.isCertifiedInvoiceRead) {
+    return {
+      allowed: false,
+      code: "API_PROFILE_SUSPENDED",
+      status: 403,
+      message: `L'acces API de "${profile.branch_name || profile.name}" est suspendu en attente de reglement. Deposez votre justificatif dans Parametres > Integrations.`,
+    };
+  }
+
+  return {
+    allowed: true,
+    profile,
+    effective,
+  };
+}
+
 export type ProductionAccessCheck =
   | {
       allowed: true;

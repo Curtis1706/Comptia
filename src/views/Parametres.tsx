@@ -1270,12 +1270,18 @@ const UsersTable = () => {
 // =============================================================================
 const Integrations = ({ canManage }: { canManage: boolean }) => {
   const [techToolsOpen, setTechToolsOpen] = useState(false);
+  const [preselectedProfileId, setPreselectedProfileId] = useState<string | null>(null);
 
   const openAndScrollToTools = () => {
     setTechToolsOpen(true);
     setTimeout(() => {
       document.getElementById("api-technical-tools")?.scrollIntoView({ behavior: "smooth" });
     }, 60);
+  };
+
+  const handleCreateKeyForProfile = (profileId: string) => {
+    setPreselectedProfileId(profileId);
+    openAndScrollToTools();
   };
 
   return (
@@ -1303,7 +1309,10 @@ const Integrations = ({ canManage }: { canManage: boolean }) => {
         </div>
       ) : (
         <div className="space-y-6">
-          <ApiAccessPanel onOpenTechnicalTools={openAndScrollToTools} />
+          <ApiAccessPanel
+            onOpenTechnicalTools={openAndScrollToTools}
+            onCreateKeyForProfile={handleCreateKeyForProfile}
+          />
 
           <div
             id="api-technical-tools"
@@ -1333,7 +1342,10 @@ const Integrations = ({ canManage }: { canManage: boolean }) => {
             {techToolsOpen && (
               <div className="p-4 sm:p-5 space-y-8 border-t border-border">
                 <SandboxStatusCard />
-                <ApiKeysManager />
+                <ApiKeysManager
+                  preselectedProfileId={preselectedProfileId}
+                  onConsumePreselectedProfile={() => setPreselectedProfileId(null)}
+                />
                 <WebhooksManager />
                 <PartnerLinksManager />
                 <ApiCallLogsTable />

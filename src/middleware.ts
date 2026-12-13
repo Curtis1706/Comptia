@@ -61,6 +61,8 @@ const MAINTENANCE_WHITELIST_PATHS = [
   "/api/health",
   "/health",
   "/api/webhooks",
+  "/public/invoices",
+  "/api/public/invoices",
   "/maintenance",
   "/compte-suspendu",
   "/_next",
@@ -278,6 +280,19 @@ export async function middleware(req: NextRequest) {
       res.headers.set("Access-Control-Allow-Methods", "GET, OPTIONS");
       res.headers.set("Access-Control-Allow-Headers", "Content-Type, X-Request-Id");
     }
+    return res;
+  }
+
+  // =========================================================================
+  // PAGES & PDF PUBLICS TEMPORAIRES (FR-007) : NOINDEX, NO-STORE, SANS AUTH
+  // =========================================================================
+  if (
+    pathname.startsWith("/public/invoices/") ||
+    pathname.startsWith("/api/public/invoices/")
+  ) {
+    const res = NextResponse.next();
+    res.headers.set("X-Robots-Tag", "noindex, nofollow");
+    res.headers.set("Cache-Control", "private, no-store, max-age=0");
     return res;
   }
 

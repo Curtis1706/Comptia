@@ -31,6 +31,7 @@ import { ApiPaymentsTable } from "@/components/admin/api/ApiPaymentsTable";
 import { ApiPaymentConfigForm } from "@/components/admin/api/ApiPaymentConfigForm";
 import { ApiStatementsTable } from "@/components/admin/api/ApiStatementsTable";
 import { ApiClientDetailDrawer } from "@/components/admin/api/ApiClientDetailDrawer";
+import { ApiProfilesAdminTable } from "@/components/admin/api/ApiProfilesAdminTable";
 import {
   formatXofAdmin,
   type AdminApiBillingPayload,
@@ -121,6 +122,7 @@ interface SupervisionPayload {
 type ActiveTab =
   | "requests"
   | "clients"
+  | "profiles"
   | "payments"
   | "statements"
   | "logs"
@@ -416,7 +418,7 @@ export default function AdminApiSupervisionPage() {
           <div className="flex items-start justify-between gap-3">
             <div>
               <p className="text-xs font-semibold uppercase tracking-wider text-ink">
-                Identifiants OAuth 2.0 générés — {createdPartnerCreds.name}
+                Identifiants OAuth 2.0 générés : {createdPartnerCreds.name}
               </p>
               <p className="text-xs text-muted mt-0.5">
                 Copiez le <code className="font-mono text-ink">client_secret</code> immédiatement : il est chiffré en base et ne sera plus jamais réaffiché.
@@ -556,6 +558,10 @@ export default function AdminApiSupervisionPage() {
               label: `Clients API (${billing?.clients.length ?? 0})`,
             },
             {
+              id: "profiles",
+              label: `Profils & Filiales (${billing?.profiles?.length ?? 0})`,
+            },
+            {
               id: "payments",
               label: `Preuves de paiement (${billing?.kpis.pending_payments ?? 0})`,
             },
@@ -645,6 +651,38 @@ export default function AdminApiSupervisionPage() {
               payload: {
                 action: row.sandbox_blocked ? "unblock_sandbox" : "block_sandbox",
               },
+            })
+          }
+        />
+      )}
+
+      {/* Onglet Profils & Filiales Multi-IFU */}
+      {activeTab === "profiles" && (
+        <ApiProfilesAdminTable
+          profiles={billing?.profiles ?? []}
+          onUpdated={() => void loadData()}
+          onRevokeProfile={(row) =>
+            setConfirmState({
+              title: `Revoquer le profil : ${row.branch_name || row.name}`,
+              description:
+                "Seules les cles clw_live_ rattachees a ce profil/filiale seront revoquees. Les autres etablissements et la comptabilite web du client restent intacts.",
+              confirmLabel: "Revoquer ce profil",
+              isDestructive: true,
+              endpoint: `/api/admin/api-billing/profiles/${row.id}`,
+              method: "PATCH",
+              payload: { action: "revoke" },
+            })
+          }
+          onReactivateProfile={(row) =>
+            setConfirmState({
+              title: `Reactiver le profil : ${row.branch_name || row.name}`,
+              description:
+                "Le profil pourra de nouveau emettre de nouvelles cles Production (les anciennes cles revoquees devront etre regenerees).",
+              confirmLabel: "Reactiver ce profil",
+              isDestructive: false,
+              endpoint: `/api/admin/api-billing/profiles/${row.id}`,
+              method: "PATCH",
+              payload: { action: "reactivate" },
             })
           }
         />

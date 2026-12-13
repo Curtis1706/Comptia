@@ -456,14 +456,20 @@ export const InvoicePDF = ({
 
   const nim =
     invoice.mecef_nim ||
+    invoice.fiscal_profile?.mecef_nim ||
     company?.mecef_nim_configured ||
     (sandboxMode ? "TS01000001" : "En attente");
+  const branchLabel =
+    invoice.branch_name || invoice.fiscal_profile?.branch_name || null;
+  const operatorLabel =
+    invoice.operator_name || invoice.created_by_user?.name || "Operateur";
+  const issuerLogo = invoice.fiscal_profile?.logo_url || company?.logo_url;
   const safeLogoUrl =
-    typeof company?.logo_url === "string" &&
-    (company.logo_url.startsWith("https://") ||
-      company.logo_url.startsWith("http://") ||
-      company.logo_url.startsWith("data:image/"))
-      ? company.logo_url
+    typeof issuerLogo === "string" &&
+    (issuerLogo.startsWith("https://") ||
+      issuerLogo.startsWith("http://") ||
+      issuerLogo.startsWith("data:image/"))
+      ? issuerLogo
       : null;
   const invoiceSeq = invoice.mecef_counters?.split(" ")?.[0]?.replace("/", "-") || "1";
   const invoiceNumFormatted = invoice.reference?.includes("-")
@@ -620,8 +626,12 @@ export const InvoicePDF = ({
                 marginBottom: 2,
               }}
             >
-              {String(company?.name || "ENTREPRISE").toUpperCase()}
+              {String(invoice.fiscal_profile?.name || company?.name || "ENTREPRISE").toUpperCase()}
             </Text>
+            {Boolean(branchLabel) &&
+              branchLabel !== (invoice.fiscal_profile?.name || company?.name) && (
+                <Text style={[tCenter, { fontWeight: "bold" }]}>{branchLabel}</Text>
+              )}
           </View>
 
           {Boolean(company?.ifu) && (
@@ -656,9 +666,7 @@ export const InvoicePDF = ({
           <View style={{ marginTop: 4 }}>
             <View style={styles.ticketRow}>
               <Text style={tLeft}>Vendeur:</Text>
-              <Text style={tRight}>
-                {invoice.created_by_user?.name || "Operateur"}
-              </Text>
+              <Text style={tRight}>{operatorLabel}</Text>
             </View>
             {Boolean(invoice.client?.ifu) && (
               <View style={styles.ticketRow}>
@@ -885,7 +893,15 @@ export const InvoicePDF = ({
         <View style={styles.header}>
           <View style={styles.companyBlock}>
             {Boolean(safeLogoUrl) && <Image src={safeLogoUrl!} style={styles.companyLogo} />}
-            <Text style={styles.companyName}>{company?.name || "ENTREPRISE"}</Text>
+            <Text style={styles.companyName}>
+              {invoice.fiscal_profile?.name || company?.name || "ENTREPRISE"}
+            </Text>
+            {Boolean(branchLabel) &&
+              branchLabel !== (invoice.fiscal_profile?.name || company?.name) && (
+                <Text style={[styles.companyText, { fontWeight: "bold", color: "#332E29" }]}>
+                  Filiale : {branchLabel}
+                </Text>
+              )}
             {Boolean(company?.ifu) && <Text style={styles.companyText}>IFU : {company.ifu}</Text>}
             {Boolean(company?.rccm) && <Text style={styles.companyText}>RCCM : {company.rccm}</Text>}
             {Boolean(company?.address) && (
@@ -904,9 +920,7 @@ export const InvoicePDF = ({
             <Text style={styles.docTitle}>{docTitle}</Text>
             <Text style={styles.docRef}>Reference : {invoiceNumFormatted}</Text>
             <Text style={styles.docSubText}>Date d&apos;emission : {issueDateStr}</Text>
-            <Text style={styles.docSubText}>
-              Vendeur : {invoice.created_by_user?.name || "Operateur"}
-            </Text>
+            <Text style={styles.docSubText}>Vendeur : {operatorLabel}</Text>
             {Boolean(invoice.mecef_original_ref) && (
               <Text style={[styles.docSubText, { fontWeight: "bold", color: "#332E29" }]}>
                 Ref. facture d&apos;origine : {invoice.mecef_original_ref}

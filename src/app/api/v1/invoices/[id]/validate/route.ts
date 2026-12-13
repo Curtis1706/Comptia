@@ -49,6 +49,7 @@ export async function POST(req: Request, context: { params: Promise<{ id: string
             const outcome = await InvoiceService.validateAndNormalize(
               {
                 companyId: ctx.companyId,
+                fiscalProfileId: ctx.fiscalProfileId,
                 environment: ctx.environment,
                 actorType: ctx.actorType,
                 apiKeyId: ctx.apiKeyId,

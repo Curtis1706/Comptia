@@ -8,7 +8,7 @@ export async function GET(req: Request, context: { params: Promise<{ id: string 
     req,
     { requiredScopes: ["invoices:read"], routeName: "/api/v1/invoices/[id]/mecef-logs" },
     async (ctx) => {
-      const logs = await InvoiceService.listMecefLogs(ctx.companyId, id);
+      const logs = await InvoiceService.listMecefLogs(ctx.companyId, id, ctx.fiscalProfileId);
       return apiV1Success(logs, { requestId: ctx.requestId });
     }
   );

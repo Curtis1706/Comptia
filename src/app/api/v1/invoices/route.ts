@@ -29,6 +29,7 @@ export async function GET(req: Request) {
 
       const { items, total } = await InvoiceService.list({
         companyId: ctx.companyId,
+        fiscalProfileId: ctx.fiscalProfileId,
         page,
         limit,
         type,
@@ -100,6 +101,7 @@ export async function POST(req: Request) {
             const res = await InvoiceService.create(
               {
                 companyId: ctx.companyId,
+                fiscalProfileId: ctx.fiscalProfileId,
                 environment: ctx.environment,
                 actorType: ctx.actorType,
                 apiKeyId: ctx.apiKeyId,

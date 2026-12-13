@@ -19,6 +19,7 @@ import { captureError, type CaptureErrorContext } from "@/lib/observability/capt
 import { getOrCreateSandboxCompany } from "@/lib/services/sandbox-provisioner.service";
 import {
   assertProductionAllowed,
+  assertProfileProductionAllowed,
   assertSandboxAllowed,
 } from "@/lib/services/api-access.service";
 import type { ApiScope } from "@/lib/validators/api-v1";
@@ -28,6 +29,7 @@ export interface ApiAuthContext {
   actorKey: string;
   ownerCompanyId: string;
   companyId: string;
+  fiscalProfileId: string | null;
   environment: ApiEnvironment;
   isSandbox: boolean;
   scopes: Set<string>;
@@ -294,8 +296,9 @@ export async function requireApiAuth(
 
   // Controle d'acces et facturation API (Sandbox libre sauf abus, Production verrouillee)
   if (apiKey.environment === "live") {
+    const isReadCertified = isCertifiedInvoiceReadRoute(req);
     const prodCheck = await assertProductionAllowed(apiKey.company_id, {
-      isCertifiedInvoiceRead: isCertifiedInvoiceReadRoute(req),
+      isCertifiedInvoiceRead: isReadCertified,
     });
     if (!prodCheck.allowed) {
       return {
@@ -314,6 +317,30 @@ export async function requireApiAuth(
           request_id: requestId,
         }),
       };
+    }
+
+    if (apiKey.fiscal_profile_id) {
+      const profileCheck = await assertProfileProductionAllowed(apiKey.fiscal_profile_id, {
+        isCertifiedInvoiceRead: isReadCertified,
+      });
+      if (!profileCheck.allowed) {
+        return {
+          ok: false,
+          errorCode: profileCheck.code,
+          status: profileCheck.status,
+          meta: {
+            companyId: apiKey.company_id,
+            environment: apiKey.environment,
+            apiKeyId: apiKey.id,
+          },
+          response: apiV1Error({
+            error: profileCheck.message,
+            error_code: profileCheck.code,
+            status: profileCheck.status,
+            request_id: requestId,
+          }),
+        };
+      }
     }
   } else {
     const sbCheck = await assertSandboxAllowed(apiKey.company_id);
@@ -412,6 +439,7 @@ export async function requireApiAuth(
       actorKey: `key:${apiKey.id}`,
       ownerCompanyId: apiKey.company_id,
       companyId: targetCompanyId,
+      fiscalProfileId: apiKey.environment === "live" ? (apiKey.fiscal_profile_id ?? null) : null,
       environment: apiKey.environment,
       isSandbox: apiKey.environment === "test",
       scopes: scopesSet,
@@ -632,6 +660,7 @@ async function authenticatePartnerToken(
       actorKey: `partner:${accessToken.partner_app_id}:${accessToken.company_id}`,
       ownerCompanyId: accessToken.company_id,
       companyId: effectiveCompanyId,
+      fiscalProfileId: null,
       environment: accessToken.environment,
       isSandbox: accessToken.environment === "test",
       scopes: activeScopes,
@@ -649,18 +678,21 @@ export class ApiV1DomainError extends Error {
   readonly status: number;
   readonly errorCode: ApiV1ErrorCode;
   readonly headers?: Record<string, string>;
+  readonly details?: Record<string, unknown>;
 
   constructor(
     message: string,
     errorCode: ApiV1ErrorCode,
     status = 422,
-    headers?: Record<string, string>
+    headers?: Record<string, string>,
+    details?: Record<string, unknown>
   ) {
     super(message);
     this.name = "ApiV1DomainError";
     this.errorCode = errorCode;
     this.status = status;
     this.headers = headers;
+    this.details = details;
   }
 }
 
@@ -805,6 +837,7 @@ export async function withApiV1Handler(
         error_code: err.errorCode,
         status: err.status,
         request_id: ctx.requestId,
+        details: err.details,
         headers: { ...ctx.rateLimitHeaders, ...err.headers },
       });
     }

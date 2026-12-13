@@ -45,6 +45,10 @@ export async function GET(req: Request) {
         take: 30,
         select: {
           id: true,
+          fiscal_profile_id: true,
+          fiscal_profile: {
+            select: { id: true, name: true, branch_name: true, ifu: true },
+          },
           billing_frequency: true,
           months_covered: true,
           expected_amount_xof: true,
@@ -151,10 +155,59 @@ export async function POST(req: Request) {
       );
     }
 
-    const { expectedAmountXof, monthsCovered } = getSubscriptionExpectedAmount(
-      sub,
-      parsedMeta.data.billing_frequency
-    );
+    const rawProfileId = formData.get("fiscal_profile_id");
+    const fiscalProfileId =
+      typeof rawProfileId === "string" && rawProfileId.trim()
+        ? rawProfileId.trim()
+        : null;
+
+    let targetProfile: {
+      id: string;
+      name: string;
+      branch_name: string | null;
+      ifu: string;
+      monthly_fee_xof: any;
+      annual_fee_xof: any;
+      revoked_at: Date | null;
+      billing_status: any;
+    } | null = null;
+
+    if (fiscalProfileId) {
+      targetProfile = await prisma.apiFiscalProfile.findFirst({
+        where: { id: fiscalProfileId, owner_company_id: companyId },
+        select: {
+          id: true,
+          name: true,
+          branch_name: true,
+          ifu: true,
+          monthly_fee_xof: true,
+          annual_fee_xof: true,
+          revoked_at: true,
+          billing_status: true,
+        },
+      });
+      if (!targetProfile) {
+        return errorResponse("Etablissement ou filiale introuvable", 404);
+      }
+      if (targetProfile.revoked_at) {
+        return errorResponse(
+          "Ce profil a ete revoque par un administrateur. Contactez le support.",
+          403
+        );
+      }
+    }
+
+    const { expectedAmountXof, monthsCovered } = targetProfile
+      ? parsedMeta.data.billing_frequency === "yearly"
+        ? {
+            expectedAmountXof: Math.round(Number(targetProfile.annual_fee_xof)),
+            monthsCovered: 12,
+          }
+        : {
+            expectedAmountXof: Math.round(Number(targetProfile.monthly_fee_xof)),
+            monthsCovered: 1,
+          }
+      : getSubscriptionExpectedAmount(sub, parsedMeta.data.billing_frequency);
 
     const buffer = Buffer.from(await proofFile.arrayBuffer());
     const safeFilename = `${Date.now()}-${crypto.randomUUID().slice(0, 8)}.${ext}`;
@@ -165,15 +218,16 @@ export async function POST(req: Request) {
       proofFile.type
     );
 
-    const [company, created] = await Promise.all([
-      prisma.company.findUnique({
+    const [company, created] = await prisma.$transaction(async (tx) => {
+      const comp = await tx.company.findUnique({
         where: { id: companyId },
         select: { name: true, ifu: true },
-      }),
-      prisma.apiPaymentProof.create({
+      });
+      const proof = await tx.apiPaymentProof.create({
         data: {
           company_id: companyId,
           subscription_id: sub.id,
+          fiscal_profile_id: targetProfile?.id ?? null,
           partner_app_id: sub.partner_app_id,
           submitted_by_user_id: user.id,
           billing_frequency: parsedMeta.data.billing_frequency,
@@ -188,6 +242,7 @@ export async function POST(req: Request) {
         },
         select: {
           id: true,
+          fiscal_profile_id: true,
           billing_frequency: true,
           months_covered: true,
           expected_amount_xof: true,
@@ -196,8 +251,29 @@ export async function POST(req: Request) {
           status: true,
           created_at: true,
         },
-      }),
-    ]);
+      });
+
+      if (targetProfile) {
+        const shouldMoveToReview =
+          targetProfile.billing_status === "not_started" ||
+          targetProfile.billing_status === "suspended" ||
+          targetProfile.billing_status === "grace";
+        await tx.apiFiscalProfile.update({
+          where: { id: targetProfile.id },
+          data: {
+            billing_frequency: parsedMeta.data.billing_frequency,
+            ...(shouldMoveToReview
+              ? {
+                  billing_status: "payment_review",
+                  payment_review_since: new Date(),
+                }
+              : {}),
+          },
+        });
+      }
+
+      return [comp, proof] as const;
+    });
 
     await logAction({
       company_id: companyId,

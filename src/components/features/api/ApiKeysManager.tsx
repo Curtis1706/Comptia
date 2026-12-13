@@ -1,7 +1,8 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
+import type { SerializedApiFiscalProfile } from "@/lib/services/api-fiscal-profile.service";
 import { fetcher } from "@/lib/fetcher";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -64,7 +65,15 @@ const PRESET_LABELS: Record<ApiPreset, { title: string; desc: string }> = {
   },
 };
 
-export function ApiKeysManager() {
+interface ApiKeysManagerProps {
+  preselectedProfileId?: string | null;
+  onConsumePreselectedProfile?: () => void;
+}
+
+export function ApiKeysManager({
+  preselectedProfileId,
+  onConsumePreselectedProfile,
+}: ApiKeysManagerProps = {}) {
   const queryClient = useQueryClient();
   const [envTab, setEnvTab] = useState<"test" | "live">("test");
   const [createOpen, setCreateOpen] = useState(false);
@@ -74,6 +83,7 @@ export function ApiKeysManager() {
   const [copied, setCopied] = useState(false);
 
   const [name, setName] = useState("");
+  const [fiscalProfileId, setFiscalProfileId] = useState<string>("");
   const [preset, setPreset] = useState<ApiPreset>("pos");
   const [customScopes, setCustomScopes] = useState<ApiScope[]>([...API_V1_PRESETS.pos]);
   const [ipAllowlistRaw, setIpAllowlistRaw] = useState("");
@@ -98,11 +108,43 @@ export function ApiKeysManager() {
   const effectiveEnvTab: "test" | "live" = productionApproved ? envTab : "test";
   const keys = allKeys.filter((k) => k.environment === effectiveEnvTab);
   const prereq = payload?.live_prerequisites || { ifu_valid: false, mecef_verified: false };
-  const liveReady =
-    productionApproved &&
-    prereq.ifu_valid &&
-    prereq.mecef_verified &&
+
+  const { data: profilesPayload } = useQuery<{ profiles: SerializedApiFiscalProfile[] }>({
+    queryKey: ["settings-api-profiles"],
+    queryFn: () => fetcher<{ profiles: SerializedApiFiscalProfile[] }>("/api/settings/api-profiles"),
+    enabled: productionApproved,
+  });
+
+  const allProfiles = profilesPayload?.profiles || [];
+  const readyProfiles = allProfiles.filter(
+    (p) =>
+      !p.revoked_at &&
+      p.is_active &&
+      Boolean(p.mecef_verified_at) &&
+      p.billing_status !== "not_started" &&
+      p.effective_billing_status !== "suspended"
+  );
+  const mainCompanyReady =
+    Boolean(prereq.ifu_valid) &&
+    Boolean(prereq.mecef_verified) &&
     access.effective_billing_status !== "suspended";
+  const liveReady =
+    productionApproved && (mainCompanyReady || readyProfiles.length > 0);
+
+  useEffect(() => {
+    if (preselectedProfileId && productionApproved) {
+      setEnvTab("live");
+      setFiscalProfileId(preselectedProfileId);
+      setCreateOpen(true);
+      onConsumePreselectedProfile?.();
+    }
+  }, [preselectedProfileId, productionApproved, onConsumePreselectedProfile]);
+
+  useEffect(() => {
+    if (effectiveEnvTab === "live" && !fiscalProfileId && readyProfiles.length > 0) {
+      setFiscalProfileId(readyProfiles[0].id);
+    }
+  }, [effectiveEnvTab, fiscalProfileId, readyProfiles]);
 
   const handleToggleScope = (scope: ApiScope) => {
     setCustomScopes((prev) =>
@@ -131,6 +173,8 @@ export function ApiKeysManager() {
         body: JSON.stringify({
           name: name.trim(),
           environment: effectiveEnvTab,
+          fiscal_profile_id:
+            effectiveEnvTab === "live" && fiscalProfileId ? fiscalProfileId : undefined,
           preset,
           scopes: preset === "custom" ? customScopes : undefined,
           ip_allowlist: ipList,
@@ -322,16 +366,16 @@ export function ApiKeysManager() {
         <div className="rounded border border-warning/40 bg-warning/10 p-4 flex items-start gap-3 text-xs text-ink">
           <ShieldAlert className="h-4 w-4 text-warning-deep shrink-0 mt-0.5" aria-hidden="true" />
           <div>
-            <p className="font-semibold">Conditions requises avant d&apos;emettre une cle Production</p>
-            <ul className="mt-1 space-y-0.5 text-muted list-disc list-inside">
-              {!prereq.ifu_valid && <li>IFU valide (13 chiffres) manquant dans Parametres &gt; Entreprise.</li>}
-              {!prereq.mecef_verified && (
-                <li>Connexion e-MECeF DGI non verifiee dans Parametres &gt; Certification e-MECeF.</li>
-              )}
-              {access.effective_billing_status === "suspended" && (
-                <li>Abonnement API suspendu : deposez une preuve de paiement ci-dessus pour reactiver la creation de cle.</li>
-              )}
-            </ul>
+              <p className="font-semibold">Conditions requises avant d&apos;emettre une cle Production</p>
+              <ul className="mt-1 space-y-0.5 text-muted list-disc list-inside">
+                <li>
+                  Ajoutez et activez au moins un etablissement / filiale dans le bloc « Etablissements &amp; filiales API » ci-dessus (avec test e-MECeF reussi et essai ou preuve de paiement deposee), ou configurez l&apos;e-MECeF sur votre compte principal.
+                </li>
+                {!prereq.ifu_valid && <li>IFU du compte principal manquant dans Parametres &gt; Entreprise.</li>}
+                {access.effective_billing_status === "suspended" && readyProfiles.length === 0 && (
+                  <li>Abonnement API suspendu : deposez une preuve de paiement ci-dessus pour reactiver la creation de cle.</li>
+                )}
+              </ul>
           </div>
         </div>
       )}
@@ -415,6 +459,11 @@ export function ApiKeysManager() {
                     <div>
                       <p className="font-semibold text-ink">{k.name}</p>
                       <code className="text-muted font-mono">{k.prefix}••••••••</code>
+                      {k.fiscal_profile && (
+                        <span className="mt-1 inline-block rounded border border-border bg-background-secondary px-2 py-0.5 text-[11px] font-medium text-ink">
+                          {k.fiscal_profile.branch_name || k.fiscal_profile.name} (IFU {k.fiscal_profile.ifu})
+                        </span>
+                      )}
                     </div>
                     <span
                       className={cn(
@@ -476,7 +525,14 @@ export function ApiKeysManager() {
                   const revoked = Boolean(k.revoked_at);
                   return (
                     <tr key={k.id} className="hover:bg-background-secondary/40">
-                      <td className="px-4 py-3 font-semibold text-ink">{k.name}</td>
+                      <td className="px-4 py-3 font-semibold text-ink">
+                        <span>{k.name}</span>
+                        {k.fiscal_profile && (
+                          <span className="mt-1 inline-block rounded border border-border bg-background-secondary px-2 py-0.5 text-[11px] font-medium text-ink">
+                            {k.fiscal_profile.branch_name || k.fiscal_profile.name} (IFU {k.fiscal_profile.ifu})
+                          </span>
+                        )}
+                      </td>
                       <td className="px-4 py-3 font-mono text-muted">{k.prefix}••••••••</td>
                       <td className="px-4 py-3">
                         <span className="font-medium text-ink">{k.preset}</span>
@@ -528,7 +584,7 @@ export function ApiKeysManager() {
         <DialogContent className="bg-background border-border max-w-lg max-h-[90vh] overflow-y-auto">
           <DialogHeader>
             <DialogTitle className="text-ink">
-              Nouvelle cle API ({envTab === "test" ? "Sandbox" : "Production"})
+              Nouvelle cle API ({effectiveEnvTab === "test" ? "Sandbox" : "Production"})
             </DialogTitle>
             <DialogDescription className="text-muted text-xs">
               Definissez le profil de permissions. Aucune date d&apos;expiration n&apos;est imposee par defaut.
@@ -536,6 +592,33 @@ export function ApiKeysManager() {
           </DialogHeader>
 
           <form onSubmit={handleCreate} className="space-y-4">
+            {effectiveEnvTab === "live" && (
+              <div className="space-y-1.5 rounded-lg border border-border bg-background-secondary p-3">
+                <label htmlFor="api-key-profile" className="block text-xs font-medium text-ink">
+                  Etablissement ou filiale rattachee
+                </label>
+                <select
+                  id="api-key-profile"
+                  value={fiscalProfileId}
+                  onChange={(e) => setFiscalProfileId(e.target.value)}
+                  className="w-full min-h-[44px] px-3 bg-background border border-border rounded text-xs text-ink focus:outline-none focus:ring-2 focus:ring-primary"
+                  required={!mainCompanyReady}
+                >
+                  {mainCompanyReady && (
+                    <option value="">Compte principal Ceilow (sans filiale separee)</option>
+                  )}
+                  {readyProfiles.map((p) => (
+                    <option key={p.id} value={p.id}>
+                      {p.branch_name ? `${p.name} - ${p.branch_name}` : p.name} (IFU {p.ifu})
+                    </option>
+                  ))}
+                </select>
+                <p className="text-[11px] text-muted">
+                  Vous pouvez creer ou renouveler plusieurs cles pour la meme filiale sans aucun cout supplementaire.
+                </p>
+              </div>
+            )}
+
             <div className="space-y-1.5">
               <label htmlFor="api-key-name" className="block text-xs font-medium text-ink">
                 Nom de la cle

@@ -27,6 +27,8 @@ const SCENARIOS: Record<ScenarioKey, ScenarioCode> = {
   -d '{
     "type": "invoice",
     "external_ref": "POS-TICKET-0042",
+    "branch_name": "Boutique Akpakpa",
+    "operator_name": "Caissier Mireille",
     "client": {
       "name": "Boulangerie Kilimandjaro",
       "email": "compta@exemple.bj",
@@ -56,6 +58,8 @@ const SCENARIOS: Record<ScenarioKey, ScenarioCode> = {
   body: JSON.stringify({
     type: "invoice",
     external_ref: "POS-TICKET-0042",
+    branch_name: "Boutique Akpakpa",
+    operator_name: "Caissier Mireille",
     client: {
       name: "Boulangerie Kilimandjaro",
       email: "compta@exemple.bj",
@@ -85,6 +89,8 @@ resp = requests.post(
     json={
         "type": "invoice",
         "external_ref": "POS-TICKET-0042",
+        "branch_name": "Boutique Akpakpa",
+        "operator_name": "Caissier Mireille",
         "client": {
             "name": "Boulangerie Kilimandjaro",
             "email": "compta@exemple.bj",
@@ -107,6 +113,8 @@ print(data["mecef"]["dgi_code"], data["qrcode_url"])`,
     ->post('https://ceilow.com/api/v1/invoices', [
         'type' => 'invoice',
         'external_ref' => 'POS-TICKET-0042',
+        'branch_name' => 'Boutique Akpakpa',
+        'operator_name' => 'Caissier Mireille',
         'client' => [
             'name' => 'Boulangerie Kilimandjaro',
             'email' => 'compta@exemple.bj',
@@ -342,20 +350,33 @@ print(data["mecef"]["dgi_code"], data["qrcode_url"])`,
   "data": {
     "id": "cm4x9a1b20001...",
     "reference": "FAC-2026-00042",
+    "fiscal_profile_id": "cm4xprof0001...",
+    "branch_name": "Boutique Akpakpa",
+    "operator_name": "Caissier Mireille",
     "type": "invoice",
     "status": "sent",
     "total_ht": 10000,
     "total_vat": 1800,
     "total_ttc": 11800,
+    "issuer": {
+      "name": "Boulangerie Kilimandjaro",
+      "branch_name": "Boutique Akpakpa",
+      "ifu": "3201111111111"
+    },
     "mecef": {
       "state": "confirmed",
       "dgi_code": "SIM1-ABCD-EFGH-1234-5678-WXYZ",
       "nim": "TS01000001",
       "counters": "42/42 FV",
-      "date_time": "2026-12-10T10:30:00.000Z"
+      "datetime": "2026-12-10T10:30:00.000Z",
+      "qr_code_raw": "F;TS01000001;SIM1ABCDEFGH12345678WXYZ;3201111111111;20261210103000",
+      "verification_url": "https://developper.impots.bj/sygmef-test/Verification/..."
     },
     "pdf_url": "https://ceilow.com/api/v1/invoices/cm4x9a1b20001.../pdf",
-    "qrcode_url": "https://ceilow.com/api/v1/invoices/cm4x9a1b20001.../qrcode"
+    "ticket_pdf_url": "https://ceilow.com/api/v1/invoices/cm4x9a1b20001.../pdf?format=ticket",
+    "ticket_58mm_pdf_url": "https://ceilow.com/api/v1/invoices/cm4x9a1b20001.../pdf?format=ticket58",
+    "qrcode_url": "https://ceilow.com/api/v1/invoices/cm4x9a1b20001.../qrcode",
+    "qrcode_raw_url": "https://ceilow.com/api/v1/invoices/cm4x9a1b20001.../qrcode?format=raw"
   },
   "error": null,
   "request_id": "req_8a9f..."

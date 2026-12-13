@@ -13,7 +13,7 @@
 
 ## Requirement Completeness
 
-- [ ] No [NEEDS CLARIFICATION] markers remain
+- [x] No [NEEDS CLARIFICATION] markers remain
 - [x] Requirements are testable and unambiguous
 - [x] Success criteria are measurable
 - [x] Success criteria are technology-agnostic (no implementation details)
@@ -31,4 +31,4 @@
 
 ## Notes
 
-- Trois clarifications strategiques (`Q1` multi-IFU vs filiales, `Q2` partage ou separation du jeton e-MECeF web vs API, `Q3` perimetre complet vs prioritaire) attendent la reponse de l'utilisateur avant `/speckit-plan`.
+- Toutes les clarifications strategiques et techniques (`Q1` multi-IFU/filiales et facturation par etablissement/filiale, `Q2` jeton e-MECeF API independant avec reprise en 1 clic du jeton Ceilow web si l'IFU correspond, `Q3` perimetre complet des complements terrain, `Q4` isolation comptable multi-IFU, `Q5` activation immediate apres validation e-MECeF et depot de preuve avec controle Super-Admin, `Q6` duree et revocation des liens temporaires) ont ete resolues lors de la session `2026-12-13` et integrees dans `spec.md`. La specification est prete pour `/speckit-plan`.

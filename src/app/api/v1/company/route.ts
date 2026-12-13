@@ -7,6 +7,37 @@ export async function GET(req: Request) {
     req,
     { requiredScopes: ["company:read"], routeName: "/api/v1/company" },
     async (ctx) => {
+      if (ctx.fiscalProfileId && !ctx.isSandbox) {
+        const profile = await prisma.apiFiscalProfile.findFirst({
+          where: {
+            id: ctx.fiscalProfileId,
+            owner_company_id: ctx.companyId,
+          },
+        });
+        if (!profile) {
+          throw new ApiV1DomainError("Profil fiscal introuvable", "RESOURCE_NOT_FOUND", 404);
+        }
+        return apiV1Success(
+          {
+            id: profile.id,
+            fiscal_profile_id: profile.id,
+            profile_type: profile.profile_type,
+            name: profile.name,
+            branch_name: profile.branch_name,
+            ifu: profile.ifu,
+            rccm: profile.rccm,
+            tax_regime: profile.tax_regime,
+            currency: "XOF",
+            is_sandbox: false,
+            mecef_configured: Boolean(profile.mecef_verified_at),
+            mecef_token_source: profile.mecef_token_source,
+            mecef_nim: profile.mecef_nim ?? null,
+            mecef_verified_at: profile.mecef_verified_at ?? null,
+          },
+          { requestId: ctx.requestId }
+        );
+      }
+
       const company = await prisma.company.findUnique({
         where: { id: ctx.companyId },
         select: {

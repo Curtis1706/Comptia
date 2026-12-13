@@ -74,14 +74,20 @@ export class PdfService {
   static async getOrGenerateInvoicePdf(
     companyId: string,
     invoiceId: string,
-    format: InvoicePdfFormat = "a4"
+    format: InvoicePdfFormat = "a4",
+    fiscalProfileId?: string | null
   ): Promise<{ buffer: Buffer; sha256: string; filename: string; immutable: boolean }> {
     const invoice = await prisma.invoice.findFirst({
-      where: { id: invoiceId, company_id: companyId },
+      where: {
+        id: invoiceId,
+        company_id: companyId,
+        ...(fiscalProfileId ? { fiscal_profile_id: fiscalProfileId } : {}),
+      },
       include: {
         lines: true,
         client: true,
         company: true,
+        fiscal_profile: true,
         created_by_user: { select: { name: true } },
       },
     });
@@ -132,9 +138,21 @@ export class PdfService {
     }
 
     const { InvoicePDF } = await import("@/lib/pdf-templates/InvoicePDF");
+    const effectiveCompany = invoice.fiscal_profile
+      ? {
+          ...invoice.company,
+          ...invoice.fiscal_profile,
+          is_sandbox_tenant: invoice.company?.is_sandbox_tenant ?? false,
+          mecef_nim_configured:
+            invoice.fiscal_profile.mecef_nim || invoice.company?.mecef_nim_configured,
+          mecef_mode_override:
+            invoice.fiscal_profile.mecef_mode || invoice.company?.mecef_mode_override,
+        }
+      : invoice.company;
+
     const rawElement = InvoicePDF({
       invoice,
-      company: invoice.company,
+      company: effectiveCompany,
       isSandbox,
       format,
     });

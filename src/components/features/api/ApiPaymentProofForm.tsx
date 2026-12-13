@@ -24,6 +24,8 @@ export interface PaymentInstructionsView {
 
 export interface PaymentProofItem {
   id: string;
+  fiscal_profile_id?: string | null;
+  fiscal_profile?: { id: string; name: string; branch_name: string | null; ifu: string } | null;
   billing_frequency: "monthly" | "yearly";
   months_covered: number;
   expected_amount_xof: number;
@@ -36,6 +38,8 @@ export interface PaymentProofItem {
 }
 
 interface ApiPaymentProofFormProps {
+  fiscalProfileId?: string | null;
+  targetLabel?: string;
   monthlyFeeXof: number;
   annualFeeXof: number;
   defaultFrequency: "monthly" | "yearly";
@@ -67,6 +71,8 @@ function formatXof(amount: number): string {
 }
 
 export function ApiPaymentProofForm({
+  fiscalProfileId,
+  targetLabel,
   monthlyFeeXof,
   annualFeeXof,
   defaultFrequency,
@@ -74,6 +80,13 @@ export function ApiPaymentProofForm({
   proofs,
   onSubmitted,
 }: ApiPaymentProofFormProps) {
+  const scopedProofs = fiscalProfileId
+    ? proofs.filter((p) => p.fiscal_profile_id === fiscalProfileId)
+    : proofs;
+  const inputFileId = fiscalProfileId ? `api-pay-file-${fiscalProfileId}` : "api-pay-file";
+  const inputRefId = fiscalProfileId ? `api-pay-ref-${fiscalProfileId}` : "api-pay-ref";
+  const inputMethodId = fiscalProfileId ? `api-pay-method-${fiscalProfileId}` : "api-pay-method";
+  const inputNotesId = fiscalProfileId ? `api-pay-notes-${fiscalProfileId}` : "api-pay-notes";
   const [frequency, setFrequency] = useState<"monthly" | "yearly">(defaultFrequency);
   const [paymentMethod, setPaymentMethod] =
     useState<(typeof PAYMENT_METHOD_OPTIONS)[number]["value"]>("mtn_momo");
@@ -114,13 +127,13 @@ export function ApiPaymentProofForm({
     if (transactionRef.trim().length < 3) {
       const msg = "Saisissez la reference de votre transaction (au moins 3 caracteres).";
       setFormError(msg);
-      document.getElementById("api-pay-ref")?.focus();
+      document.getElementById(inputRefId)?.focus();
       return;
     }
     if (!file) {
       const msg = "Joignez la capture d'ecran ou le recu PDF de votre paiement.";
       setFormError(msg);
-      document.getElementById("api-pay-file")?.focus();
+      document.getElementById(inputFileId)?.focus();
       return;
     }
 
@@ -129,6 +142,7 @@ export function ApiPaymentProofForm({
     formData.append("transaction_ref", transactionRef.trim());
     formData.append("payment_method", paymentMethod);
     formData.append("billing_frequency", frequency);
+    if (fiscalProfileId) formData.append("fiscal_profile_id", fiscalProfileId);
     if (notes.trim()) formData.append("notes", notes.trim());
 
     setUploading(true);
@@ -160,7 +174,7 @@ export function ApiPaymentProofForm({
         setNotes("");
         setFile(null);
         setUploadProgress(0);
-        const inputEl = document.getElementById("api-pay-file") as HTMLInputElement | null;
+        const inputEl = document.getElementById(inputFileId) as HTMLInputElement | null;
         if (inputEl) inputEl.value = "";
         onSubmitted();
       } else {
@@ -230,9 +244,16 @@ export function ApiPaymentProofForm({
         className="rounded-lg border border-border bg-background p-4 space-y-4"
       >
         <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
-          <h4 className="text-xs font-semibold text-ink">
-            Envoyer votre justificatif de paiement
-          </h4>
+          <div>
+            <h4 className="text-xs font-semibold text-ink">
+              Envoyer votre justificatif de paiement
+            </h4>
+            {targetLabel && (
+              <p className="text-[11px] text-muted mt-0.5">
+                Cible : <strong className="text-ink">{targetLabel}</strong>
+              </p>
+            )}
+          </div>
           <span className="text-xs font-semibold text-ink">
             Montant a regler : {formatXof(expectedAmount)}
           </span>
@@ -273,11 +294,11 @@ export function ApiPaymentProofForm({
 
         <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
           <div className="space-y-1">
-            <label htmlFor="api-pay-method" className="block text-xs font-semibold text-ink">
+            <label htmlFor={inputMethodId} className="block text-xs font-semibold text-ink">
               Moyen de paiement utilise
             </label>
             <select
-              id="api-pay-method"
+              id={inputMethodId}
               value={paymentMethod}
               onChange={(e) =>
                 setPaymentMethod(e.target.value as (typeof PAYMENT_METHOD_OPTIONS)[number]["value"])
@@ -293,11 +314,11 @@ export function ApiPaymentProofForm({
           </div>
 
           <div className="space-y-1">
-            <label htmlFor="api-pay-ref" className="block text-xs font-semibold text-ink">
+            <label htmlFor={inputRefId} className="block text-xs font-semibold text-ink">
               Reference / ID de transaction
             </label>
             <input
-              id="api-pay-ref"
+              id={inputRefId}
               type="text"
               value={transactionRef}
               onChange={(e) => setTransactionRef(e.target.value)}
@@ -308,11 +329,11 @@ export function ApiPaymentProofForm({
         </div>
 
         <div className="space-y-1.5">
-          <label htmlFor="api-pay-file" className="block text-xs font-semibold text-ink">
+          <label htmlFor={inputFileId} className="block text-xs font-semibold text-ink">
             Capture d&apos;ecran ou recu (PNG, JPG, WebP ou PDF, max. 5 Mo)
           </label>
           <input
-            id="api-pay-file"
+            id={inputFileId}
             type="file"
             accept="image/png,image/jpeg,image/webp,application/pdf"
             onChange={handleFileChange}
@@ -327,11 +348,11 @@ export function ApiPaymentProofForm({
         </div>
 
         <div className="space-y-1">
-          <label htmlFor="api-pay-notes" className="block text-xs font-semibold text-ink">
+          <label htmlFor={inputNotesId} className="block text-xs font-semibold text-ink">
             Note pour la verification (optionnel)
           </label>
           <input
-            id="api-pay-notes"
+            id={inputNotesId}
             type="text"
             value={notes}
             onChange={(e) => setNotes(e.target.value)}
@@ -377,13 +398,13 @@ export function ApiPaymentProofForm({
       </form>
 
       {/* Historique des justificatifs soumis */}
-      {proofs.length > 0 && (
+      {scopedProofs.length > 0 && (
         <div className="rounded-lg border border-border bg-background p-4 space-y-3">
           <h4 className="text-xs font-semibold text-ink">Historique de vos paiements API</h4>
 
           {/* Mobile cards (< lg) */}
           <div className="space-y-2 lg:hidden">
-            {proofs.map((p) => (
+            {scopedProofs.map((p) => (
               <div
                 key={p.id}
                 className="rounded border border-border bg-background-secondary p-3 space-y-1.5 text-xs"
@@ -392,6 +413,11 @@ export function ApiPaymentProofForm({
                   <span className="font-mono font-semibold text-ink">{p.transaction_ref}</span>
                   <ProofStatusPill status={p.status} />
                 </div>
+                {p.fiscal_profile && (
+                  <p className="text-[11px] font-medium text-ink">
+                    {p.fiscal_profile.branch_name || p.fiscal_profile.name} ({p.fiscal_profile.ifu})
+                  </p>
+                )}
                 <div className="flex items-center justify-between text-muted">
                   <span>{METHOD_LABELS[p.payment_method] || p.payment_method}</span>
                   <span className="font-semibold text-ink">{formatXof(p.expected_amount_xof)}</span>
@@ -414,6 +440,7 @@ export function ApiPaymentProofForm({
               <thead>
                 <tr className="border-b border-border text-muted">
                   <th className="py-2 pr-3 font-semibold">Date</th>
+                  <th className="py-2 pr-3 font-semibold">Profil</th>
                   <th className="py-2 pr-3 font-semibold">Canal</th>
                   <th className="py-2 pr-3 font-semibold">Reference</th>
                   <th className="py-2 pr-3 font-semibold">Formule</th>
@@ -422,10 +449,13 @@ export function ApiPaymentProofForm({
                 </tr>
               </thead>
               <tbody className="divide-y divide-border">
-                {proofs.map((p) => (
+                {scopedProofs.map((p) => (
                   <tr key={p.id}>
                     <td className="py-2.5 pr-3 text-muted">
                       {new Date(p.created_at).toLocaleDateString("fr-FR")}
+                    </td>
+                    <td className="py-2.5 pr-3 text-ink">
+                      {p.fiscal_profile ? p.fiscal_profile.branch_name || p.fiscal_profile.name : "Global"}
                     </td>
                     <td className="py-2.5 pr-3 text-ink">
                       {METHOD_LABELS[p.payment_method] || p.payment_method}

@@ -1,7 +1,7 @@
 import { withApiV1Handler } from "@/lib/api-v1-auth";
 import { apiV1Error, apiV1Success } from "@/lib/api-v1-response";
 import { MecefStateMachineService } from "@/lib/services/mecef-state-machine.service";
-import { serializeInvoiceV1 } from "@/lib/services/invoice.service";
+import { InvoiceService, serializeInvoiceV1 } from "@/lib/services/invoice.service";
 
 export const maxDuration = 60;
 
@@ -11,6 +11,7 @@ export async function POST(req: Request, context: { params: Promise<{ id: string
     req,
     { requiredScopes: ["invoices:validate"], routeName: "/api/v1/invoices/[id]/retry-mecef" },
     async (ctx) => {
+      await InvoiceService.getById(ctx.companyId, id, ctx.fiscalProfileId);
       const outcome = await MecefStateMachineService.normalizeInvoiceWithStateMachine({
         companyId: ctx.companyId,
         invoiceId: id,

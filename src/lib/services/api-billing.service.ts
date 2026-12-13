@@ -7,6 +7,7 @@ import {
   addDays,
   addMonths,
   computeEffectiveBillingState,
+  computeProfileBillingState,
   getOrCreateApiSubscription,
   getPaymentInstructions,
 } from "@/lib/services/api-access.service";
@@ -25,6 +26,8 @@ import type {
   AdminApiRequestDecisionInput,
   AdminApiSubscriptionPatchInput,
 } from "@/lib/validators/api-access";
+import type { z } from "zod";
+import type { AdminApiProfileActionSchema } from "@/lib/validators/api-profiles";
 
 async function getCompanyNotifyEmail(companyId: string): Promise<{
   email: string | null;
@@ -359,6 +362,7 @@ export class ApiBillingService {
       where: { id: params.proofId },
       include: {
         subscription: true,
+        fiscal_profile: true,
         company: { select: { id: true, name: true } },
       },
     });
@@ -403,7 +407,51 @@ export class ApiBillingService {
         let subUpd = sub;
         let revokedKeysCount = 0;
 
-        if (isApprove) {
+        if (proof.fiscal_profile_id && proof.fiscal_profile) {
+          const prof = proof.fiscal_profile;
+          if (isApprove) {
+            const baseDate =
+              prof.current_period_end && prof.current_period_end > now
+                ? prof.current_period_end
+                : prof.trial_ends_at && prof.trial_ends_at > now
+                ? prof.trial_ends_at
+                : now;
+            const nextPeriodEnd = addMonths(baseDate, proof.months_covered);
+
+            await tx.apiFiscalProfile.update({
+              where: { id: prof.id },
+              data: {
+                billing_status: "active",
+                billing_frequency: proof.billing_frequency,
+                current_period_start: prof.current_period_start ?? now,
+                current_period_end: nextPeriodEnd,
+                grace_ends_at: null,
+                payment_review_since: null,
+                revoked_at: null,
+                revoked_reason: null,
+              },
+            });
+          } else if (prof.billing_status === "payment_review") {
+            const revokedKeys = await tx.apiKey.updateMany({
+              where: {
+                fiscal_profile_id: prof.id,
+                environment: "live",
+                revoked_at: null,
+              },
+              data: { revoked_at: now },
+            });
+            revokedKeysCount = revokedKeys.count;
+
+            await tx.apiFiscalProfile.update({
+              where: { id: prof.id },
+              data: {
+                billing_status: "suspended",
+                revoked_at: now,
+                revoked_reason: params.decision.reason,
+              },
+            });
+          }
+        } else if (isApprove) {
           const baseDate =
             sub.current_period_end && sub.current_period_end > now
               ? sub.current_period_end
@@ -579,6 +627,8 @@ export class ApiBillingService {
       activeLiveKeysByCompany,
       recentCallsByCompany,
       errors24hByCompany,
+      fiscalProfiles,
+      profileUsages,
     ] = await Promise.all([
       prisma.apiAccessRequest.count({ where: { status: "pending" } }),
       prisma.apiPaymentProof.count({ where: { status: "pending" } }),
@@ -643,6 +693,7 @@ export class ApiBillingService {
         take: 100,
         include: {
           company: { select: { id: true, name: true, ifu: true } },
+          fiscal_profile: { select: { id: true, name: true, branch_name: true, ifu: true } },
           partner_app: { select: { id: true, name: true } },
           submitted_by_user: { select: { id: true, name: true, email: true } },
           reviewed_by_admin: { select: { id: true, name: true } },
@@ -685,7 +736,37 @@ export class ApiBillingService {
         },
         _count: { _all: true },
       }),
+      prisma.apiFiscalProfile.findMany({
+        where: q
+          ? {
+              OR: [
+                { name: { contains: q, mode: "insensitive" } },
+                { branch_name: { contains: q, mode: "insensitive" } },
+                { ifu: { contains: q } },
+                { owner_company: { name: { contains: q, mode: "insensitive" } } },
+              ],
+            }
+          : undefined,
+        include: {
+          owner_company: { select: { id: true, name: true, ifu: true } },
+          _count: {
+            select: {
+              api_keys: { where: { revoked_at: null } },
+              payment_proofs: { where: { status: "pending" } },
+            },
+          },
+        },
+        orderBy: [{ created_at: "desc" }],
+        take: 200,
+      }),
+      prisma.apiProfileMonthlyUsage.findMany({
+        where: { billing_month: billingMonth },
+      }),
     ]);
+
+    const profileUsageMap = new Map(
+      profileUsages.map((u) => [u.fiscal_profile_id, u])
+    );
 
     const snapshotMap = new Map(snapshots.map((s) => [s.company_id, s]));
     const keysMap = new Map<string, { live: number; test: number }>();
@@ -852,6 +933,7 @@ export class ApiBillingService {
         id: p.id,
         company_id: p.company_id,
         company: p.company,
+        fiscal_profile: p.fiscal_profile,
         partner_app: p.partner_app,
         submitted_by_user: p.submitted_by_user,
         reviewed_by_admin: p.reviewed_by_admin,
@@ -885,6 +967,158 @@ export class ApiBillingService {
           ? Number(p.default_overage_fee_xof)
           : null,
       })),
+      profiles: fiscalProfiles.map((prof) => {
+        const eff = computeProfileBillingState(prof, now);
+        const u = profileUsageMap.get(prof.id);
+        return {
+          id: prof.id,
+          owner_company_id: prof.owner_company_id,
+          owner_company: prof.owner_company,
+          profile_type: prof.profile_type,
+          name: prof.name,
+          branch_name: prof.branch_name,
+          ifu: prof.ifu,
+          mecef_mode: prof.mecef_mode,
+          mecef_nim: prof.mecef_nim,
+          mecef_verified_at: prof.mecef_verified_at,
+          mecef_token_source: prof.mecef_token_source,
+          billing_status: eff.effectiveStatus,
+          raw_billing_status: prof.billing_status,
+          billing_frequency: prof.billing_frequency,
+          monthly_fee_xof: Math.round(Number(prof.monthly_fee_xof)),
+          annual_fee_xof: Math.round(Number(prof.annual_fee_xof)),
+          included_monthly_invoices: prof.included_monthly_invoices,
+          overage_unit_fee_xof: Math.round(Number(prof.overage_unit_fee_xof)),
+          current_period_end: prof.current_period_end,
+          trial_ends_at: prof.trial_ends_at,
+          revoked_at: prof.revoked_at,
+          revoked_reason: prof.revoked_reason,
+          is_active: prof.is_active,
+          keys_count: prof._count.api_keys,
+          pending_proofs_count: prof._count.payment_proofs,
+          current_month_certified: u?.certified_invoices ?? 0,
+          total_due_xof: u ? Math.round(Number(u.total_due_xof)) : 0,
+        };
+      }),
     };
+  }
+
+  static async manageFiscalProfile(params: {
+    adminId: string;
+    req: NextRequest;
+    profileId: string;
+    input: z.infer<typeof AdminApiProfileActionSchema>;
+  }) {
+    const existing = await prisma.apiFiscalProfile.findUnique({
+      where: { id: params.profileId },
+    });
+    if (!existing) {
+      throw new AdminHttpError(404, "Profil fiscal ou filiale introuvable.");
+    }
+
+    const now = new Date();
+    const { input } = params;
+
+    if (input.action === "update_pricing") {
+      return runAdminMutation({
+        adminId: params.adminId,
+        action: AdminAuditAction.API_PROFILE_UPDATED,
+        targetType: "ApiFiscalProfile",
+        targetId: existing.id,
+        reason: "Mise a jour tarifs profil API",
+        req: params.req,
+        mutation: async (tx) => {
+          const updated = await tx.apiFiscalProfile.update({
+            where: { id: existing.id },
+            data: {
+              monthly_fee_xof: input.monthly_fee_xof,
+              annual_fee_xof: input.annual_fee_xof,
+              included_monthly_invoices: input.included_monthly_invoices,
+              overage_unit_fee_xof: input.overage_unit_fee_xof,
+              ...(input.billing_frequency
+                ? { billing_frequency: input.billing_frequency }
+                : {}),
+            },
+          });
+          return {
+            result: updated,
+            targetId: existing.id,
+            previousState: {
+              monthly_fee_xof: Number(existing.monthly_fee_xof),
+              annual_fee_xof: Number(existing.annual_fee_xof),
+              included_monthly_invoices: existing.included_monthly_invoices,
+            },
+            newState: {
+              monthly_fee_xof: input.monthly_fee_xof,
+              annual_fee_xof: input.annual_fee_xof,
+              included_monthly_invoices: input.included_monthly_invoices,
+            },
+          };
+        },
+      });
+    }
+
+    if (input.action === "revoke") {
+      return runAdminMutation({
+        adminId: params.adminId,
+        action: AdminAuditAction.API_PROFILE_REVOKED,
+        targetType: "ApiFiscalProfile",
+        targetId: existing.id,
+        reason: input.reason,
+        req: params.req,
+        mutation: async (tx) => {
+          const revokedKeys = await tx.apiKey.updateMany({
+            where: { fiscal_profile_id: existing.id, revoked_at: null },
+            data: { revoked_at: now },
+          });
+          const updated = await tx.apiFiscalProfile.update({
+            where: { id: existing.id },
+            data: {
+              revoked_at: now,
+              revoked_reason: input.reason,
+              billing_status: "suspended",
+            },
+          });
+          return {
+            result: { profile: updated, revoked_keys_count: revokedKeys.count },
+            targetId: existing.id,
+            previousState: { revoked_at: existing.revoked_at, billing_status: existing.billing_status },
+            newState: { revoked_at: now, revoked_reason: input.reason, revoked_keys_count: revokedKeys.count },
+          };
+        },
+      });
+    }
+
+    return runAdminMutation({
+      adminId: params.adminId,
+      action: AdminAuditAction.API_PROFILE_REACTIVATED,
+      targetType: "ApiFiscalProfile",
+      targetId: existing.id,
+      reason: "Reactivation profil fiscal API",
+      req: params.req,
+      mutation: async (tx) => {
+        const nextStatus =
+          existing.current_period_end && existing.current_period_end > now
+            ? "active"
+            : existing.trial_ends_at && existing.trial_ends_at > now
+            ? "trialing"
+            : "payment_review";
+        const updated = await tx.apiFiscalProfile.update({
+          where: { id: existing.id },
+          data: {
+            revoked_at: null,
+            revoked_reason: null,
+            is_active: true,
+            billing_status: nextStatus,
+          },
+        });
+        return {
+          result: updated,
+          targetId: existing.id,
+          previousState: { revoked_at: existing.revoked_at, billing_status: existing.billing_status },
+          newState: { revoked_at: null, billing_status: nextStatus },
+        };
+      },
+    });
   }
 }

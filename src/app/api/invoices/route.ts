@@ -30,6 +30,7 @@ export async function GET(req: Request) {
 
     const { items, total } = await InvoiceService.list({
       companyId: user.company_id,
+      onlyWebSynced: true,
       page,
       limit,
       type: type || undefined,

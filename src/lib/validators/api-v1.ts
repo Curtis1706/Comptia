@@ -3,6 +3,7 @@ import { z } from "zod";
 export const API_V1_SCOPES = [
   "company:read",
   "company:mecef_test",
+  "company:mecef_write",
   "third_parties:read",
   "third_parties:write",
   "invoices:read",
@@ -32,6 +33,8 @@ export const API_V1_PRESETS = {
   ] as ApiScope[],
   erp_full: [
     "company:read",
+    "company:mecef_test",
+    "company:mecef_write",
     "third_parties:read",
     "third_parties:write",
     "invoices:read",
@@ -190,6 +193,9 @@ export const V1InvoiceCreateSchema = z
     notes: z.string().max(1000).optional(),
     additional_description: z.string().max(500).optional(),
     commercial_message: z.string().max(300).optional(),
+    operator_name: z.string().trim().min(1).max(100).optional(),
+    cashier_name: z.string().trim().min(1).max(100).optional(),
+    branch_name: z.string().trim().min(1).max(120).optional(),
     auto_normalize: z.boolean().default(false),
     normalization_mode: z.enum(["sync", "async"]).default("sync"),
   })
@@ -227,6 +233,9 @@ export const V1InvoiceUpdateSchema = z.object({
   notes: z.string().max(1000).optional(),
   additional_description: z.string().max(500).optional(),
   commercial_message: z.string().max(300).optional(),
+  operator_name: z.string().trim().min(1).max(100).optional(),
+  cashier_name: z.string().trim().min(1).max(100).optional(),
+  branch_name: z.string().trim().min(1).max(120).optional(),
 });
 
 export const V1InvoiceConvertSchema = z.object({
@@ -311,10 +320,30 @@ export const V1WebhookCreateSchema = z.object({
 export const SettingsApiKeyCreateSchema = z.object({
   name: z.string().trim().min(2, "Nom de cle requis").max(100),
   environment: z.enum(["test", "live"]).default("test"),
+  fiscal_profile_id: z.string().trim().min(1).optional(),
   preset: z.enum(["pos", "erp_full", "invoicing_only", "read_only", "custom"]).default("pos"),
   scopes: z.array(z.enum(API_V1_SCOPES)).optional(),
   ip_allowlist: z.array(z.string().trim().min(3).max(64)).max(20).optional().default([]),
   expires_at: z.coerce.date().nullable().optional(),
+});
+
+export const V1MecefConfigUpdateSchema = z.object({
+  mecef_token: z.string().trim().min(10, "Jeton e-MECeF invalide").max(4000),
+  mode: z.enum(["sandbox", "production"]).default("production"),
+  ifu: z.string().trim().regex(/^\d{13}$/, "L'IFU doit contenir exactement 13 chiffres").optional(),
+  test_connection: z.boolean().default(true),
+});
+
+export const V1PublicLinkCreateSchema = z.object({
+  format: z.enum(["ticket", "ticket58", "a4"]).default("ticket"),
+  expires_in_minutes: z.coerce.number().int().min(15).max(43200).default(10080),
+});
+
+export const V1InvoiceSendEmailSchema = z.object({
+  subject: z.string().trim().min(1).max(200).optional(),
+  message: z.string().trim().min(1).max(4000).optional(),
+  format: z.enum(["a4", "ticket", "ticket58"]).default("a4"),
+  cc: z.array(z.string().trim().email("Adresse e-mail CC invalide")).max(5).optional().default([]),
 });
 
 export const SettingsMecefUpdateSchema = z.object({

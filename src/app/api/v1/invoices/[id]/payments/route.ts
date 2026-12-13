@@ -10,7 +10,7 @@ export async function GET(req: Request, context: { params: Promise<{ id: string 
     req,
     { requiredScopes: ["invoices:read"], routeName: "/api/v1/invoices/[id]/payments" },
     async (ctx) => {
-      const data = await InvoiceService.listPayments(ctx.companyId, id);
+      const data = await InvoiceService.listPayments(ctx.companyId, id, ctx.fiscalProfileId);
       return apiV1Success(data, { requestId: ctx.requestId });
     }
   );
@@ -58,6 +58,7 @@ export async function POST(req: Request, context: { params: Promise<{ id: string
             const payment = await InvoiceService.recordPayment(
               {
                 companyId: ctx.companyId,
+                fiscalProfileId: ctx.fiscalProfileId,
                 environment: ctx.environment,
                 actorType: ctx.actorType,
                 apiKeyId: ctx.apiKeyId,

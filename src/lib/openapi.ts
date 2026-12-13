@@ -7,7 +7,7 @@ export function buildOpenApiSpec(serverUrl = "https://ceilow.com") {
       title: "API Publique Ceilow (v1)",
       version: "1.0.0",
       description:
-        "API REST officielle pour l'integration de la facturation certifiee DGI e-MECeF Benin, de la comptabilite SYSCOHADA revisee, des reglements Mobile Money et des webhooks temps reel. Mode Test (clw_test_) ouvert gratuitement des l'inscription (500 factures simulees/jour par defaut). Mode Reel Production (clw_live_) ouvert apres autorisation Ceilow, essai gratuit 7 jours par IFU et continuite sans coupure au depassement du volume mensuel.",
+        "API REST officielle pour l'integration de la facturation certifiee DGI e-MECeF Benin, du multi-IFU et multi-filiales, de la comptabilite SYSCOHADA revisee, des reglements Mobile Money, de l'impression thermique 80/58 mm et des webhooks temps reel. Mode Test (clw_test_) ouvert gratuitement des l'inscription (500 factures simulees/jour par defaut). Mode Reel Production (clw_live_) ouvert apres autorisation Ceilow, essai gratuit 7 jours unique par IFU et continuite sans coupure au depassement du volume mensuel.",
       contact: {
         name: "Support API Ceilow",
         email: "contact@ceilow.com",
@@ -22,7 +22,7 @@ export function buildOpenApiSpec(serverUrl = "https://ceilow.com") {
     ],
     tags: [
       { name: "Systeme", description: "Sante et decouverte OpenAPI" },
-      { name: "Entreprise", description: "Profil contribuable et test connexion e-MECeF" },
+      { name: "Entreprise", description: "Profil contribuable multi-IFU/filiale, configuration jeton e-MECeF, test DGI et consommation/quota" },
       { name: "Tiers", description: "Clients et fournisseurs avec grand livre auxiliaire" },
       { name: "Facturation & e-MECeF", description: "Proformas, factures, avoirs plafonnes, paiements, PDF et QR Code" },
       { name: "Comptabilite SYSCOHADA", description: "Plan comptable, ecritures partie double, journal OD et reporting" },
@@ -69,9 +69,14 @@ export function buildOpenApiSpec(serverUrl = "https://ceilow.com") {
             error_code: {
               type: "string",
               description:
-                "Code machine (ex: UNAUTHORIZED, API_PRODUCTION_NOT_APPROVED, API_SUBSCRIPTION_SUSPENDED, API_SANDBOX_BLOCKED, SANDBOX_DAILY_LIMIT_REACHED, MECEF_NOT_CONFIGURED, VALIDATION_ERROR).",
+                "Code machine (ex: UNAUTHORIZED, API_PRODUCTION_NOT_APPROVED, API_SUBSCRIPTION_SUSPENDED, API_PROFILE_REVOKED, API_PROFILE_SUSPENDED, API_SANDBOX_BLOCKED, SANDBOX_DAILY_LIMIT_REACHED, MECEF_NOT_CONFIGURED, MECEF_IFU_MISMATCH, MECEF_TOKEN_INVALID, MECEF_DGI_UNREACHABLE, MISSING_CLIENT_EMAIL, PUBLIC_LINK_EXPIRED, VALIDATION_ERROR).",
             },
             request_id: { type: "string" },
+            details: {
+              type: "object",
+              description: "Contexte optionnel et etapes de resolution (ex: remediation_steps, expected_ifu, dgi_ifu).",
+              additionalProperties: true,
+            },
             errors: {
               type: "array",
               items: {
@@ -110,15 +115,37 @@ export function buildOpenApiSpec(serverUrl = "https://ceilow.com") {
       "/api/v1/company": {
         get: {
           tags: ["Entreprise"],
-          summary: "Profil fiscal de l'entreprise cible et statut e-MECeF",
-          responses: { "200": { description: "Profil entreprise (sans secret)" } },
+          summary: "Profil fiscal resolu (etablissement/filiale ou entreprise), statut e-MECeF (token_source) et flag is_web_accounting_synced",
+          responses: { "200": { description: "Profil etablissement/filiale (sans secret)" } },
+        },
+      },
+      "/api/v1/company/mecef": {
+        put: {
+          tags: ["Entreprise"],
+          summary: "Enregistre ou renouvelle le jeton e-MECeF de la cle/filiale apres verification stricte de correspondance d'IFU aupres de la DGI (scope company:mecef_write)",
+          responses: {
+            "200": { description: "Jeton chiffre et verifie, NIM synchronise" },
+            "403": { description: "FORBIDDEN_SCOPE ou cle non autorisee" },
+            "422": { description: "MECEF_IFU_MISMATCH ou MECEF_TOKEN_INVALID avec remediation_steps" },
+            "503": { description: "MECEF_DGI_UNREACHABLE" },
+          },
         },
       },
       "/api/v1/company/mecef/test": {
         post: {
           tags: ["Entreprise"],
-          summary: "Teste la connexion DGI e-MECeF et synchronise le NIM",
-          responses: { "200": { description: "Statut machine e-MCF" } },
+          summary: "Teste la connexion DGI e-MECeF du profil/etablissement actif et verifie la correspondance d'IFU",
+          responses: {
+            "200": { description: "Statut machine e-MCF et NIM verifies" },
+            "422": { description: "MECEF_IFU_MISMATCH ou MECEF_TOKEN_INVALID avec remediation_steps" },
+          },
+        },
+      },
+      "/api/v1/usage": {
+        get: {
+          tags: ["Entreprise"],
+          summary: "Consommation mensuelle de factures certifiees, quota inclus, surplus estime, statut de facturation et profil fiscal actif",
+          responses: { "200": { description: "Synthese consommation et abonnement" } },
         },
       },
       "/api/v1/third-parties": {
@@ -151,13 +178,13 @@ export function buildOpenApiSpec(serverUrl = "https://ceilow.com") {
         get: { tags: ["Facturation & e-MECeF"], summary: "Liste paginee des factures, proformas et avoirs", responses: { "200": { description: "Liste" } } },
         post: {
           tags: ["Facturation & e-MECeF"],
-          summary: "Creation de facture, proforma ou avoir avec normalisation optionnelle",
+          summary: "Creation de facture, proforma ou avoir avec operator_name, branch_name, normalisation e-MECeF et URLs A4/80mm/58mm/QR brut",
           parameters: [{ $ref: "#/components/parameters/IdempotencyKey" }],
           responses: {
-            "201": { description: "Creee (et certifiee si auto_normalize=true et sync)" },
+            "201": { description: "Creee avec issuer, ticket_pdf_url (80 mm), ticket_58mm_pdf_url (58 mm), pdf_url (A4), qrcode_raw_url et mecef.qr_code_raw" },
             "202": { description: "Creee, certification DGI asynchrone en cours" },
-            "403": { description: "API_PRODUCTION_NOT_APPROVED, API_SUBSCRIPTION_SUSPENDED ou API_SANDBOX_BLOCKED" },
-            "422": { description: "Erreur validation ou plafond avoir depasse" },
+            "403": { description: "API_PRODUCTION_NOT_APPROVED, API_SUBSCRIPTION_SUSPENDED, API_PROFILE_REVOKED, API_PROFILE_SUSPENDED ou API_SANDBOX_BLOCKED" },
+            "422": { description: "Erreur validation, MECEF_IFU_MISMATCH ou plafond avoir depasse" },
             "429": { description: "RATE_LIMIT_EXCEEDED ou SANDBOX_DAILY_LIMIT_REACHED" },
           },
         },
@@ -199,10 +226,27 @@ export function buildOpenApiSpec(serverUrl = "https://ceilow.com") {
         },
       },
       "/api/v1/invoices/{id}/pdf": {
-        get: { tags: ["Facturation & e-MECeF"], summary: "PDF officiel immuable R2 (ETag) ou filigrane Sandbox", responses: { "200": { description: "Binaire application/pdf" } } },
+        get: { tags: ["Facturation & e-MECeF"], summary: "PDF officiel A4 ou ticket thermique (?format=ticket pour 80 mm, ?format=ticket58 pour 58 mm, ?format=a4)", responses: { "200": { description: "Binaire application/pdf" } } },
       },
       "/api/v1/invoices/{id}/qrcode": {
-        get: { tags: ["Facturation & e-MECeF"], summary: "QR Code PNG/SVG et elements DGI pour impression thermique 80 mm", responses: { "200": { description: "Payload QR" } } },
+        get: { tags: ["Facturation & e-MECeF"], summary: "QR Code et chaine brute ESC/POS (?format=json|raw|png|svg ; raw retourne text/plain)", responses: { "200": { description: "Payload QR JSON, texte brut ESC/POS ou image PNG/SVG" } } },
+      },
+      "/api/v1/invoices/{id}/public-link": {
+        get: { tags: ["Facturation & e-MECeF"], summary: "Liste les liens temporaires publics actifs ou expires pour ce document", responses: { "200": { description: "Liste des liens" } } },
+        post: { tags: ["Facturation & e-MECeF"], summary: "Genere un lien public temporaire revocable (7 jours par defaut, 15 a 43200 min, format ticket/ticket58/a4)", responses: { "201": { description: "Lien public temporaire cree" } } },
+      },
+      "/api/v1/invoices/{id}/public-link/{linkId}": {
+        delete: { tags: ["Facturation & e-MECeF"], summary: "Revoque immediatement un lien public temporaire de facture", responses: { "200": { description: "Lien revoque" }, "404": { description: "Lien introuvable" } } },
+      },
+      "/api/v1/invoices/{id}/send-email": {
+        post: {
+          tags: ["Facturation & e-MECeF"],
+          summary: "Envoie la facture PDF certifiee par e-mail via Resend (to optionnel si client.email existe, cc, subject, message, format a4|ticket|ticket58)",
+          responses: {
+            "200": { description: "E-mail envoye" },
+            "422": { description: "MISSING_CLIENT_EMAIL ou parametres invalides" },
+          },
+        },
       },
       "/api/v1/accounts": {
         get: { tags: ["Comptabilite SYSCOHADA"], summary: "Plan comptable de l'entreprise", responses: { "200": { description: "Comptes" } } },

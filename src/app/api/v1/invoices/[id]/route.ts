@@ -9,7 +9,7 @@ export async function GET(req: Request, context: { params: Promise<{ id: string 
     req,
     { requiredScopes: ["invoices:read"], routeName: "/api/v1/invoices/[id]" },
     async (ctx) => {
-      const invoice = await InvoiceService.getById(ctx.companyId, id);
+      const invoice = await InvoiceService.getById(ctx.companyId, id, ctx.fiscalProfileId);
       return apiV1Success(serializeInvoiceV1(invoice), { requestId: ctx.requestId });
     }
   );
@@ -47,6 +47,7 @@ export async function PATCH(req: Request, context: { params: Promise<{ id: strin
       const updated = await InvoiceService.updateDraft(
         {
           companyId: ctx.companyId,
+          fiscalProfileId: ctx.fiscalProfileId,
           environment: ctx.environment,
           actorType: ctx.actorType,
           apiKeyId: ctx.apiKeyId,
@@ -71,6 +72,7 @@ export async function DELETE(req: Request, context: { params: Promise<{ id: stri
       const result = await InvoiceService.deleteDraft(
         {
           companyId: ctx.companyId,
+          fiscalProfileId: ctx.fiscalProfileId,
           environment: ctx.environment,
           actorType: ctx.actorType,
           apiKeyId: ctx.apiKeyId,

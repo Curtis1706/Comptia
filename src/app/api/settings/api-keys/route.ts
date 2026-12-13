@@ -12,6 +12,7 @@ import {
   ApiAccessTrialConflictError,
   assertSandboxAllowed,
   computeEffectiveBillingState,
+  computeProfileBillingState,
   getOrCreateApiSubscription,
 } from "@/lib/services/api-access.service";
 import { countSandboxInvoicesToday } from "@/lib/services/api-usage.service";
@@ -39,6 +40,10 @@ export async function GET(req: Request) {
           name: true,
           prefix: true,
           environment: true,
+          fiscal_profile_id: true,
+          fiscal_profile: {
+            select: { id: true, name: true, branch_name: true, ifu: true },
+          },
           preset: true,
           scopes: true,
           ip_allowlist: true,
@@ -112,7 +117,7 @@ export async function POST(req: Request) {
     const parsed = SettingsApiKeyCreateSchema.safeParse(body);
     if (!parsed.success) return zodErrorResponse(parsed.error);
 
-    const { name, environment, preset, ip_allowlist, expires_at } = parsed.data;
+    const { name, environment, fiscal_profile_id, preset, ip_allowlist, expires_at } = parsed.data;
     const scopes =
       preset === "custom"
         ? parsed.data.scopes || []
@@ -139,6 +144,22 @@ export async function POST(req: Request) {
       }
     }
 
+    let resolvedProfile: {
+      id: string;
+      ifu: string;
+      name: string;
+      branch_name: string | null;
+      mecef_verified_at: Date | null;
+      revoked_at: Date | null;
+      is_active: boolean;
+      billing_status: any;
+      trial_ends_at: Date | null;
+      grace_ends_at: Date | null;
+      current_period_end: Date | null;
+      monthly_fee_xof: any;
+      annual_fee_xof: any;
+    } | null = null;
+
     if (environment === "live") {
       if (sub.access_status !== "approved") {
         return errorResponse(
@@ -147,25 +168,55 @@ export async function POST(req: Request) {
         );
       }
 
-      const effective = computeEffectiveBillingState(sub);
-      if (effective.isSuspended) {
-        return errorResponse(
-          "Acces API Production suspendu en attente de reglement. Deposez votre preuve de paiement pour creer une cle Production.",
-          403
-        );
-      }
+      if (fiscal_profile_id) {
+        resolvedProfile = await prisma.apiFiscalProfile.findFirst({
+          where: { id: fiscal_profile_id, owner_company_id: company.id },
+        });
+        if (!resolvedProfile) {
+          return errorResponse("Etablissement ou filiale introuvable", 404);
+        }
+        if (resolvedProfile.revoked_at || !resolvedProfile.is_active) {
+          return errorResponse(
+            resolvedProfile.revoked_reason
+              ? `Ce profil est revoque : ${resolvedProfile.revoked_reason}`
+              : "Ce profil ou cette filiale a ete revoque ou desactive.",
+            403
+          );
+        }
+        if (!resolvedProfile.mecef_verified_at) {
+          return errorResponse(
+            "Testez et validez d'abord la connexion e-MECeF DGI de cet etablissement/filiale avant de creer une cle Production.",
+            422
+          );
+        }
+        const profileEffective = computeProfileBillingState(resolvedProfile);
+        if (profileEffective.isSuspended || resolvedProfile.billing_status === "not_started") {
+          return errorResponse(
+            "Ce profil attend votre justificatif de paiement (ou est suspendu) avant activation Production. Deposez votre preuve dans la fiche du profil.",
+            403
+          );
+        }
+      } else {
+        const effective = computeEffectiveBillingState(sub);
+        if (effective.isSuspended) {
+          return errorResponse(
+            "Acces API Production suspendu en attente de reglement. Deposez votre preuve de paiement pour creer une cle Production.",
+            403
+          );
+        }
 
-      if (!/^\d{13}$/.test(company.ifu)) {
-        return errorResponse(
-          "Impossible de creer une cle de Production : renseignez un IFU valide (13 chiffres) dans Parametres > Entreprise.",
-          422
-        );
-      }
-      if (!company.mecef_verified_at) {
-        return errorResponse(
-          "Impossible de creer une cle de Production : configurez et testez d'abord votre jeton e-MECeF dans Parametres > Certification e-MECeF.",
-          422
-        );
+        if (!/^\d{13}$/.test(company.ifu)) {
+          return errorResponse(
+            "Impossible de creer une cle de Production : renseignez un IFU valide (13 chiffres) dans Parametres > Entreprise.",
+            422
+          );
+        }
+        if (!company.mecef_verified_at) {
+          return errorResponse(
+            "Impossible de creer une cle de Production : configurez et testez d'abord votre jeton e-MECeF dans Parametres > Certification e-MECeF.",
+            422
+          );
+        }
       }
     }
 
@@ -182,7 +233,7 @@ export async function POST(req: Request) {
     let created;
     try {
       created = await prisma.$transaction(async (tx) => {
-        if (environment === "live") {
+        if (environment === "live" && !resolvedProfile) {
           await activateLiveAccessAndTrialTx(tx, {
             companyId: company.id,
             ifu: company.ifu,
@@ -193,6 +244,7 @@ export async function POST(req: Request) {
           data: {
             company_id: company.id,
             target_company_id: targetCompany.id,
+            fiscal_profile_id: environment === "live" ? (resolvedProfile?.id ?? null) : null,
             created_by_user_id: user.id,
             name,
             prefix,
@@ -210,6 +262,10 @@ export async function POST(req: Request) {
             name: true,
             prefix: true,
             environment: true,
+            fiscal_profile_id: true,
+            fiscal_profile: {
+              select: { id: true, name: true, branch_name: true, ifu: true },
+            },
             preset: true,
             scopes: true,
             ip_allowlist: true,

@@ -80,6 +80,12 @@ export interface AdminPaymentProofRow {
   id: string;
   company_id: string;
   company: { id: string; name: string; ifu: string };
+  fiscal_profile?: {
+    id: string;
+    name: string;
+    branch_name: string | null;
+    ifu: string;
+  } | null;
   partner_app: { id: string; name: string } | null;
   submitted_by_user: { id: string; name: string; email: string };
   reviewed_by_admin: { id: string; name: string } | null;
@@ -133,6 +139,36 @@ export interface AdminPaymentConfigData {
   is_configured: boolean;
 }
 
+export interface AdminFiscalProfileRow {
+  id: string;
+  owner_company_id: string;
+  owner_company: { id: string; name: string; ifu: string };
+  profile_type: "establishment" | "branch";
+  name: string;
+  branch_name: string | null;
+  ifu: string;
+  mecef_mode: string;
+  mecef_nim: string | null;
+  mecef_verified_at: string | null;
+  mecef_token_source: string;
+  billing_status: string;
+  raw_billing_status: string;
+  billing_frequency: "monthly" | "yearly";
+  monthly_fee_xof: number;
+  annual_fee_xof: number;
+  included_monthly_invoices: number;
+  overage_unit_fee_xof: number;
+  current_period_end: string | null;
+  trial_ends_at: string | null;
+  revoked_at: string | null;
+  revoked_reason: string | null;
+  is_active: boolean;
+  keys_count: number;
+  pending_proofs_count: number;
+  current_month_certified: number;
+  total_due_xof: number;
+}
+
 export interface AdminApiBillingPayload {
   billing_month: string;
   kpis: {
@@ -152,6 +188,7 @@ export interface AdminApiBillingPayload {
   };
   payment_config: AdminPaymentConfigData;
   partners: AdminPartnerOption[];
+  profiles?: AdminFiscalProfileRow[];
 }
 
 export function formatXofAdmin(value: number): string {

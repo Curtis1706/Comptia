@@ -14,6 +14,7 @@ import { redactSecrets } from "@/lib/crypto";
 
 export interface InvoiceActorContext {
   companyId: string;
+  fiscalProfileId?: string | null;
   environment: ApiEnvironment;
   actorType: "user" | "api_key" | "partner" | "system";
   userId?: string | null;
@@ -58,6 +59,9 @@ export interface CreateInvoiceInput {
   notes?: string;
   additional_description?: string;
   commercial_message?: string;
+  operator_name?: string;
+  cashier_name?: string;
+  branch_name?: string;
   auto_normalize?: boolean;
   normalization_mode?: "sync" | "async";
   mecef_dgi_code?: string;
@@ -142,6 +146,89 @@ const COMPANY_ISSUER_SELECT = {
   is_sandbox_tenant: true,
 } as const;
 
+const FISCAL_PROFILE_ISSUER_SELECT = {
+  id: true,
+  name: true,
+  branch_name: true,
+  ifu: true,
+  rccm: true,
+  address: true,
+  city: true,
+  country: true,
+  phone: true,
+  email: true,
+  website: true,
+  logo_url: true,
+  tax_regime: true,
+} as const;
+
+export function encodeProfileExternalRef(
+  externalRef: string | undefined,
+  fiscalProfileId?: string | null
+): string | null {
+  if (!externalRef) return null;
+  if (!fiscalProfileId) return externalRef;
+  return `${fiscalProfileId}:${externalRef}`;
+}
+
+export function decodeProfileExternalRef(
+  stored: string | null | undefined,
+  fiscalProfileId?: string | null
+): string | null {
+  if (!stored) return null;
+  if (fiscalProfileId && stored.startsWith(`${fiscalProfileId}:`)) {
+    return stored.slice(fiscalProfileId.length + 1);
+  }
+  return stored;
+}
+
+export function buildInvoiceVerificationUrl(
+  dgiCode: string | null | undefined,
+  nim: string | null | undefined,
+  isSandbox: boolean
+): string | null {
+  if (!dgiCode) return null;
+  const baseVerify = isSandbox
+    ? "https://developper.impots.bj/sygmef-test/verification"
+    : "https://mecef.impots.bj/verify";
+  return `${baseVerify}?code=${encodeURIComponent(dgiCode)}&nim=${encodeURIComponent(nim || "")}`;
+}
+
+export function buildRawQrContentFromInvoice(invoice: {
+  mecef_qr_raw?: string | null;
+  mecef_dgi_code?: string | null;
+  mecef_nim?: string | null;
+  mecef_datetime?: Date | string | null;
+  company?: { ifu?: string | null; is_sandbox_tenant?: boolean | null } | null;
+  fiscal_profile?: { ifu?: string | null } | null;
+}): string | null {
+  if (invoice.mecef_qr_raw) return invoice.mecef_qr_raw;
+  if (!invoice.mecef_dgi_code) return null;
+
+  const isSandbox = Boolean(
+    invoice.company?.is_sandbox_tenant ||
+      invoice.mecef_dgi_code.startsWith("SIM1-") ||
+      invoice.mecef_dgi_code.startsWith("TEST-")
+  );
+  const effectiveIfu = invoice.fiscal_profile?.ifu || invoice.company?.ifu || "";
+
+  if (invoice.mecef_nim && effectiveIfu) {
+    const codeClean = invoice.mecef_dgi_code.replace(/-/g, "");
+    const dt = invoice.mecef_datetime ? new Date(invoice.mecef_datetime) : new Date();
+    const wat = new Date(dt.getTime() + 60 * 60 * 1000);
+    const pad = (n: number) => String(n).padStart(2, "0");
+    const tsWat = `${wat.getUTCFullYear()}${pad(wat.getUTCMonth() + 1)}${pad(
+      wat.getUTCDate()
+    )}${pad(wat.getUTCHours())}${pad(wat.getUTCMinutes())}${pad(wat.getUTCSeconds())}`;
+    if (invoice.mecef_dgi_code.startsWith("SIM1-")) {
+      return `SIM1;${invoice.mecef_nim};${codeClean};${effectiveIfu};${tsWat}`;
+    }
+    return `F;${invoice.mecef_nim};${codeClean};${effectiveIfu};${tsWat}`;
+  }
+
+  return buildInvoiceVerificationUrl(invoice.mecef_dgi_code, invoice.mecef_nim, isSandbox);
+}
+
 export function serializeInvoiceV1(invoice: any) {
   const payments = invoice.payments || [];
   const paidAmount = Math.round(
@@ -149,11 +236,26 @@ export function serializeInvoiceV1(invoice: any) {
   );
   const totalTtc = Math.round(toNumber(invoice.total_ttc));
   const isSandbox = Boolean(invoice.company?.is_sandbox_tenant);
+  const profile = invoice.fiscal_profile;
+  const issuerSource = profile || invoice.company;
+  const qrRaw = buildRawQrContentFromInvoice(invoice);
+  const verificationUrl = buildInvoiceVerificationUrl(
+    invoice.mecef_dgi_code,
+    invoice.mecef_nim,
+    Boolean(
+      isSandbox ||
+        invoice.mecef_dgi_code?.startsWith("SIM1-") ||
+        invoice.mecef_dgi_code?.startsWith("TEST-")
+    )
+  );
 
   return {
     id: invoice.id,
     reference: invoice.reference,
-    external_ref: invoice.external_ref ?? null,
+    external_ref: decodeProfileExternalRef(invoice.external_ref, invoice.fiscal_profile_id),
+    fiscal_profile_id: invoice.fiscal_profile_id ?? null,
+    branch_name: invoice.branch_name ?? profile?.branch_name ?? null,
+    operator_name: invoice.operator_name ?? null,
     type: invoice.type,
     status: invoice.status,
     source_quote_id: invoice.source_quote_id ?? null,
@@ -191,28 +293,33 @@ export function serializeInvoiceV1(invoice: any) {
       counters: invoice.mecef_counters ?? null,
       datetime: invoice.mecef_datetime ?? null,
       qr_code_data_url: invoice.mecef_qr_code ?? null,
+      qr_code_raw: qrRaw,
+      verification_url: verificationUrl,
       original_ref: invoice.mecef_original_ref ?? null,
       last_error: invoice.mecef_last_error ?? null,
       is_sandbox: isSandbox,
     },
-    issuer: invoice.company?.name
+    issuer: issuerSource?.name
       ? {
-          id: invoice.company.id,
-          name: invoice.company.name,
-          ifu: invoice.company.ifu ?? null,
-          rccm: invoice.company.rccm ?? null,
-          address: invoice.company.address ?? null,
-          city: invoice.company.city ?? null,
-          country: invoice.company.country ?? null,
-          phone: invoice.company.phone ?? null,
-          email: invoice.company.email ?? null,
-          website: invoice.company.website ?? null,
-          logo_url: invoice.company.logo_url ?? null,
+          id: issuerSource.id,
+          name: issuerSource.name,
+          branch_name: invoice.branch_name ?? profile?.branch_name ?? null,
+          ifu: issuerSource.ifu ?? null,
+          rccm: issuerSource.rccm ?? null,
+          address: issuerSource.address ?? null,
+          city: issuerSource.city ?? null,
+          country: issuerSource.country ?? null,
+          phone: issuerSource.phone ?? null,
+          email: issuerSource.email ?? null,
+          website: issuerSource.website ?? null,
+          logo_url: issuerSource.logo_url ?? null,
         }
       : undefined,
     pdf_url: `/api/v1/invoices/${invoice.id}/pdf`,
     ticket_pdf_url: `/api/v1/invoices/${invoice.id}/pdf?format=ticket`,
+    ticket_58mm_pdf_url: `/api/v1/invoices/${invoice.id}/pdf?format=ticket58`,
     qrcode_url: `/api/v1/invoices/${invoice.id}/qrcode`,
+    qrcode_raw_url: `/api/v1/invoices/${invoice.id}/qrcode?format=raw`,
     lines: (invoice.lines || []).map((l: any) => ({
       id: l.id,
       description: l.description,
@@ -232,6 +339,8 @@ export function serializeInvoiceV1(invoice: any) {
 export class InvoiceService {
   static async list(params: {
     companyId: string;
+    fiscalProfileId?: string | null;
+    onlyWebSynced?: boolean;
     page?: number;
     limit?: number;
     type?: InvoiceType;
@@ -245,14 +354,19 @@ export class InvoiceService {
   }) {
     const page = Math.max(1, params.page ?? 1);
     const limit = Math.min(100, Math.max(1, params.limit ?? 25));
+    const scopedExtRef = params.externalRef
+      ? encodeProfileExternalRef(params.externalRef, params.fiscalProfileId)
+      : undefined;
 
     const where: Prisma.InvoiceWhereInput = {
       company_id: params.companyId,
+      ...(params.fiscalProfileId ? { fiscal_profile_id: params.fiscalProfileId } : {}),
+      ...(params.onlyWebSynced ? { is_web_accounting_synced: true } : {}),
       ...(params.type ? { type: params.type } : {}),
       ...(params.status ? { status: params.status } : {}),
       ...(params.mecefState ? { mecef_state: params.mecefState as any } : {}),
       ...(params.clientId ? { client_id: params.clientId } : {}),
-      ...(params.externalRef ? { external_ref: params.externalRef } : {}),
+      ...(scopedExtRef ? { external_ref: scopedExtRef } : {}),
       ...((params.from || params.to)
         ? {
             issue_date: {
@@ -280,6 +394,7 @@ export class InvoiceService {
           client: true,
           payments: true,
           company: { select: COMPANY_ISSUER_SELECT },
+          fiscal_profile: { select: FISCAL_PROFILE_ISSUER_SELECT },
         },
         orderBy: { created_at: "desc" },
         skip: (page - 1) * limit,
@@ -291,14 +406,23 @@ export class InvoiceService {
     return { items, total, page, limit };
   }
 
-  static async getById(companyId: string, invoiceId: string) {
+  static async getById(
+    companyId: string,
+    invoiceId: string,
+    fiscalProfileId?: string | null
+  ) {
     const invoice = await prisma.invoice.findFirst({
-      where: { id: invoiceId, company_id: companyId },
+      where: {
+        id: invoiceId,
+        company_id: companyId,
+        ...(fiscalProfileId ? { fiscal_profile_id: fiscalProfileId } : {}),
+      },
       include: {
         lines: true,
         client: true,
         payments: { orderBy: { payment_date: "desc" } },
-        company: { select: { is_sandbox_tenant: true } },
+        company: { select: COMPANY_ISSUER_SELECT },
+        fiscal_profile: { select: FISCAL_PROFILE_ISSUER_SELECT },
       },
     });
     if (!invoice) {
@@ -392,7 +516,54 @@ export class InvoiceService {
       throw new ApiV1DomainError("Entreprise introuvable", "RESOURCE_NOT_FOUND", 404);
     }
 
-    const isTps = company.tax_regime === "tps";
+    let profile: {
+      id: string;
+      owner_company_id: string;
+      name: string;
+      branch_name: string | null;
+      ifu: string;
+      tax_regime: string;
+      sync_to_web_accounting: boolean;
+      revoked_at: Date | null;
+      is_active: boolean;
+    } | null = null;
+
+    if (ctx.fiscalProfileId) {
+      profile = await prisma.apiFiscalProfile.findFirst({
+        where: {
+          id: ctx.fiscalProfileId,
+          owner_company_id: ctx.companyId,
+        },
+        select: {
+          id: true,
+          owner_company_id: true,
+          name: true,
+          branch_name: true,
+          ifu: true,
+          tax_regime: true,
+          sync_to_web_accounting: true,
+          revoked_at: true,
+          is_active: true,
+        },
+      });
+      if (!profile || profile.revoked_at || !profile.is_active) {
+        throw new ApiV1DomainError(
+          "Profil fiscal introuvable ou revoque pour cette cle API",
+          "API_PROFILE_REVOKED",
+          403
+        );
+      }
+    }
+
+    // Isolation comptable stricte multi-IFU (FR-013)
+    const isWebAccountingSynced = profile
+      ? profile.ifu === company.ifu
+        ? Boolean(profile.sync_to_web_accounting)
+        : false
+      : true;
+
+    const effectiveTaxRegime = (profile?.tax_regime || company.tax_regime) as any;
+    const isTps = effectiveTaxRegime === "tps";
     const { processedLines, subtotal_ht, vat_amount, aib_amount, total_ttc } =
       computeInvoiceTotals(
         input.lines,
@@ -402,13 +573,24 @@ export class InvoiceService {
         input.tourist_tax_amount || 0
       );
 
+    const storedExternalRef = encodeProfileExternalRef(
+      input.external_ref,
+      profile?.id
+    );
+    const resolvedBranchName =
+      input.branch_name?.trim() ||
+      profile?.branch_name?.trim() ||
+      (profile ? profile.name : null);
+    const resolvedOperatorName =
+      input.operator_name?.trim() || input.cashier_name?.trim() || null;
+
     const createdInvoice = await prisma.$transaction(async (tx) => {
-      if (input.external_ref) {
+      if (storedExternalRef) {
         const dup = await tx.invoice.findUnique({
           where: {
             company_id_external_ref: {
               company_id: ctx.companyId,
-              external_ref: input.external_ref,
+              external_ref: storedExternalRef,
             },
           },
         });
@@ -426,7 +608,11 @@ export class InvoiceService {
       let resolvedOriginalRef = input.mecef_original_ref ?? null;
       if (input.type === "credit_note" && input.reference_invoice_id) {
         const orig = await tx.invoice.findFirst({
-          where: { id: input.reference_invoice_id, company_id: ctx.companyId },
+          where: {
+            id: input.reference_invoice_id,
+            company_id: ctx.companyId,
+            ...(profile ? { fiscal_profile_id: profile.id } : {}),
+          },
         });
         if (!orig) {
           throw new ApiV1DomainError(
@@ -477,7 +663,7 @@ export class InvoiceService {
       const invoice = await tx.invoice.create({
         data: {
           company_id: ctx.companyId,
-          external_ref: input.external_ref ?? null,
+          external_ref: storedExternalRef,
           reference_invoice_id: input.reference_invoice_id ?? null,
           type: input.type,
           reference,
@@ -485,6 +671,10 @@ export class InvoiceService {
           created_by: ctx.userId ?? null,
           api_key_id: ctx.apiKeyId ?? null,
           partner_app_id: ctx.partnerAppId ?? null,
+          fiscal_profile_id: profile?.id ?? null,
+          branch_name: resolvedBranchName,
+          operator_name: resolvedOperatorName,
+          is_web_accounting_synced: isWebAccountingSynced,
           subtotal_ht,
           vat_amount,
           total_ttc,
@@ -492,7 +682,7 @@ export class InvoiceService {
           due_date: input.due_date,
           notes: input.notes ?? null,
           payment_method: input.payment_method ?? null,
-          tax_regime: company.tax_regime,
+          tax_regime: effectiveTaxRegime,
           tax_rate: isTps ? 0 : 18,
           vat_exemption_reason: isTps
             ? "Entreprise au regime TPS - TVA non applicable"
@@ -531,11 +721,13 @@ export class InvoiceService {
           client: true,
           payments: true,
           company: { select: COMPANY_ISSUER_SELECT },
+          fiscal_profile: { select: FISCAL_PROFILE_ISSUER_SELECT },
         },
       });
 
       if (
         options?.createDraftAccountingEntryImmediately &&
+        isWebAccountingSynced &&
         (invoice.type === "invoice" || invoice.type === "credit_note")
       ) {
         await AccountingService.createJournalEntry(
@@ -623,7 +815,7 @@ export class InvoiceService {
     invoiceId: string,
     patch: Partial<CreateInvoiceInput>
   ) {
-    const existing = await this.getById(ctx.companyId, invoiceId);
+    const existing = await this.getById(ctx.companyId, invoiceId, ctx.fiscalProfileId);
     if (existing.status !== "draft" || (existing.mecef_state !== "draft" && existing.mecef_state !== "not_required")) {
       throw new ApiV1DomainError(
         "Facture figee : seules les factures en brouillon non soumises a la DGI peuvent etre modifiees",
@@ -633,7 +825,7 @@ export class InvoiceService {
     }
 
     const company = await prisma.company.findUnique({ where: { id: ctx.companyId } });
-    const isTps = company?.tax_regime === "tps";
+    const isTps = (existing.fiscal_profile?.tax_regime || company?.tax_regime) === "tps";
 
     const updated = await prisma.$transaction(async (tx) => {
       let subtotal_ht = toNumber(existing.subtotal_ht);
@@ -685,6 +877,10 @@ export class InvoiceService {
           ...(patch.commercial_message !== undefined
             ? { commercial_message: patch.commercial_message }
             : {}),
+          ...(patch.operator_name !== undefined || patch.cashier_name !== undefined
+            ? { operator_name: patch.operator_name ?? patch.cashier_name }
+            : {}),
+          ...(patch.branch_name !== undefined ? { branch_name: patch.branch_name } : {}),
           subtotal_ht,
           vat_amount,
           aib_amount,
@@ -695,6 +891,7 @@ export class InvoiceService {
           client: true,
           payments: true,
           company: { select: COMPANY_ISSUER_SELECT },
+          fiscal_profile: { select: FISCAL_PROFILE_ISSUER_SELECT },
         },
       });
     });
@@ -717,7 +914,7 @@ export class InvoiceService {
   }
 
   static async deleteDraft(ctx: InvoiceActorContext, invoiceId: string) {
-    const existing = await this.getById(ctx.companyId, invoiceId);
+    const existing = await this.getById(ctx.companyId, invoiceId, ctx.fiscalProfileId);
     if (
       existing.status !== "draft" ||
       (existing.mecef_state !== "draft" && existing.mecef_state !== "not_required")
@@ -759,8 +956,13 @@ export class InvoiceService {
     }
   ) {
     const quote = await prisma.invoice.findFirst({
-      where: { id: quoteId, company_id: ctx.companyId, type: "quote" },
-      include: { lines: true, client: true, company: true },
+      where: {
+        id: quoteId,
+        company_id: ctx.companyId,
+        type: "quote",
+        ...(ctx.fiscalProfileId ? { fiscal_profile_id: ctx.fiscalProfileId } : {}),
+      },
+      include: { lines: true, client: true, company: true, fiscal_profile: true },
     });
     if (!quote) {
       throw new ApiV1DomainError("Proforma (devis) introuvable", "RESOURCE_NOT_FOUND", 404);
@@ -772,7 +974,8 @@ export class InvoiceService {
     const issueDate = options?.issue_date ?? new Date();
     const dueDate =
       options?.due_date ?? new Date(issueDate.getTime() + 30 * 24 * 60 * 60 * 1000);
-    const isTps = quote.company.tax_regime === "tps";
+    const effectiveRegime = quote.fiscal_profile?.tax_regime || quote.company.tax_regime;
+    const isTps = effectiveRegime === "tps";
 
     const totals = computeInvoiceTotals(
       quote.lines.map((l) => ({
@@ -803,6 +1006,10 @@ export class InvoiceService {
           created_by: ctx.userId ?? null,
           api_key_id: ctx.apiKeyId ?? null,
           partner_app_id: ctx.partnerAppId ?? null,
+          fiscal_profile_id: quote.fiscal_profile_id ?? ctx.fiscalProfileId ?? null,
+          branch_name: quote.branch_name ?? null,
+          operator_name: quote.operator_name ?? null,
+          is_web_accounting_synced: quote.is_web_accounting_synced,
           subtotal_ht: totals.subtotal_ht,
           vat_amount: totals.vat_amount,
           total_ttc: totals.total_ttc,
@@ -810,7 +1017,7 @@ export class InvoiceService {
           due_date: dueDate,
           notes: quote.notes,
           payment_method: quote.payment_method,
-          tax_regime: quote.company.tax_regime,
+          tax_regime: effectiveRegime,
           tax_rate: isTps ? 0 : 18,
           vat_exemption_reason: isTps ? "Regime TPS - TVA non applicable" : null,
           aib_rate: quote.aib_rate,
@@ -836,6 +1043,7 @@ export class InvoiceService {
           client: true,
           payments: true,
           company: { select: COMPANY_ISSUER_SELECT },
+          fiscal_profile: { select: FISCAL_PROFILE_ISSUER_SELECT },
         },
       });
 
@@ -897,7 +1105,7 @@ export class InvoiceService {
     invoiceId: string,
     options?: { mode?: "sync" | "async"; requireCompanyTokenInLive?: boolean }
   ) {
-    const invoice = await this.getById(ctx.companyId, invoiceId);
+    const invoice = await this.getById(ctx.companyId, invoiceId, ctx.fiscalProfileId);
     if (invoice.type === "quote") {
       throw new ApiV1DomainError(
         "Une proforma ne peut pas etre validee fiscalement (convertissez-la d'abord en facture)",
@@ -944,7 +1152,7 @@ export class InvoiceService {
       reference?: string;
     }
   ) {
-    const invoice = await this.getById(ctx.companyId, invoiceId);
+    const invoice = await this.getById(ctx.companyId, invoiceId, ctx.fiscalProfileId);
     if (invoice.status === "cancelled") {
       throw new ApiV1DomainError("Impossible d'encaisser une facture annulee", "VALIDATION_ERROR", 422);
     }
@@ -1017,17 +1225,19 @@ export class InvoiceService {
         data: { status: isFullyPaid ? "paid" : "sent" },
       });
 
-      await AccountingService.recordPaymentEntry(tx, {
-        companyId: ctx.companyId,
-        invoiceReference: invoice.reference,
-        clientId: invoice.client_id,
-        amount: input.amount,
-        paymentDate: input.payment_date,
-        paymentMethod: input.payment_method,
-        userId: ctx.userId,
-        apiKeyId: ctx.apiKeyId,
-        partnerAppId: ctx.partnerAppId,
-      });
+      if (invoice.is_web_accounting_synced !== false) {
+        await AccountingService.recordPaymentEntry(tx, {
+          companyId: ctx.companyId,
+          invoiceReference: invoice.reference,
+          clientId: invoice.client_id,
+          amount: input.amount,
+          paymentDate: input.payment_date,
+          paymentMethod: input.payment_method,
+          userId: ctx.userId,
+          apiKeyId: ctx.apiKeyId,
+          partnerAppId: ctx.partnerAppId,
+        });
+      }
 
       await enqueueWebhookEvent(tx, {
         companyId: ctx.companyId,
@@ -1067,8 +1277,12 @@ export class InvoiceService {
     return payment;
   }
 
-  static async listPayments(companyId: string, invoiceId: string) {
-    const invoice = await this.getById(companyId, invoiceId);
+  static async listPayments(
+    companyId: string,
+    invoiceId: string,
+    fiscalProfileId?: string | null
+  ) {
+    const invoice = await this.getById(companyId, invoiceId, fiscalProfileId);
     const totalPaid = Math.round(
       invoice.payments.reduce((s, p) => s + toNumber(p.amount), 0)
     );
@@ -1093,8 +1307,12 @@ export class InvoiceService {
     };
   }
 
-  static async listMecefLogs(companyId: string, invoiceId: string) {
-    await this.getById(companyId, invoiceId);
+  static async listMecefLogs(
+    companyId: string,
+    invoiceId: string,
+    fiscalProfileId?: string | null
+  ) {
+    await this.getById(companyId, invoiceId, fiscalProfileId);
     const logs = await prisma.mecefLog.findMany({
       where: { company_id: companyId, invoice_id: invoiceId },
       orderBy: { created_at: "desc" },
@@ -1116,8 +1334,12 @@ export class InvoiceService {
     }));
   }
 
-  static async getQrCodePayload(companyId: string, invoiceId: string) {
-    const invoice = await this.getById(companyId, invoiceId);
+  static async getQrCodePayload(
+    companyId: string,
+    invoiceId: string,
+    fiscalProfileId?: string | null
+  ) {
+    const invoice = await this.getById(companyId, invoiceId, fiscalProfileId);
     if (!invoice.mecef_dgi_code) {
       throw new ApiV1DomainError(
         "Aucun code MECeF/DGI n'est encore genere pour cette facture",
@@ -1131,28 +1353,10 @@ export class InvoiceService {
         invoice.mecef_dgi_code.startsWith("SIM1-") ||
         invoice.mecef_dgi_code.startsWith("TEST-")
     );
-    const baseVerify = isSandbox
-      ? "https://developper.impots.bj/sygmef-test/verification"
-      : "https://mecef.impots.bj/verify";
-    const verificationUrl = `${baseVerify}?code=${encodeURIComponent(
-      invoice.mecef_dgi_code
-    )}&nim=${encodeURIComponent(invoice.mecef_nim || "")}`;
-
-    let qrContent = verificationUrl;
-    if (
-      !invoice.mecef_dgi_code.startsWith("SIM1-") &&
-      invoice.mecef_nim &&
-      invoice.company?.ifu
-    ) {
-      const codeClean = invoice.mecef_dgi_code.replace(/-/g, "");
-      const dt = invoice.mecef_datetime ? new Date(invoice.mecef_datetime) : new Date();
-      const wat = new Date(dt.getTime() + 60 * 60 * 1000);
-      const pad = (n: number) => String(n).padStart(2, "0");
-      const tsWat = `${wat.getUTCFullYear()}${pad(wat.getUTCMonth() + 1)}${pad(wat.getUTCDate())}${pad(
-        wat.getUTCHours()
-      )}${pad(wat.getUTCMinutes())}${pad(wat.getUTCSeconds())}`;
-      qrContent = `F;${invoice.mecef_nim};${codeClean};${invoice.company.ifu};${tsWat}`;
-    }
+    const verificationUrl =
+      buildInvoiceVerificationUrl(invoice.mecef_dgi_code, invoice.mecef_nim, isSandbox) || "";
+    const qrContent =
+      buildRawQrContentFromInvoice(invoice) || verificationUrl;
 
     const qrDataUrl =
       invoice.mecef_qr_code ||
@@ -1170,6 +1374,10 @@ export class InvoiceService {
     return {
       invoice_id: invoice.id,
       reference: invoice.reference,
+      fiscal_profile_id: invoice.fiscal_profile_id ?? null,
+      branch_name: invoice.branch_name ?? invoice.fiscal_profile?.branch_name ?? null,
+      operator_name: invoice.operator_name ?? null,
+      qr_code_raw: qrContent,
       qr_code_data_url: qrDataUrl,
       qr_code_svg: qrSvg,
       verification_url: verificationUrl,

@@ -73,6 +73,7 @@ export interface MecefPostResponse {
 export interface MecefSecurityElements {
   codeMECeFDGI: string;
   qrCode: string;
+  qrCodeRaw?: string;
   nim: string;
   counters: string;
   dateTime: string;
@@ -251,6 +252,196 @@ export async function resolveCompanyMecefConfig(
     ...envFallback,
     ifu: company.ifu || envFallback.ifu,
     nim: company.mecef_nim_configured || envFallback.nim,
+    isSandboxTenant: false,
+  };
+}
+
+export type MecefErrorCodeType =
+  | "MECEF_IFU_MISMATCH"
+  | "MECEF_TOKEN_INVALID"
+  | "MECEF_DGI_UNREACHABLE"
+  | "MECEF_NOT_CONFIGURED";
+
+export function buildMecefRemediationSteps(
+  code: MecefErrorCodeType,
+  details?: { expectedIfu?: string; tokenIfu?: string | null; mode?: string }
+): string[] {
+  if (code === "MECEF_IFU_MISMATCH") {
+    return [
+      `Verifiez que le jeton e-MECeF colle appartient bien a l'IFU ${details?.expectedIfu || "declare"}${details?.tokenIfu ? ` (le jeton saisi appartient actuellement a l'IFU ${details.tokenIfu})` : ""}.`,
+      "Connectez-vous sur le portail SyGMEF DGI (sygmef.impots.bj en Production ou developper.impots.bj en Test) avec le compte de l'entreprise concernee.",
+      "Ouvrez la rubrique Machine / API e-MECeF, copiez le jeton rattache a cet IFU exact puis testez a nouveau la connexion dans Ceilow.",
+    ];
+  }
+  if (code === "MECEF_TOKEN_INVALID") {
+    return [
+      "Verifiez que vous avez bien copie l'integralite du jeton JWT fourni par le portail DGI sans espace avant ou apres.",
+      `Controlez le mode selectionne (${details?.mode === "sandbox" ? "Test DGI developper.impots.bj" : "Production sygmef.impots.bj"}) : un jeton de Test ne fonctionne pas en Production et inversement.`,
+      "Si le jeton a expire ou ete regenere sur votre portail SyGMEF DGI, generez-en un nouveau et enregistrez-le ici.",
+    ];
+  }
+  if (code === "MECEF_DGI_UNREACHABLE") {
+    return [
+      "Les serveurs de la DGI (SyGMEF) mettent trop de temps a repondre ou sont temporairement indisponibles.",
+      "Patientez 1 a 2 minutes puis cliquez a nouveau sur Tester la connexion.",
+      "Verifiez que votre boitier ou profil SyGMEF est bien actif sur votre espace DGI.",
+    ];
+  }
+  return [
+    "Obtenez votre jeton API e-MECeF depuis votre espace contribuable SyGMEF DGI (ou cliquez sur Reprendre le jeton de Ceilow web si l'IFU est identique).",
+    "Collez le jeton dans cette configuration et lancez un test de connexion pour detecter votre NIM automatiquement.",
+  ];
+}
+
+export async function verifyDgiTokenAgainstIfu(params: {
+  token: string;
+  mode: "sandbox" | "production";
+  expectedIfu: string;
+  companyId?: string;
+}): Promise<{
+  ifu: string;
+  nim: string | null;
+  status: any;
+  mode: "sandbox" | "production";
+}> {
+  const cleanExpectedIfu = params.expectedIfu.trim().replace(/\s+/g, "");
+  const cleanToken = params.token.trim();
+  const urls = getUrlsForMode(params.mode);
+
+  const testConfig: ResolvedMecefConfig = {
+    mode: params.mode,
+    nim: "",
+    ifu: cleanExpectedIfu,
+    token: cleanToken,
+    ...urls,
+    isSandboxTenant: params.mode !== "production",
+  };
+
+  let statusData: any;
+  try {
+    statusData = await getInfoStatus(params.companyId, testConfig);
+  } catch (err: any) {
+    const httpStatus = Number(err?.status || 0);
+    const isAuthError = httpStatus === 401 || httpStatus === 403;
+    const code: MecefErrorCodeType = isAuthError
+      ? "MECEF_TOKEN_INVALID"
+      : "MECEF_DGI_UNREACHABLE";
+    const wrapped: any = new Error(
+      isAuthError
+        ? "Le jeton e-MECeF a ete refuse par la DGI (jeton invalide, expire ou mauvais environnement Test/Production)."
+        : err?.message || "Impossible de joindre le serveur DGI e-MECeF pour verifier le jeton."
+    );
+    wrapped.code = code;
+    wrapped.httpStatus = isAuthError ? 422 : 502;
+    wrapped.details = {
+      expected_ifu: cleanExpectedIfu,
+      mode: params.mode,
+      remediation_steps: buildMecefRemediationSteps(code, {
+        expectedIfu: cleanExpectedIfu,
+        mode: params.mode,
+      }),
+    };
+    throw wrapped;
+  }
+
+  const detectedIfu = String(statusData?.ifu || "")
+    .trim()
+    .replace(/\s+/g, "");
+  const detectedNim =
+    statusData?.nim || statusData?.emcfList?.[0]?.nim || null;
+
+  if (detectedIfu && detectedIfu !== cleanExpectedIfu) {
+    const err: any = new Error(
+      `Discordance IFU : ce jeton DGI appartient a l'IFU ${detectedIfu}, alors que ce profil declare l'IFU ${cleanExpectedIfu}.`
+    );
+    err.code = "MECEF_IFU_MISMATCH";
+    err.httpStatus = 422;
+    err.details = {
+      expected_ifu: cleanExpectedIfu,
+      token_ifu: detectedIfu,
+      nim: detectedNim,
+      mode: params.mode,
+      remediation_steps: buildMecefRemediationSteps("MECEF_IFU_MISMATCH", {
+        expectedIfu: cleanExpectedIfu,
+        tokenIfu: detectedIfu,
+        mode: params.mode,
+      }),
+    };
+    throw err;
+  }
+
+  return {
+    ifu: detectedIfu || cleanExpectedIfu,
+    nim: detectedNim ? String(detectedNim) : null,
+    status: statusData,
+    mode: params.mode,
+  };
+}
+
+/**
+ * Resout la configuration e-MECeF d'un profil fiscal API (etablissement ou filiale).
+ * Gere les modes: dedicated, copied_from_web, inherited_from_parent.
+ */
+export async function resolveFiscalProfileMecefConfig(
+  fiscalProfileId: string,
+  options?: { requireCompanyToken?: boolean }
+): Promise<ResolvedMecefConfig> {
+  const profile = await prisma.apiFiscalProfile.findUnique({
+    where: { id: fiscalProfileId },
+    include: {
+      parent_profile: true,
+    },
+  });
+
+  if (!profile) {
+    const err: any = new Error("Profil fiscal API introuvable.");
+    err.code = "MECEF_NOT_CONFIGURED";
+    throw err;
+  }
+
+  let encryptedToken = profile.mecef_token_encrypted;
+  let aadId = `api_profile:${profile.id}`;
+  let modeStr = profile.mecef_mode || "production";
+  let nim = profile.mecef_nim || "";
+
+  if (
+    profile.mecef_token_source === "inherited_from_parent" &&
+    profile.parent_profile
+  ) {
+    encryptedToken = profile.parent_profile.mecef_token_encrypted;
+    aadId = `api_profile:${profile.parent_profile.id}`;
+    modeStr = profile.parent_profile.mecef_mode || modeStr;
+    nim = profile.mecef_nim || profile.parent_profile.mecef_nim || "";
+  }
+
+  if (!encryptedToken) {
+    if (options?.requireCompanyToken) {
+      const err: any = new Error(
+        `Aucun jeton e-MECeF n'est configure pour "${profile.branch_name || profile.name}". Configurez et testez le jeton dans Parametres > Integrations.`
+      );
+      err.code = "MECEF_NOT_CONFIGURED";
+      throw err;
+    }
+    const envFallback = getMecefConfig();
+    return {
+      ...envFallback,
+      ifu: profile.ifu || envFallback.ifu,
+      nim: nim || envFallback.nim,
+      isSandboxTenant: false,
+    };
+  }
+
+  const decryptedToken = decryptSecret(encryptedToken, aadId, "mecef");
+  const rawMode = modeStr.toLowerCase() as MecefMode;
+  const effectiveMode: MecefMode = rawMode === "simulation" ? "sandbox" : rawMode;
+  const urls = getUrlsForMode(effectiveMode);
+
+  return {
+    mode: effectiveMode,
+    nim: nim || process.env.MECEF_NIM || "",
+    ifu: profile.ifu,
+    token: decryptedToken,
+    ...urls,
     isSandboxTenant: false,
   };
 }
@@ -563,9 +754,16 @@ export function buildMecefInvoicePayload(
     items.reduce((s, i) => s + i.price * i.quantity + (i.taxSpecific || 0), 0) +
       (aibAmount > 0 ? aibAmount : 0)
   );
-  const issuerIfu = String(invoice.company?.ifu || fallbackIfu || "")
+  const issuerIfu = String(
+    invoice.fiscal_profile?.ifu || invoice.company?.ifu || fallbackIfu || ""
+  )
     .trim()
     .replace(/\s+/g, "");
+
+  const operatorName =
+    String(invoice.operator_name || invoice.created_by_user?.name || "API Ceilow")
+      .trim()
+      .slice(0, 100) || "API Ceilow";
 
   const payload: MecefInvoiceRequest = {
     ifu: issuerIfu,
@@ -573,7 +771,7 @@ export function buildMecefInvoicePayload(
     items,
     client: clientPayload,
     operator: {
-      name: invoice.created_by_user?.name || "API Ceilow",
+      name: operatorName,
     },
     payment: [{ name: payType, amount: totalCalc }],
     additionalDescription,
@@ -669,10 +867,16 @@ export async function generateSimulatedSecurityElements(params: {
   });
   const docCode = params.invoice.type === "credit_note" ? "FA" : "FV";
   const seq = params.sequenceNumber ?? 1;
+  const pad2 = (n: number) => String(n).padStart(2, "0");
+  const compactDt = `${now.getFullYear()}${pad2(now.getMonth() + 1)}${pad2(now.getDate())}${pad2(
+    now.getHours()
+  )}${pad2(now.getMinutes())}${pad2(now.getSeconds())}`;
+  const qrCodeRaw = `SIM1;${params.nim};${rawCode.replace(/-/g, "")};${params.ifu};${compactDt}`;
 
   return {
     codeMECeFDGI: rawCode,
     qrCode: qrCodeDataUrl,
+    qrCodeRaw,
     nim: params.nim,
     counters: `${seq}/${seq} ${docCode}`,
     dateTime: formattedDate,

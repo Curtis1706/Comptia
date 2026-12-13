@@ -73,6 +73,21 @@ const GLOSSARY_ITEMS = [
     plain:
       "Le plan complet de toutes les routes de l'API Ceilow dans un seul fichier. Un developpeur l'importe en 1 clic dans Postman ou Insomnia pour tester l'API sans rien taper a la main, ou pour generer automatiquement le code client.",
   },
+  {
+    term: "Multi-IFU & Multi-filiales API",
+    plain:
+      "Un seul compte Ceilow autorise en Production peut piloter plusieurs etablissements (IFU distincts) ou plusieurs boutiques/caisses partageant le meme IFU. Chaque profil a sa propre cle clw_live_ et son suivi isole. Creer plusieurs cles pour la meme filiale (ex: rotation de cle) ne coute rien de plus.",
+  },
+  {
+    term: "Jeton e-MECeF Web vs Jeton API",
+    plain:
+      "Votre jeton DGI API est stocke de facon independante de votre comptabilite web Ceilow. Lors de l'ajout d'un etablissement avec le meme IFU, vous pouvez importer le jeton web en 1 clic ou saisir un second NIM SyGMEF dedie. Ceilow verifie a chaque fois que le jeton correspond bien a l'IFU saisi.",
+  },
+  {
+    term: "Ticket 80/58 mm, QR brut & Lien public",
+    plain:
+      "Recuperez le ticket pre-formate en PDF (?format=ticket 80 mm, ?format=ticket58 58 mm ou ?format=a4), la chaine texte brute du QR Code (?format=raw) pour imprimante thermique ESC/POS, ou un lien web temporaire revocable (/public-link) a envoyer au client final.",
+  },
 ];
 
 const ERROR_TROUBLESHOOTING = [
@@ -147,6 +162,30 @@ const ERROR_TROUBLESHOOTING = [
     code: "SANDBOX_DAILY_LIMIT_REACHED",
     cause: "Plafond journalier de factures simulees atteint dans votre espace Sandbox (500 par jour par defaut).",
     fix: "Attendez le lendemain (heure du Benin), reinitialisez votre Sandbox ou demandez un relevement temporaire au support.",
+  },
+  {
+    status: "422",
+    code: "MECEF_IFU_MISMATCH",
+    cause: "Le jeton e-MECeF DGI saisi appartient a un autre numero IFU que celui de l'etablissement ou de la filiale.",
+    fix: "Recuperez le jeton associe au bon IFU sur SyGMEF (portail DGI) et suivez les etapes dans details.remediation_steps, ou modifiez l'IFU du profil.",
+  },
+  {
+    status: "403",
+    code: "API_PROFILE_REVOKED",
+    cause: "L'etablissement ou la filiale rattachee a votre cle clw_live_ a ete revoque ou suspendu (paiement en retard ou action administrateur).",
+    fix: "Ouvrez Parametres > Integrations pour verifier le motif sur la fiche du profil ou deposer le justificatif de paiement. Les autres etablissements restent actifs.",
+  },
+  {
+    status: "422",
+    code: "MISSING_CLIENT_EMAIL",
+    cause: "Appel de POST /send-email sans adresse to alors que le client de la facture n'a pas d'email enregistre.",
+    fix: "Passez un champ to explicite dans le corps JSON de /send-email ou renseignez l'adresse mail du client lors de la creation.",
+  },
+  {
+    status: "410",
+    code: "PUBLIC_LINK_EXPIRED",
+    cause: "Le lien temporaire de consultation de la facture PDF (/public/invoices/...) a depasse sa duree de validite ou a ete revoque.",
+    fix: "Generez un nouveau lien public via POST /api/v1/invoices/{id}/public-link (duree configurable de 15 minutes a 30 jours).",
   },
 ];
 
@@ -280,7 +319,7 @@ export default function DevelopersPage() {
                 <span className="text-xs font-mono font-semibold text-muted">ETAPE 3</span>
                 <h3 className="text-sm font-semibold text-ink">Vous imprimez le QR / PDF</h3>
                 <p className="text-xs text-muted leading-relaxed">
-                  Recuperez <code className="font-mono text-ink">/qrcode</code> (image PNG ou texte brut pour imprimante thermique 80 mm) ou <code className="font-mono text-ink">/pdf</code> (facture A4 archivee a vie).
+                  Recuperez <code className="font-mono text-ink">/qrcode?format=raw</code> (ESC/POS), <code className="font-mono text-ink">/pdf?format=ticket</code> (80 mm) ou <code className="font-mono text-ink">ticket58</code> / <code className="font-mono text-ink">a4</code>, envoyez par e-mail via <code className="font-mono text-ink">/send-email</code> ou creez un lien client via <code className="font-mono text-ink">/public-link</code>.
                 </p>
               </div>
               <div className="rounded border border-border bg-background p-5 space-y-2">
@@ -356,8 +395,9 @@ export default function DevelopersPage() {
                 </div>
                 <ul className="space-y-2 text-xs text-muted">
                   <li>Accessible des la creation de votre compte Ceilow, sans jeton DGI requis.</li>
+                  <li>Inclut un <strong className="text-ink">testeur visuel zero code</strong> dans Parametres &gt; Integrations pour generer un ticket en 1 clic et verifier le QR brut ESC/POS.</li>
                   <li>Toutes les donnees vivent dans un dossier copie totalement separe de votre comptabilite reelle.</li>
-                  <li>Genere des factures PDF et QR Codes avec la mention <strong className="text-ink">SIMULATION, SANS VALEUR FISCALE</strong>.</li>
+                  <li>Genere des factures PDF (80 mm, 58 mm, A4) et QR Codes avec la mention <strong className="text-ink">SIMULATION, SANS VALEUR FISCALE</strong>.</li>
                   <li>Limites : 120 requetes/minute et 500 factures simulees/jour par defaut (0 FCFA, sans limite de duree).</li>
                 </ul>
               </div>
@@ -386,7 +426,7 @@ export default function DevelopersPage() {
                   </li>
                 </ol>
                 <p className="text-xs text-muted leading-relaxed">
-                  Une fois pret, remplacez simplement <code className="font-mono text-ink">clw_test_...</code> par <code className="font-mono text-ink">clw_live_...</code> dans votre ERP, sans changer une seule ligne de code.
+                  Une fois pret, remplacez simplement <code className="font-mono text-ink">clw_test_...</code> par la cle <code className="font-mono text-ink">clw_live_...</code> de l&apos;etablissement ou de la filiale dans votre ERP. Pour les comptes multi-IFU, un historique separe est disponible dans Integrations et les factures d&apos;un IFU tiers n&apos;ecrivent jamais dans votre comptabilite web principale.
                 </p>
               </div>
             </div>

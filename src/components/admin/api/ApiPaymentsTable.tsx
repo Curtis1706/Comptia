@@ -111,7 +111,12 @@ export function ApiPaymentsTable({ payments, onUpdated }: ApiPaymentsTableProps)
               <div className="flex items-start justify-between gap-2">
                 <div>
                   <p className="font-semibold text-ink">{p.company.name}</p>
-                  <p className="font-mono text-[11px] text-muted">
+                  {p.fiscal_profile && (
+                    <span className="mt-0.5 inline-block rounded border border-border bg-background px-2 py-0.5 text-[11px] font-medium text-ink">
+                      {p.fiscal_profile.branch_name || p.fiscal_profile.name} (IFU {p.fiscal_profile.ifu})
+                    </span>
+                  )}
+                  <p className="font-mono text-[11px] text-muted mt-0.5">
                     {p.transaction_ref} ({METHOD_LABELS[p.payment_method] || p.payment_method})
                   </p>
                 </div>
@@ -184,7 +189,12 @@ export function ApiPaymentsTable({ payments, onUpdated }: ApiPaymentsTableProps)
                   </td>
                   <td className="py-3 px-3">
                     <p className="font-semibold text-ink">{p.company.name}</p>
-                    <span className="font-mono text-[11px] text-muted">{p.company.ifu}</span>
+                    {p.fiscal_profile && (
+                      <span className="mt-0.5 inline-block rounded border border-border bg-background-secondary px-2 py-0.5 text-[11px] font-medium text-ink">
+                        {p.fiscal_profile.branch_name || p.fiscal_profile.name} (IFU {p.fiscal_profile.ifu})
+                      </span>
+                    )}
+                    <span className="block font-mono text-[11px] text-muted">{p.company.ifu}</span>
                   </td>
                   <td className="py-3 px-3">
                     <p className="text-ink">{METHOD_LABELS[p.payment_method] || p.payment_method}</p>

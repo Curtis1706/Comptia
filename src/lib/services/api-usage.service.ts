@@ -3,6 +3,7 @@ import { prisma } from "@/lib/prisma";
 import { logger } from "@/lib/observability/logger";
 import {
   computeEffectiveBillingState,
+  computeProfileBillingState,
   getOrCreateApiSubscription,
   resolveRealCompanyId,
 } from "@/lib/services/api-access.service";
@@ -306,5 +307,214 @@ export async function getCurrentMonthUsage(
     overage_fee_xof: charges.overageFeeXof,
     base_fee_xof: charges.baseFeeXof,
     is_billable: charges.isBillable,
+  };
+}
+
+/**
+ * Incremente le compteur mensuel (UTC+1) propre a un profil fiscal / filiale lors de la certification DGI.
+ * Ne jette jamais d'erreur bloquante.
+ */
+export async function recordProfileCertifiedInvoice(
+  fiscalProfileId: string,
+  ownerCompanyId: string,
+  confirmedAt = new Date()
+): Promise<void> {
+  try {
+    const profile = await prisma.apiFiscalProfile.findUnique({
+      where: { id: fiscalProfileId },
+      select: {
+        id: true,
+        billing_status: true,
+        billing_frequency: true,
+        monthly_fee_xof: true,
+        annual_fee_xof: true,
+        included_monthly_invoices: true,
+        overage_unit_fee_xof: true,
+        trial_ends_at: true,
+        grace_ends_at: true,
+        current_period_end: true,
+      },
+    });
+    if (!profile) return;
+
+    const billingMonth = getBeninBillingMonth(confirmedAt);
+    const { start, end } = getBeninMonthBounds(billingMonth);
+
+    const exactCount = await prisma.invoice.count({
+      where: {
+        fiscal_profile_id: fiscalProfileId,
+        mecef_state: "confirmed",
+        company: { is_sandbox_tenant: false },
+        OR: [
+          { mecef_confirmed_at: { gte: start, lt: end } },
+          { mecef_confirmed_at: null, updated_at: { gte: start, lt: end } },
+        ],
+      },
+    });
+
+    const charges = computeMonthlyCharges(
+      {
+        access_status: "approved",
+        billing_status: profile.billing_status,
+        billing_frequency: profile.billing_frequency,
+        monthly_fee_xof: profile.monthly_fee_xof,
+        annual_fee_xof: profile.annual_fee_xof,
+        included_monthly_invoices: profile.included_monthly_invoices,
+        overage_unit_fee_xof: profile.overage_unit_fee_xof,
+        trial_ends_at: profile.trial_ends_at,
+        grace_ends_at: profile.grace_ends_at,
+        current_period_end: profile.current_period_end,
+      },
+      exactCount,
+      confirmedAt
+    );
+
+    await prisma.apiProfileMonthlyUsage.upsert({
+      where: {
+        fiscal_profile_id_billing_month: {
+          fiscal_profile_id: fiscalProfileId,
+          billing_month: billingMonth,
+        },
+      },
+      create: {
+        fiscal_profile_id: fiscalProfileId,
+        owner_company_id: ownerCompanyId,
+        billing_month: billingMonth,
+        certified_invoices: charges.certifiedInvoices,
+        included_quota: charges.includedQuota,
+        overage_invoices: charges.overageInvoices,
+        base_fee_xof: charges.baseFeeXof,
+        overage_fee_xof: charges.overageFeeXof,
+        total_due_xof: charges.totalDueXof,
+        recomputed_at: new Date(),
+      },
+      update: {
+        certified_invoices: charges.certifiedInvoices,
+        included_quota: charges.includedQuota,
+        overage_invoices: charges.overageInvoices,
+        base_fee_xof: charges.baseFeeXof,
+        overage_fee_xof: charges.overageFeeXof,
+        total_due_xof: charges.totalDueXof,
+        recomputed_at: new Date(),
+      },
+    });
+  } catch (err) {
+    logger.warn("api_usage.record_profile_certified_failed", {
+      fiscal_profile_id: fiscalProfileId,
+      reason: err instanceof Error ? err.message : String(err),
+    });
+  }
+}
+
+export async function getApiUsageSummary(params: {
+  ownerCompanyId: string;
+  targetCompanyId: string;
+  fiscalProfileId?: string | null;
+  environment: "test" | "live";
+}) {
+  const billingMonth = getBeninBillingMonth();
+  const [sub, sandboxCompany] = await Promise.all([
+    getOrCreateApiSubscription(params.ownerCompanyId),
+    params.environment === "test"
+      ? Promise.resolve({ id: params.targetCompanyId })
+      : prisma.company.findUnique({
+          where: { parent_company_id: params.ownerCompanyId },
+          select: { id: true },
+        }),
+  ]);
+
+  const sandboxDailyUsed = sandboxCompany
+    ? await countSandboxInvoicesToday(sandboxCompany.id)
+    : 0;
+
+  if (params.fiscalProfileId) {
+    const [profile, profileSnap] = await Promise.all([
+      prisma.apiFiscalProfile.findFirst({
+        where: {
+          id: params.fiscalProfileId,
+          owner_company_id: params.ownerCompanyId,
+        },
+      }),
+      prisma.apiProfileMonthlyUsage.findUnique({
+        where: {
+          fiscal_profile_id_billing_month: {
+            fiscal_profile_id: params.fiscalProfileId,
+            billing_month: billingMonth,
+          },
+        },
+      }),
+    ]);
+
+    if (profile) {
+      const eff = computeProfileBillingState(profile);
+      const certified = profileSnap?.certified_invoices ?? 0;
+      const quota = profile.included_monthly_invoices;
+      const overage = Math.max(0, certified - quota);
+      const overageUnit = Math.round(Number(profile.overage_unit_fee_xof));
+
+      return {
+        environment: params.environment,
+        fiscal_profile: {
+          id: profile.id,
+          name: profile.name,
+          branch_name: profile.branch_name,
+          ifu: profile.ifu,
+          profile_type: profile.profile_type,
+          mecef_verified: Boolean(profile.mecef_verified_at),
+          mecef_nim: profile.mecef_nim,
+          mecef_token_source: profile.mecef_token_source,
+        },
+        access_status: sub.access_status,
+        billing_status: eff.effectiveStatus,
+        trial_ends_at: profile.trial_ends_at?.toISOString() ?? null,
+        current_period_end: profile.current_period_end?.toISOString() ?? null,
+        grace_ends_at: eff.graceEndsAt?.toISOString() ?? null,
+        monthly: {
+          billing_month: billingMonth,
+          certified_invoices: certified,
+          included_quota: quota,
+          remaining_included: Math.max(0, quota - certified),
+          overage_invoices: overage,
+          overage_unit_fee_xof: overageUnit,
+          estimated_overage_fee_xof: overage * overageUnit,
+        },
+        sandbox: {
+          daily_invoices_used: sandboxDailyUsed,
+          daily_invoices_limit: sub.sandbox_daily_limit,
+        },
+      };
+    }
+  }
+
+  const [eff, monthUsage] = await Promise.all([
+    Promise.resolve(computeEffectiveBillingState(sub)),
+    getCurrentMonthUsage(params.ownerCompanyId, sub),
+  ]);
+  const overageUnit = Math.round(Number(sub.overage_unit_fee_xof));
+
+  return {
+    environment: params.environment,
+    fiscal_profile: null,
+    access_status: sub.access_status,
+    billing_status: eff.effectiveStatus,
+    trial_ends_at: sub.trial_ends_at?.toISOString() ?? null,
+    current_period_end: sub.current_period_end?.toISOString() ?? null,
+    grace_ends_at: eff.graceEndsAt?.toISOString() ?? null,
+    monthly: {
+      billing_month: billingMonth,
+      certified_invoices: monthUsage.certified_invoices,
+      included_quota: monthUsage.included_quota,
+      remaining_included: Math.max(
+        0,
+        monthUsage.included_quota - monthUsage.certified_invoices
+      ),
+      overage_invoices: monthUsage.overage_invoices,
+      overage_unit_fee_xof: overageUnit,
+      estimated_overage_fee_xof: monthUsage.overage_fee_xof,
+    },
+    sandbox: {
+      daily_invoices_used: sandboxDailyUsed,
+      daily_invoices_limit: sub.sandbox_daily_limit,
+    },
   };
 }

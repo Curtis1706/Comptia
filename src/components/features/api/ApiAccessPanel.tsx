@@ -12,6 +12,9 @@ import {
   type PaymentProofItem,
 } from "@/components/features/api/ApiPaymentProofForm";
 import { ApiUsageMeter } from "@/components/features/api/ApiUsageMeter";
+import { ApiProfilesManager } from "@/components/features/api/ApiProfilesManager";
+import { ApiInvoicesHistoryPanel } from "@/components/features/api/ApiInvoicesHistoryPanel";
+import { SandboxVisualTester } from "@/components/features/api/SandboxVisualTester";
 import {
   AlertTriangle,
   ArrowRight,
@@ -80,6 +83,7 @@ interface ApiAccessPayload {
 
 interface ApiAccessPanelProps {
   onOpenTechnicalTools: () => void;
+  onCreateKeyForProfile?: (profileId: string) => void;
 }
 
 function formatXof(value: number): string {
@@ -99,7 +103,10 @@ function formatDateFr(iso: string | null): string | null {
   }).format(new Date(iso));
 }
 
-export function ApiAccessPanel({ onOpenTechnicalTools }: ApiAccessPanelProps) {
+export function ApiAccessPanel({
+  onOpenTechnicalTools,
+  onCreateKeyForProfile,
+}: ApiAccessPanelProps) {
   const queryClient = useQueryClient();
   const [requestOpen, setRequestOpen] = useState(false);
 
@@ -498,9 +505,19 @@ export function ApiAccessPanel({ onOpenTechnicalTools }: ApiAccessPanelProps) {
         </section>
       </div>
 
-      {/* Consommation mensuelle et depot de preuve de paiement une fois approuve */}
+      {/* Testeur visuel Sandbox accessible immediatement sans demande prealable */}
+      <SandboxVisualTester />
+
+      {/* Etablissements/filiales, consommation mensuelle et depot de preuve une fois approuve */}
       {isApproved && (
         <div className="space-y-6">
+          <ApiProfilesManager
+            isApproved={isApproved}
+            paymentInstructions={payload.payment_instructions}
+            paymentProofs={payload.payment_proofs}
+            onCreateKeyForProfile={onCreateKeyForProfile}
+          />
+
           <ApiUsageMeter
             certifiedInvoices={usage_current_month.certified_invoices}
             includedQuota={usage_current_month.included_quota}
@@ -522,6 +539,9 @@ export function ApiAccessPanel({ onOpenTechnicalTools }: ApiAccessPanelProps) {
           )}
         </div>
       )}
+
+      {/* Historique isole des factures API (Sandbox et Production multi-filiales) */}
+      <ApiInvoicesHistoryPanel isApproved={isApproved} />
 
       <ApiAccessRequestDialog
         open={requestOpen}

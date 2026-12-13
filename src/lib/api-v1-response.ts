@@ -18,6 +18,9 @@ export type ApiV1ErrorCode =
   | "INVOICE_IMMUTABLE"
   | "UNBALANCED_JOURNAL_ENTRY"
   | "MECEF_NOT_CONFIGURED"
+  | "MECEF_IFU_MISMATCH"
+  | "MECEF_TOKEN_INVALID"
+  | "MECEF_DGI_UNREACHABLE"
   | "MECEF_TIMEOUT"
   | "MECEF_DGI_ERROR"
   | "RATE_LIMIT_EXCEEDED"
@@ -25,7 +28,11 @@ export type ApiV1ErrorCode =
   | "SANDBOX_DAILY_LIMIT_REACHED"
   | "API_PRODUCTION_NOT_APPROVED"
   | "API_SUBSCRIPTION_SUSPENDED"
+  | "API_PROFILE_REVOKED"
+  | "API_PROFILE_SUSPENDED"
   | "API_SANDBOX_BLOCKED"
+  | "MISSING_CLIENT_EMAIL"
+  | "PUBLIC_LINK_EXPIRED"
   | "MAINTENANCE_MODE"
   | "SSRF_BLOCKED"
   | "PARTNER_NOT_VERIFIED"
@@ -147,6 +154,7 @@ export function apiV1Error(params: {
   status: number;
   request_id?: string;
   errors?: FieldValidationIssue[];
+  details?: Record<string, unknown>;
   headers?: Record<string, string>;
 }): NextResponse {
   const requestId = params.request_id || resolveRequestId();
@@ -160,6 +168,7 @@ export function apiV1Error(params: {
       error_code: params.error_code,
       request_id: requestId,
       ...(params.errors && params.errors.length > 0 ? { errors: params.errors } : {}),
+      ...(params.details ? { details: params.details } : {}),
     },
     { status: params.status, headers }
   );

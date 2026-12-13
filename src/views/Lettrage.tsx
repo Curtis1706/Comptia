@@ -11,9 +11,14 @@ import { fetcher } from "@/lib/fetcher";
 import { formatCFA, formatDate } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import { toast } from "sonner";
+import { usePlanCapabilities } from "@/hooks/usePlanCapabilities";
+import { PlanGateBanner } from "@/components/features/billing/PlanGateBanner";
+import { PlanLockedScreen } from "@/components/features/billing/PlanLockedScreen";
 
 export const Lettrage = () => {
   const queryClient = useQueryClient();
+  const { isLockedModule, isReadOnlyModule, canWriteModule } = usePlanCapabilities();
+  const canWriteAccounting = canWriteModule("accounting_entries");
   const [selectedLines, setSelectedLines] = useState<string[]>([]);
   const [accountFilter, setAccountFilter] = useState("411"); // Default: Clients
   const [isProcessing, setIsProcessing] = useState(false);
@@ -60,9 +65,21 @@ export const Lettrage = () => {
     }
   };
 
+  if (isLockedModule("accounting_entries")) {
+    return (
+      <div className="space-y-6">
+        <AccountingNav />
+        <PlanLockedScreen module="accounting_entries" />
+      </div>
+    );
+  }
+
   return (
     <div className="space-y-6">
       <AccountingNav />
+      {isReadOnlyModule("accounting_entries") && (
+        <PlanGateBanner module="accounting_entries" />
+      )}
       <PageHeader
         title="Lettrage Tiers"
         subtitle="Associez vos factures à leurs règlements pour équilibrer vos comptes de tiers"
@@ -77,7 +94,7 @@ export const Lettrage = () => {
             <Button
               size="sm"
               className={cn("shadow-glow", isBalanced ? "bg-success hover:bg-success/90" : "bg-primary")}
-              disabled={!isBalanced || isProcessing}
+              disabled={!isBalanced || isProcessing || !canWriteAccounting}
               onClick={handleLetter}
             >
               {isBalanced ? <ShieldCheck className="mr-2 h-4 w-4" /> : <Link2 className="mr-2 h-4 w-4" />}

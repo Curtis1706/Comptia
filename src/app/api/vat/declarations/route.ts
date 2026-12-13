@@ -3,6 +3,7 @@ import { successResponse, errorResponse, handlePrismaError, paginatedResponse } 
 import { prisma } from "@/lib/prisma";
 import { calculateVatForPeriod, validateDoubleEntry, nextEntryReference } from "@/lib/accounting";
 import { logAction } from "@/lib/audit";
+import { assertPlanModuleWriteAllowed } from "@/lib/services/plan-entitlements.service";
 import { PaginationSchema } from "@/lib/validators";
 import { NextResponse } from "next/server";
 
@@ -62,6 +63,13 @@ export async function POST(req: Request) {
   const { user } = permCheck;
 
   try {
+    const modCheck = await assertPlanModuleWriteAllowed(
+      user.company_id,
+      "vat_declarations",
+      { userId: user.id, userRole: user.role }
+    );
+    if (!modCheck.ok) return modCheck.response;
+
     const body = await req.json();
     const { period_start, period_end, declaration_type } = body;
 

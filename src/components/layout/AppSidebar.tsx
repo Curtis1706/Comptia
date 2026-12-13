@@ -23,6 +23,8 @@ import { useQuery } from "@tanstack/react-query";
 import { fetcher } from "@/lib/fetcher";
 import { isModuleEnabledForSector } from "@/constants/sector-modules";
 import { usePermissions } from "@/hooks/usePermissions";
+import { usePlanCapabilities } from "@/hooks/usePlanCapabilities";
+import { PRO_ONLY_MODULES } from "@/constants/subscription-plans";
 import { Module } from "@/lib/permissions";
 import Link from "next/link";
 import { signOut } from "next-auth/react";
@@ -176,6 +178,7 @@ export const AppSidebar = ({ open, onClose }: Props) => {
   const sector = user?.company?.sector;
 
   const { hasAccess } = usePermissions();
+  const { effectivePlan } = usePlanCapabilities();
 
   const isSettingsAccessible =
     hasAccess("company_settings") ||
@@ -325,6 +328,9 @@ export const AppSidebar = ({ open, onClose }: Props) => {
                   )}
                   {visibleGroupItems.map((item) => {
                     const Icon = item.icon;
+                    const isProOnly =
+                      effectivePlan === "gratuit" &&
+                      (PRO_ONLY_MODULES as ReadonlyArray<string>).includes(item.module);
                     return (
                       <NavLink
                         key={item.key}
@@ -341,7 +347,16 @@ export const AppSidebar = ({ open, onClose }: Props) => {
                         title={!isExpanded ? item.label : undefined}
                       >
                         <Icon className="w-4 h-4 shrink-0" />
-                        {isExpanded && <span className="truncate">{item.label}</span>}
+                        {isExpanded && (
+                          <span className="flex-1 flex items-center justify-between gap-2 min-w-0">
+                            <span className="truncate">{item.label}</span>
+                            {isProOnly && (
+                              <span className="text-[10px] font-semibold text-text-muted bg-background border border-border rounded px-1.5 py-0.5 shrink-0">
+                                Pro
+                              </span>
+                            )}
+                          </span>
+                        )}
                       </NavLink>
                     );
                   })}

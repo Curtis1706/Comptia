@@ -5,6 +5,7 @@ import { prisma } from "@/lib/prisma";
 import { logAction } from "@/lib/audit";
 import { generatePayrollEntryLines } from "@/lib/payroll";
 import { validateDoubleEntry } from "@/lib/accounting";
+import { assertPlanModuleWriteAllowed } from "@/lib/services/plan-entitlements.service";
 
 /**
  * POST /api/payroll/payslips/[id]/validate
@@ -17,6 +18,12 @@ export async function POST(req: Request, context: { params: Promise<{ id: string
   const { id } = await context.params;
 
   try {
+    const modCheck = await assertPlanModuleWriteAllowed(user.company_id, "payroll", {
+      userId: user.id,
+      userRole: user.role,
+    });
+    if (!modCheck.ok) return modCheck.response;
+
     const payroll = await prisma.payroll.findUnique({
       where: { id, company_id: user.company_id },
       include: { employee: true, lines: true },

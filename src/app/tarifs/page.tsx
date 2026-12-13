@@ -231,7 +231,7 @@ export default function TarifsPage() {
 
                 <div>
                   <Link
-                    href="/register"
+                    href="/register?plan=gratuit"
                     className="w-full py-3.5 px-4 rounded-xl text-xs font-bold text-ink bg-background-secondary hover:bg-border/60 border border-border transition-colors flex items-center justify-center gap-2 min-h-[44px]"
                   >
                     <span>Créer un compte</span>
@@ -313,7 +313,7 @@ export default function TarifsPage() {
 
                 <div>
                   <Link
-                    href="/register"
+                    href={`/register?plan=pro&freq=${isAnnual ? "yearly" : "monthly"}`}
                     className="w-full py-3.5 px-4 rounded-xl text-xs font-bold text-ink bg-primary hover:bg-primary-hover transition-colors shadow-xs flex items-center justify-center gap-2 min-h-[48px]"
                   >
                     <span>Tester 14 jours</span>
@@ -553,7 +553,7 @@ export default function TarifsPage() {
 
                   <div className="pt-2">
                     <Link
-                      href="/register"
+                      href={`/register?plan=pro&freq=${isAnnual ? "yearly" : "monthly"}`}
                       className="w-full py-3.5 px-4 rounded-xl text-xs font-bold text-ink bg-primary hover:bg-primary-hover transition-colors shadow-xs text-center flex items-center justify-center min-h-[44px]"
                     >
                       Tester gratuitement
@@ -1041,7 +1041,7 @@ export default function TarifsPage() {
                   </p>
                   <div className="flex flex-col sm:flex-row items-center gap-4 w-full sm:w-auto">
                     <Link
-                      href="/register"
+                      href={`/register?plan=pro&freq=${isAnnual ? "yearly" : "monthly"}`}
                       className="w-full sm:w-auto px-6 py-3.5 bg-primary text-ink text-xs font-bold rounded-xl shadow-xs hover:bg-primary-hover transition-colors flex items-center justify-center gap-2 min-h-[44px]"
                     >
                       <span>Tester 14 jours</span>
@@ -1140,7 +1140,7 @@ export default function TarifsPage() {
               </p>
               <div className="flex flex-col sm:flex-row items-center gap-4 w-full justify-center">
                 <Link
-                  href="/register"
+                  href={`/register?plan=pro&freq=${isAnnual ? "yearly" : "monthly"}`}
                   className="w-full sm:w-auto px-8 py-3.5 bg-primary text-ink text-xs font-bold rounded-xl shadow-xs hover:bg-primary-hover transition-colors flex items-center justify-center gap-2 min-h-[48px]"
                 >
                   <span>Tester gratuitement</span>

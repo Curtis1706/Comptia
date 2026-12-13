@@ -6,6 +6,7 @@ import {
   paginatedResponse,
 } from "@/lib/api-response";
 import { AccountingService } from "@/lib/services/accounting.service";
+import { assertPlanModuleWriteAllowed } from "@/lib/services/plan-entitlements.service";
 import { prisma } from "@/lib/prisma";
 import * as z from "zod";
 
@@ -80,6 +81,13 @@ export async function POST(req: Request) {
   const { user } = permCheck;
 
   try {
+    const modCheck = await assertPlanModuleWriteAllowed(
+      user.company_id,
+      "accounting_entries",
+      { userId: user.id, userRole: user.role }
+    );
+    if (!modCheck.ok) return modCheck.response;
+
     const body = await req.json();
     const parsed = CreateJournalEntrySchema.safeParse(body);
     if (!parsed.success) return zodErrorResponse(parsed.error);

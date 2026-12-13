@@ -28,9 +28,14 @@ import { fetcher } from "@/lib/fetcher";
 import { formatCFA, formatDate } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import { toast } from "sonner";
+import { usePlanCapabilities } from "@/hooks/usePlanCapabilities";
+import { PlanGateBanner } from "@/components/features/billing/PlanGateBanner";
+import { PlanLockedScreen } from "@/components/features/billing/PlanLockedScreen";
 
 export const Rapprochement = () => {
   const queryClient = useQueryClient();
+  const { isLockedModule, isReadOnlyModule, canWriteModule } = usePlanCapabilities();
+  const canWriteReconcile = canWriteModule("bank_reconciliation");
   const [activeTab, setActiveTab] = useState<"pending" | "history">("pending");
   const [treasurySource, setTreasurySource] = useState<"bank" | "mobile_money" | "cash">("bank");
   const [selectedBank, setSelectedBank] = useState<string[]>([]);
@@ -176,9 +181,21 @@ export const Rapprochement = () => {
     setLedgerSearch("");
   };
 
+  if (isLockedModule("bank_reconciliation")) {
+    return (
+      <div className="space-y-6 font-sans">
+        <AccountingNav />
+        <PlanLockedScreen module="bank_reconciliation" />
+      </div>
+    );
+  }
+
   return (
     <div className="space-y-6 font-sans">
       <AccountingNav />
+      {isReadOnlyModule("bank_reconciliation") && (
+        <PlanGateBanner module="bank_reconciliation" />
+      )}
       <PageHeader
         title="Rapprochement Bancaire & Trésorerie"
         subtitle="Rapprochez vos relevés bancaires (521) et Mobile Money (585) avec vos écritures comptables SYSCOHADA"
@@ -187,6 +204,7 @@ export const Rapprochement = () => {
             <Button
               variant="outline"
               size="sm"
+              disabled={!canWriteReconcile}
               onClick={() => setIsImportModalOpen(true)}
               className="rounded border-border text-ink hover:bg-background-secondary"
             >
@@ -209,7 +227,7 @@ export const Rapprochement = () => {
                 </div>
                 <Button
                   size="sm"
-                  disabled={!isBalanced || isProcessing}
+                  disabled={!isBalanced || isProcessing || !canWriteReconcile}
                   onClick={handleMatch}
                   className={cn(
                     "rounded font-semibold shadow-sm transition",
@@ -548,7 +566,7 @@ export const Rapprochement = () => {
                 </Button>
                 <Button
                   size="sm"
-                  disabled={!isBalanced || isProcessing}
+                  disabled={!isBalanced || isProcessing || !canWriteReconcile}
                   onClick={handleMatch}
                   className={cn(
                     "rounded font-semibold text-xs",

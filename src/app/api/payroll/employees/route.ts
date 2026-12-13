@@ -4,6 +4,10 @@ import { successResponse, errorResponse, handlePrismaError, paginatedResponse } 
 import { prisma } from "@/lib/prisma";
 import { logAction } from "@/lib/audit";
 import { PaginationSchema } from "@/lib/validators";
+import {
+  assertPlanModuleWriteAllowed,
+  assertPlanQuotaAvailable,
+} from "@/lib/services/plan-entitlements.service";
 import * as z from "zod";
 
 const CreateEmployeeSchema = z.object({
@@ -94,6 +98,19 @@ export async function POST(req: Request) {
   const { user } = permCheck;
 
   try {
+    const modCheck = await assertPlanModuleWriteAllowed(user.company_id, "payroll", {
+      userId: user.id,
+      userRole: user.role,
+    });
+    if (!modCheck.ok) return modCheck.response;
+
+    const quotaCheck = await assertPlanQuotaAvailable(user.company_id, "active_employees", {
+      userId: user.id,
+      userRole: user.role,
+      module: "payroll",
+    });
+    if (!quotaCheck.ok) return quotaCheck.response;
+
     const body = await req.json();
     const data = CreateEmployeeSchema.parse(body);
 

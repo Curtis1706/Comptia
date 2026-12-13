@@ -56,6 +56,9 @@ import { ApiCallLogsTable } from "@/components/features/api/ApiCallLogsTable";
 import { SandboxVisualTester } from "@/components/features/api/SandboxVisualTester";
 import { WebhooksManager } from "@/components/features/api/WebhooksManager";
 import { PartnerLinksManager } from "@/components/features/api/PartnerLinksManager";
+import { SaasPaymentProofForm } from "@/components/features/billing/SaasPaymentProofForm";
+import { usePlanCapabilities, BILLING_CAPABILITIES_QUERY_KEY } from "@/hooks/usePlanCapabilities";
+import { getPaymentProofStatusLabel } from "@/constants/subscription-plans";
 import { usePermissions } from "@/hooks/usePermissions";
 import type { Module, Permission } from "@/lib/permissions";
 import { InviteUserModal, ManageUserModal, UserRoleBadge } from "@/components/settings/UserModals";
@@ -91,14 +94,15 @@ const allSections: SettingSection[] = [
   { id: "mecef", label: "Certification e-MECeF", icon: ShieldCheck, module: "mecef_settings", level: "read" },
   { id: "integrations", label: "Intégrations", icon: Plug, module: "company_settings", level: "read" },
   { id: "security", label: "Sécurité & Audit", icon: Shield, module: "audit_log", level: "read" },
-  { id: "billing", label: "Facturation Studio", icon: CreditCard, module: "subscription_billing", level: "read" },
+  { id: "billing", label: "Abonnement et facturation", icon: CreditCard, module: "subscription_billing", level: "read" },
 ];
 
 export const Parametres = () => {
   const router = useRouter();
   const pathname = usePathname();
   const searchParams = useSearchParams();
-  const requestedSec = searchParams.get("tab") || searchParams.get("sec") || "entreprise";
+  const rawRequestedSec = searchParams.get("tab") || searchParams.get("sec") || "entreprise";
+  const requestedSec = rawRequestedSec === "facturation" ? "billing" : rawRequestedSec;
 
   const { canRead, canWrite } = usePermissions();
 
@@ -110,7 +114,7 @@ export const Parametres = () => {
   const isOwnerOrAdmin = currentUser?.role === "owner" || currentUser?.role === "admin";
 
   const accessibleSections = allSections.filter((s) => {
-    if (s.id === "integrations" || s.id === "mecef") {
+    if (s.id === "integrations" || s.id === "mecef" || s.id === "billing") {
       return isOwnerOrAdmin;
     }
     return s.level === "write" ? canWrite(s.module) : canRead(s.module);
@@ -497,8 +501,8 @@ const EntrepriseForm = () => {
         </div>
 
         {/* Encart Trésorerie & Soldes */}
-        <div className="mt-2 p-4 bg-[#FFF7ED] border border-[#FED7AA] rounded flex flex-col gap-3">
-          <div className="flex items-center gap-2 text-[#9A3412]">
+        <div className="mt-2 p-4 bg-background-secondary border border-border rounded flex flex-col gap-3">
+          <div className="flex items-center gap-2 text-ink">
             <Wallet className="h-4 w-4" />
             <span className="text-xs font-semibold uppercase tracking-wider">Trésorerie & Soldes</span>
           </div>
@@ -511,10 +515,10 @@ const EntrepriseForm = () => {
                 step="0.01"
                 defaultValue={company.initial_treasury_balance ?? 0}
                 onChange={() => setIsDirty(true)}
-                className="h-[44px] px-3 bg-background border border-[#FED7AA] rounded font-mono text-xs text-ink focus:outline-none focus:border-2 focus:border-ink focus:ring-0 tabular-nums"
+                className="h-[44px] px-3 bg-background border border-border rounded font-mono text-xs text-ink focus:outline-none focus:border-2 focus:border-ink focus:ring-0 tabular-nums"
               />
             </div>
-            <p className="text-[13px] text-[#4D4634] not-italic self-end pb-1.5">
+            <p className="text-[13px] text-text-muted not-italic self-end pb-1.5">
               Ce montant sera ajouté au solde calculé de vos comptes de classe 5 (Trésorerie & Banques).
             </p>
           </div>
@@ -1170,6 +1174,10 @@ const PlanComptable = () => {
 const UsersTable = () => {
   const [isInviteOpen, setIsInviteOpen] = useState(false);
   const [selectedUser, setSelectedUser] = useState<any | null>(null);
+  const { capabilities, isQuotaReached } = usePlanCapabilities();
+  const userLimit = capabilities?.limits?.max_users ?? null;
+  const activeUsersCount = capabilities?.usage?.collaborators ?? 0;
+  const userQuotaReached = isQuotaReached("active_users");
 
   const { data: currentUser } = useQuery<any>({
     queryKey: ["auth-me"],
@@ -1187,7 +1195,21 @@ const UsersTable = () => {
       <div className="flex flex-col sm:flex-row sm:items-center justify-between pb-2 border-b border-border gap-3">
         <div>
           <h2 className="text-base font-semibold text-ink">Équipe & Accès</h2>
-          <p className="text-xs text-muted mt-0.5">Gérez les collaborateurs et leurs permissions.</p>
+          <div className="flex flex-wrap items-center gap-2 mt-0.5">
+            <p className="text-xs text-muted">Gérez les collaborateurs et leurs permissions.</p>
+            {userLimit !== null && (
+              <span
+                className={cn(
+                  "inline-flex items-center px-2 py-0.5 rounded text-[11px] font-semibold tabular-nums border",
+                  userQuotaReached
+                    ? "bg-warning/15 text-ink border-warning/40"
+                    : "bg-background-secondary text-muted border-border"
+                )}
+              >
+                Utilisateurs actifs : {activeUsersCount} / {userLimit}
+              </span>
+            )}
+          </div>
         </div>
         <button
           onClick={() => setIsInviteOpen(true)}
@@ -1661,11 +1683,75 @@ function formatBytes(bytes: number): string {
 const WHATSAPP_BILLING_URL =
   "https://wa.me/2290162789305?text=Bonjour%20l%27%C3%A9quipe%20Ceilow%2C%20je%20souhaite%20changer%20ma%20formule%20d%27abonnement.";
 
+const BillingGaugeRow = ({
+  label,
+  used,
+  limit,
+  helper,
+}: {
+  label: string;
+  used: number;
+  limit: number | null;
+  helper: string;
+}) => {
+  const pct = limit && limit > 0 ? Math.min(100, Math.round((used / limit) * 100)) : 0;
+  const reached = limit !== null && used >= limit;
+
+  return (
+    <div className="flex flex-col gap-1.5 p-3.5 rounded-lg border border-border bg-background">
+      <div className="flex items-center justify-between gap-2">
+        <span className="text-xs font-medium text-muted">{label}</span>
+        <span className="font-mono text-sm font-bold text-ink tabular-nums">
+          {used} / {limit === null ? "Illimité" : limit}
+        </span>
+      </div>
+      {limit !== null && (
+        <div className="w-full h-1.5 rounded-full bg-background-secondary overflow-hidden">
+          <div
+            className={cn("h-full transition-all", reached ? "bg-warning" : "bg-ink")}
+            style={{ width: `${pct}%` }}
+          />
+        </div>
+      )}
+      <span className="text-[11px] text-muted leading-snug">{helper}</span>
+    </div>
+  );
+};
+
 const Billing = () => {
+  const queryClient = useQueryClient();
+  const [startingTrial, setStartingTrial] = useState(false);
+
   const { data, isLoading, isError, error, refetch } = useQuery<any>({
     queryKey: ["settings-billing"],
     queryFn: () => fetcher("/api/settings/billing"),
   });
+
+  const handleStartTrial = async () => {
+    setStartingTrial(true);
+    try {
+      const res = await fetch("/api/settings/billing/start-trial", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        credentials: "include",
+        body: JSON.stringify({ billing_frequency: "monthly" }),
+      });
+      const json = await res.json();
+      if (!res.ok || !json.success) {
+        toast.error(json.error || "Impossible d'activer l'essai gratuit Pro.");
+        return;
+      }
+      toast.success("Essai gratuit Pro de 14 jours activé !");
+      await Promise.all([
+        refetch(),
+        queryClient.invalidateQueries({ queryKey: BILLING_CAPABILITIES_QUERY_KEY }),
+      ]);
+    } catch {
+      toast.error("Erreur réseau lors de l'activation de l'essai.");
+    } finally {
+      setStartingTrial(false);
+    }
+  };
 
   if (isLoading) {
     return (
@@ -1682,145 +1768,205 @@ const Billing = () => {
       <div className="flex flex-col items-start gap-3 p-6">
         <h2 className="text-base font-semibold text-ink">Abonnement et facturation</h2>
         <p className="text-xs text-muted">
-          {(error as Error | null)?.message || "Impossible de charger votre abonnement."} Reessayez dans un instant.
+          {(error as Error | null)?.message || "Impossible de charger votre abonnement."} Réessayez dans un instant.
         </p>
         <button
           type="button"
           onClick={() => void refetch()}
           className="min-h-[44px] px-4 bg-background border border-border text-ink hover:bg-background-secondary rounded text-xs font-semibold transition-colors cursor-pointer"
         >
-          Reessayer
+          Réessayer
         </button>
       </div>
     );
   }
 
   const sub = data.subscription;
+  const limits = data.limits;
   const usage = data.usage;
   const payments: any[] = data.payments || [];
+  const pendingProof = data.pending_payment_proof ?? null;
+  const latestRejectedProof = payments.find((p) => p.status === "rejected") ?? null;
   const instructions = data.payment_instructions;
+  const pricingCatalog = data.pricing_catalog ?? {
+    pro: { monthly_xof: 15000, yearly_xof: 150000 },
+    entreprise: { monthly_xof: 45000, yearly_xof: 450000 },
+    cabinet: { monthly_xof: 45000, yearly_xof: 450000 },
+  };
+
+  const effectivePlan = sub?.effective_plan || sub?.plan || "gratuit";
   const statusMeta = sub ? SUBSCRIPTION_STATUS_LABELS[sub.status] : null;
-  const endDate = sub?.status === "trialing" && sub?.trial_ends_at ? sub.trial_ends_at : sub?.current_period_end;
+  const endDate =
+    sub?.status === "trialing" && sub?.trial_ends_at ? sub.trial_ends_at : sub?.current_period_end;
 
   return (
     <div className="flex flex-col p-4 sm:p-6 gap-6">
       <div>
         <h2 className="text-base font-semibold text-ink">Abonnement et facturation</h2>
         <p className="text-xs text-muted mt-0.5">
-          Votre formule Ceilow, votre consommation du mois et l&apos;historique de vos reglements. La facturation de l&apos;API se gere dans l&apos;onglet Integrations.
+          Votre formule Ceilow, vos plafonds du mois en cours (heure du Bénin) et le suivi de vos règlements. La facturation de l&apos;API se gère dans l&apos;onglet Intégrations.
         </p>
       </div>
 
-      {!sub ? (
-        <div className="p-6 bg-background-secondary border border-border rounded flex flex-col gap-3">
-          <h3 className="text-sm font-semibold text-ink">Aucun abonnement enregistre</h3>
-          <p className="text-xs text-muted">
-            Votre entreprise n&apos;a pas encore de formule active. Contactez l&apos;equipe Ceilow pour en definir une.
-          </p>
-          <a
-            href={WHATSAPP_BILLING_URL}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="min-h-[44px] self-start px-5 inline-flex items-center bg-primary text-ink rounded text-xs font-semibold hover:bg-primary/90 transition-colors"
-          >
-            Ecrire sur WhatsApp
-          </a>
-        </div>
-      ) : (
-        <div className="p-4 sm:p-6 bg-background-secondary border border-border rounded flex flex-col gap-4">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <span className="text-xs uppercase tracking-wider text-muted font-semibold">Formule actuelle</span>
+      {/* Carte Formule actuelle & Jauges */}
+      <div className="p-4 sm:p-6 bg-background-secondary border border-border rounded-xl flex flex-col gap-5">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <span className="text-xs uppercase tracking-wider text-muted font-semibold">
+            Formule actuelle
+          </span>
+          <div className="flex flex-wrap items-center gap-2">
+            {sub?.status === "trialing" && typeof sub?.trial_days_remaining === "number" && (
+              <span className="inline-flex items-center px-3 py-1 rounded text-xs font-semibold bg-primary/25 text-ink">
+                {sub.trial_days_remaining} jour(s) restant(s)
+              </span>
+            )}
             {statusMeta && (
-              <span className={cn("inline-flex items-center px-3 py-1 rounded text-xs font-semibold", statusMeta.tone)}>
+              <span
+                className={cn(
+                  "inline-flex items-center px-3 py-1 rounded text-xs font-semibold",
+                  statusMeta.tone
+                )}
+              >
                 {statusMeta.label}
               </span>
             )}
           </div>
-
-          <div className="flex flex-col gap-1">
-            <h3 className="text-2xl font-bold text-ink tracking-tight">
-              {PLAN_LABELS[sub.plan] || sub.plan}
-            </h3>
-            <p className="text-xs text-muted">
-              {sub.amount_xof > 0
-                ? `${sub.amount_xof.toLocaleString("fr-FR")} F CFA, facturation ${sub.billing_frequency === "yearly" ? "annuelle" : "mensuelle"}`
-                : "Formule sans frais d'abonnement."}
-              {sub.is_custom_price ? " Tarif personnalise par l'equipe Ceilow." : ""}
-            </p>
-            {endDate && (
-              <p className="text-xs text-ink">
-                {sub.status === "trialing" ? "Fin de l'essai gratuit : " : "Prochaine echeance : "}
-                <span className="font-semibold">{formatDateLong(endDate)}</span>
-              </p>
-            )}
-          </div>
-
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 py-3 border-y border-border">
-            <div className="flex flex-col">
-              <span className="text-xs text-muted">Collaborateurs</span>
-              <span className="font-mono text-lg font-bold text-ink tabular-nums">{usage.collaborators}</span>
-              <span className="text-[11px] text-muted">Comptes utilisateurs de votre espace.</span>
-            </div>
-            <div className="flex flex-col">
-              <span className="text-xs text-muted">Factures certifiees ce mois</span>
-              <span className="font-mono text-lg font-bold text-ink tabular-nums">{usage.certified_invoices_this_month}</span>
-              <span className="text-[11px] text-muted">Confirmees par la DGI depuis le 1er du mois.</span>
-            </div>
-            <div className="flex flex-col">
-              <span className="text-xs text-muted">Stockage des pieces</span>
-              <span className="font-mono text-lg font-bold text-ink tabular-nums">{formatBytes(usage.storage_bytes)}</span>
-              <span className="text-[11px] text-muted">{usage.documents} document(s) archive(s).</span>
-            </div>
-          </div>
-
-          <div className="flex flex-wrap items-center gap-3">
-            <a
-              href={WHATSAPP_BILLING_URL}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="min-h-[44px] px-5 inline-flex items-center bg-primary text-ink rounded text-xs font-semibold hover:bg-primary/90 transition-colors"
-            >
-              Changer de formule
-            </a>
-            <a
-              href="/parametres?tab=integrations"
-              className="min-h-[44px] px-4 inline-flex items-center bg-background border border-border text-ink hover:bg-background-secondary rounded text-xs font-semibold transition-colors"
-            >
-              Facturation de l&apos;API
-            </a>
-          </div>
         </div>
-      )}
 
-      {instructions?.mobile_number && (
-        <div className="p-4 bg-background border border-border rounded flex flex-col gap-1 text-xs">
-          <span className="font-semibold text-ink">Comment regler votre abonnement</span>
-          <p className="text-muted">
-            Envoyez le montant par Mobile Money ({(instructions.networks || []).join(", ") || "MTN, Moov, Celtiis"}) au{" "}
-            <span className="font-mono text-ink">{instructions.mobile_number}</span>
-            {instructions.holder_name ? ` (${instructions.holder_name})` : ""}, puis prevenez l&apos;equipe Ceilow avec la reference de la transaction.
+        <div className="flex flex-col gap-1">
+          <h3 className="text-2xl font-bold text-ink tracking-tight">
+            {PLAN_LABELS[effectivePlan] || effectivePlan}
+          </h3>
+          <p className="text-xs text-muted">
+            {sub?.amount_xof > 0
+              ? `${sub.amount_xof.toLocaleString("fr-FR")} F CFA, facturation ${
+                  sub.billing_frequency === "yearly" ? "annuelle" : "mensuelle"
+                }`
+              : "Formule gratuite sans engagement."}
+            {sub?.is_custom_price ? " Tarif personnalisé par l'équipe Ceilow." : ""}
           </p>
+          {endDate && effectivePlan !== "gratuit" && (
+            <p className="text-xs text-ink">
+              {sub?.status === "trialing" ? "Fin de l'essai gratuit : " : "Prochaine échéance : "}
+              <span className="font-semibold">{formatDateLong(endDate)}</span>
+            </p>
+          )}
         </div>
-      )}
 
+        {/* 4 Jauges explicatives temps réel */}
+        <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3 pt-2 border-t border-border">
+          <BillingGaugeRow
+            label="Factures DGI ce mois"
+            used={usage.certified_invoices_this_month}
+            limit={limits?.max_invoices_per_month ?? null}
+            helper="Factures certifiées DGI depuis le 1er du mois (devis et brouillons non comptés)."
+          />
+          <BillingGaugeRow
+            label="Collaborateurs actifs"
+            used={usage.collaborators}
+            limit={limits?.max_users ?? null}
+            helper="Comptes actifs pouvant se connecter à votre entreprise."
+          />
+          <BillingGaugeRow
+            label="Salariés en Paie"
+            used={usage.active_employees ?? 0}
+            limit={limits?.max_employees ?? null}
+            helper={
+              effectivePlan === "gratuit"
+                ? "Module disponible à partir du Plan Pro (jusqu'à 10 salariés)."
+                : "Salariés actifs gérés dans la paie CNSS / IPTS."
+            }
+          />
+          <BillingGaugeRow
+            label="Scans OCR ce mois"
+            used={usage.ocr_scans_this_month ?? 0}
+            limit={limits?.max_ocr_per_month ?? null}
+            helper={`Extraction automatique des reçus et relevés (${formatBytes(
+              usage.storage_bytes
+            )} stockés).`}
+          />
+        </div>
+
+        <div className="flex flex-wrap items-center gap-3">
+          {effectivePlan === "gratuit" && sub?.trial_eligible && (
+            <button
+              type="button"
+              onClick={handleStartTrial}
+              disabled={startingTrial}
+              className="min-h-[44px] px-5 inline-flex items-center gap-2 bg-primary text-ink rounded-lg text-xs font-semibold hover:bg-primary/90 transition-colors cursor-pointer disabled:opacity-60"
+            >
+              {startingTrial ? (
+                <>
+                  <Loader2 className="w-4 h-4 animate-spin" />
+                  <span>Activation...</span>
+                </>
+              ) : (
+                <span>Démarrer mon essai Pro 14 jours</span>
+              )}
+            </button>
+          )}
+
+          <a
+            href={WHATSAPP_BILLING_URL}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="min-h-[44px] px-4 inline-flex items-center bg-background border border-border text-ink hover:bg-background-secondary rounded-lg text-xs font-semibold transition-colors"
+          >
+            Support WhatsApp Ceilow
+          </a>
+
+          <a
+            href="/parametres?tab=integrations"
+            className="min-h-[44px] px-4 inline-flex items-center bg-background border border-border text-ink hover:bg-background-secondary rounded-lg text-xs font-semibold transition-colors"
+          >
+            Facturation de l&apos;API
+          </a>
+        </div>
+      </div>
+
+      {/* Formulaire de justificatif Mobile Money */}
+      <SaasPaymentProofForm
+        currentPlan={effectivePlan}
+        instructions={instructions}
+        pricingCatalog={pricingCatalog}
+        pendingProof={pendingProof}
+        latestRejectedProof={latestRejectedProof}
+        onSubmitted={() => {
+          void refetch();
+          void queryClient.invalidateQueries({ queryKey: BILLING_CAPABILITIES_QUERY_KEY });
+        }}
+      />
+
+      {/* Historique des règlements */}
       <div className="flex flex-col gap-3">
-        <h3 className="text-sm font-semibold text-ink">Historique des reglements</h3>
+        <h3 className="text-sm font-semibold text-ink">Historique des règlements</h3>
         {payments.length === 0 ? (
           <div className="p-6 bg-background-secondary border border-border rounded text-xs text-muted">
-            Aucun reglement enregistre pour le moment. Vos paiements apparaitront ici des que l&apos;equipe Ceilow les aura confirmes.
+            Aucun règlement enregistré pour le moment. Vos preuves Mobile Money et validations apparaîtront ici.
           </div>
         ) : (
           <>
             <div className="flex flex-col gap-2 md:hidden">
               {payments.map((p) => (
-                <div key={p.id} className="p-3 bg-background-secondary border border-border rounded text-xs flex flex-col gap-1">
+                <div
+                  key={p.id}
+                  className="p-3 bg-background-secondary border border-border rounded text-xs flex flex-col gap-1"
+                >
                   <div className="flex items-center justify-between gap-2">
                     <span className="font-mono font-semibold text-ink tabular-nums">
                       {p.amount_xof.toLocaleString("fr-FR")} F CFA
                     </span>
-                    <span className="text-muted">{PAYMENT_STATUS_LABELS[p.status] || p.status}</span>
+                    <span className="font-semibold text-ink">
+                      {getPaymentProofStatusLabel(p.status)}
+                    </span>
                   </div>
-                  <span className="text-muted">{PAYMENT_METHOD_LABELS[p.payment_method] || p.payment_method}</span>
+                  <span className="text-muted">
+                    {PAYMENT_METHOD_LABELS[p.payment_method] || p.payment_method}
+                    {p.external_ref ? ` · Réf ${p.external_ref}` : ""}
+                  </span>
+                  {p.rejection_reason && (
+                    <span className="text-error">Motif : {p.rejection_reason}</span>
+                  )}
                   <span className="text-muted">{formatDateLong(p.paid_at || p.created_at)}</span>
                 </div>
               ))}
@@ -1830,7 +1976,8 @@ const Billing = () => {
                 <thead>
                   <tr className="bg-background-secondary text-muted uppercase font-semibold border-b border-border">
                     <th className="px-4 py-2.5">Date</th>
-                    <th className="px-4 py-2.5">Moyen</th>
+                    <th className="px-4 py-2.5">Formule / Moyen</th>
+                    <th className="px-4 py-2.5">Référence</th>
                     <th className="px-4 py-2.5">Statut</th>
                     <th className="px-4 py-2.5 text-right">Montant</th>
                   </tr>
@@ -1838,9 +1985,24 @@ const Billing = () => {
                 <tbody className="divide-y divide-border">
                   {payments.map((p) => (
                     <tr key={p.id}>
-                      <td className="px-4 py-2.5 text-ink">{formatDateLong(p.paid_at || p.created_at)}</td>
-                      <td className="px-4 py-2.5 text-muted">{PAYMENT_METHOD_LABELS[p.payment_method] || p.payment_method}</td>
-                      <td className="px-4 py-2.5 text-muted">{PAYMENT_STATUS_LABELS[p.status] || p.status}</td>
+                      <td className="px-4 py-2.5 text-ink">
+                        {formatDateLong(p.paid_at || p.created_at)}
+                      </td>
+                      <td className="px-4 py-2.5 text-muted">
+                        {p.target_plan ? `${PLAN_LABELS[p.target_plan] || p.target_plan} · ` : ""}
+                        {PAYMENT_METHOD_LABELS[p.payment_method] || p.payment_method}
+                      </td>
+                      <td className="px-4 py-2.5 font-mono text-ink">
+                        {p.external_ref || "N/A"}
+                      </td>
+                      <td className="px-4 py-2.5">
+                        <span className="font-medium text-ink">
+                          {getPaymentProofStatusLabel(p.status)}
+                        </span>
+                        {p.rejection_reason && (
+                          <p className="text-[11px] text-error mt-0.5">{p.rejection_reason}</p>
+                        )}
+                      </td>
                       <td className="px-4 py-2.5 text-right font-mono tabular-nums text-ink">
                         {p.amount_xof.toLocaleString("fr-FR")} F CFA
                       </td>

@@ -46,7 +46,9 @@ import {
 import { Textarea } from "@/components/ui/textarea";
 import { toast } from "sonner";
 import { formatCFA } from "@/lib/format";
-import { fetcher } from "@/lib/fetcher";
+import { fetcher, dispatchPlanLimitIfApplicable } from "@/lib/fetcher";
+import { BILLING_CAPABILITIES_QUERY_KEY } from "@/hooks/usePlanCapabilities";
+import { useQueryClient } from "@tanstack/react-query";
 import { toMecefPrice } from "@/lib/mecef-mapping";
 import { enqueueInvoice } from "@/lib/offline-queue";
 
@@ -104,6 +106,7 @@ export const InvoiceModal = ({
   onSuccess,
   defaultType = "invoice",
 }: InvoiceModalProps) => {
+  const queryClient = useQueryClient();
   const [currentStep, setCurrentStep] = useState<1 | 2 | 3>(1);
   const [clients, setClients] = useState<any[]>([]);
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -344,9 +347,11 @@ export const InvoiceModal = ({
           );
         }
         onSuccess(result.data);
+        void queryClient.invalidateQueries({ queryKey: BILLING_CAPABILITIES_QUERY_KEY });
         onClose();
         form.reset();
       } else {
+        dispatchPlanLimitIfApplicable(result);
         toast.error(result.error || "Erreur lors de la création");
       }
     } catch (error) {

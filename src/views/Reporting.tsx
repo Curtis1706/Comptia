@@ -8,6 +8,9 @@ import { Area, AreaChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YA
 import { toast } from "sonner";
 import { fetcher } from "@/lib/fetcher";
 import { cn } from "@/lib/utils";
+import { usePlanCapabilities } from "@/hooks/usePlanCapabilities";
+import { PlanGateBanner } from "@/components/features/billing/PlanGateBanner";
+import { PlanLockedScreen } from "@/components/features/billing/PlanLockedScreen";
 
 // 5 Onglets principaux
 const tabs = [
@@ -50,6 +53,7 @@ export const Reporting = () => {
   const router = useRouter();
   const pathname = usePathname();
   const searchParams = useSearchParams();
+  const { isLockedModule, isReadOnlyModule } = usePlanCapabilities();
 
   const requestedTab = searchParams.get("tab") as Tab;
   const tab = tabs.some((t) => t.id === requestedTab) ? requestedTab : "dsf";
@@ -107,8 +111,18 @@ export const Reporting = () => {
 
   const dsfData = dsfRes?.data || dsfRes;
 
+  if (isLockedModule("reporting")) {
+    return <PlanLockedScreen module="reporting" />;
+  }
+
   return (
     <div className="space-y-6">
+      {isReadOnlyModule("reporting") && (
+        <PlanGateBanner
+          module="reporting"
+          customMessage="Votre entreprise est sur le Plan Gratuit. Vous pouvez consulter et exporter vos états financiers historiques (Bilan, Compte de résultat, DSF). Passez au Plan Pro pour débloquer l'ensemble des modules comptables."
+        />
+      )}
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
         <div className="flex flex-col">
           <h1 className="text-2xl font-bold tracking-tight text-ink font-sans">Reporting &amp; États Financiers</h1>

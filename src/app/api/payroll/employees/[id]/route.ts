@@ -3,6 +3,10 @@ import { requirePermission } from "@/lib/require-permission";
 import { successResponse, errorResponse, handlePrismaError } from "@/lib/api-response";
 import { prisma } from "@/lib/prisma";
 import { logAction } from "@/lib/audit";
+import {
+  assertPlanModuleWriteAllowed,
+  assertPlanQuotaAvailable,
+} from "@/lib/services/plan-entitlements.service";
 import * as z from "zod";
 
 const UpdateEmployeeSchema = z.object({
@@ -63,6 +67,12 @@ export async function PUT(req: Request, context: { params: Promise<{ id: string 
   const { id } = await context.params;
 
   try {
+    const modCheck = await assertPlanModuleWriteAllowed(user.company_id, "payroll", {
+      userId: user.id,
+      userRole: user.role,
+    });
+    if (!modCheck.ok) return modCheck.response;
+
     const body = await req.json();
     const data = UpdateEmployeeSchema.parse(body);
 
@@ -72,6 +82,15 @@ export async function PUT(req: Request, context: { params: Promise<{ id: string 
 
     if (!existing) {
       return errorResponse("Salarié non trouvé", 404);
+    }
+
+    if (data.status === "active" && existing.status !== "active") {
+      const quotaCheck = await assertPlanQuotaAvailable(user.company_id, "active_employees", {
+        userId: user.id,
+        userRole: user.role,
+        module: "payroll",
+      });
+      if (!quotaCheck.ok) return quotaCheck.response;
     }
 
     if (

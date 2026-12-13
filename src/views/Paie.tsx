@@ -26,6 +26,9 @@ import { DownloadPayslipButton } from "@/components/payroll/DownloadPayslipButto
 import { EditPayslipModal } from "@/components/payroll/EditPayslipModal";
 import { PermissionGate } from "@/components/PermissionGate";
 import { usePermissions } from "@/hooks/usePermissions";
+import { usePlanCapabilities } from "@/hooks/usePlanCapabilities";
+import { PlanGateBanner } from "@/components/features/billing/PlanGateBanner";
+import { PlanLockedScreen } from "@/components/features/billing/PlanLockedScreen";
 import { DataTablePagination } from "@/components/ui/data-table-pagination";
 import { UserAvatar } from "@/components/ui/user-avatar";
 
@@ -40,6 +43,8 @@ export const Paie = () => {
   const searchParams = useSearchParams();
   const queryClient = useQueryClient();
   const { canRead } = usePermissions();
+  const { isLockedModule, isReadOnlyModule, canWriteModule } = usePlanCapabilities();
+  const canWritePayroll = canWriteModule("payroll");
 
   const accessibleTabs = allTabs.filter((t) => canRead(t.module as any));
   const requestedTab = searchParams.get("tab") || "bulletins";
@@ -270,8 +275,13 @@ export const Paie = () => {
     return filteredEmployees.slice(start, start + employeePageSize);
   }, [filteredEmployees, employeePage, employeePageSize]);
 
+  if (isLockedModule("payroll")) {
+    return <PlanLockedScreen module="payroll" />;
+  }
+
   return (
     <div className="flex flex-col w-full space-y-6">
+      {isReadOnlyModule("payroll") && <PlanGateBanner module="payroll" />}
       {/* ========================================================================= */}
       {/* 1. EN-TÊTE DE PAGE (DESIGN STRICT CONFORME À LA MAQUETTE HTML)            */}
       {/* ========================================================================= */}
@@ -344,7 +354,7 @@ export const Paie = () => {
                 <button
                   type="button"
                   onClick={handleGenerate}
-                  disabled={isGenerating || activeEmployeesCount === 0}
+                  disabled={isGenerating || activeEmployeesCount === 0 || !canWritePayroll}
                   className="min-h-[44px] px-4 bg-primary hover:bg-primary-hover active:scale-[0.99] text-ink font-semibold text-xs rounded border border-ink/20 flex items-center gap-2 transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
                 >
                   {isGenerating ? (
@@ -363,11 +373,12 @@ export const Paie = () => {
             <PermissionGate module="employees" level="write">
               <button
                 type="button"
+                disabled={!canWritePayroll}
                 onClick={() => {
                   setSelectedEmployee(null);
                   setIsEmployeeModalOpen(true);
                 }}
-                className="h-9 px-4 bg-primary hover:bg-primary-hover active:scale-[0.99] text-ink font-semibold text-xs rounded border border-ink/20 flex items-center gap-2 transition-colors cursor-pointer"
+                className="h-9 px-4 bg-primary hover:bg-primary-hover active:scale-[0.99] text-ink font-semibold text-xs rounded border border-ink/20 flex items-center gap-2 transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
               >
                 <Plus className="w-4 h-4 text-ink stroke-[2.5]" />
                 <span>Nouveau salarié</span>

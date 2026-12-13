@@ -27,7 +27,8 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { fetcher } from "@/lib/fetcher";
+import { fetcher, dispatchPlanLimitIfApplicable } from "@/lib/fetcher";
+import { usePlanCapabilities, BILLING_CAPABILITIES_QUERY_KEY } from "@/hooks/usePlanCapabilities";
 import { formatCFA, formatDate } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import { toast } from "sonner";
@@ -41,6 +42,10 @@ type FilterStatus = "all" | "processing" | "to_verify" | "processed" | "error";
 
 export function Documents() {
   const queryClient = useQueryClient();
+  const { capabilities, isQuotaReached } = usePlanCapabilities();
+  const ocrLimit = capabilities?.limits?.max_ocr_per_month ?? null;
+  const ocrUsed = capabilities?.usage?.ocr_scans_this_month ?? 0;
+  const ocrQuotaReached = isQuotaReached("ocr_scans_per_month");
 
   // Navigation entre la vue liste et la vue vérification
   const [currentView, setCurrentView] = useState<"list" | "verify">("list");
@@ -243,7 +248,9 @@ export function Documents() {
       if (data.success) {
         toast.success("Traitement OCR relancé");
         queryClient.invalidateQueries({ queryKey: ["documents"] });
+        queryClient.invalidateQueries({ queryKey: BILLING_CAPABILITIES_QUERY_KEY });
       } else {
+        dispatchPlanLimitIfApplicable(data);
         toast.error(data.error || "Impossible de relancer l'OCR");
       }
     } catch {
@@ -418,9 +425,23 @@ export function Documents() {
           <h1 className="text-2xl font-bold tracking-tight text-ink">
             Documents & Justificatifs
           </h1>
-          <p className="text-xs text-muted mt-1 font-medium">
-            Centralisez vos justificatifs et validez les données extraites automatiquement (OCR).
-          </p>
+          <div className="flex flex-wrap items-center gap-2 mt-1">
+            <p className="text-xs text-muted font-medium">
+              Centralisez vos justificatifs et validez les données extraites automatiquement (OCR).
+            </p>
+            {ocrLimit !== null && (
+              <span
+                className={cn(
+                  "inline-flex items-center px-2 py-0.5 rounded text-[11px] font-semibold tabular-nums border",
+                  ocrQuotaReached
+                    ? "bg-warning/15 text-ink border-warning/40"
+                    : "bg-background text-text-muted border-border"
+                )}
+              >
+                Scans OCR ce mois : {ocrUsed} / {ocrLimit}
+              </span>
+            )}
+          </div>
         </div>
 
         <div className="flex items-center gap-2">

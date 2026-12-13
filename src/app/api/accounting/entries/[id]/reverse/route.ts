@@ -1,6 +1,7 @@
 import { requirePermission } from "@/lib/require-permission";
 import { successJson, handleServiceError } from "@/lib/api-response";
 import { AccountingService } from "@/lib/services/accounting.service";
+import { assertPlanModuleWriteAllowed } from "@/lib/services/plan-entitlements.service";
 
 /**
  * POST /api/accounting/entries/[id]/reverse
@@ -12,6 +13,13 @@ export async function POST(req: Request, context: { params: Promise<{ id: string
   const { id } = await context.params;
 
   try {
+    const modCheck = await assertPlanModuleWriteAllowed(
+      user.company_id,
+      "accounting_entries",
+      { userId: user.id, userRole: user.role }
+    );
+    if (!modCheck.ok) return modCheck.response;
+
     const reversed = await AccountingService.reverseEntry(
       {
         companyId: user.company_id,

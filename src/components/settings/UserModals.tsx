@@ -33,6 +33,8 @@ import {
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { UserAvatar } from "@/components/ui/user-avatar";
+import { dispatchPlanLimitIfApplicable } from "@/lib/fetcher";
+import { BILLING_CAPABILITIES_QUERY_KEY } from "@/hooks/usePlanCapabilities";
 
 export const ROLE_DEFINITIONS = [
   {
@@ -150,12 +152,14 @@ export function InviteUserModal({ isOpen, onClose }: InviteUserModalProps) {
       if (res.ok && data.success) {
         toast.success(`Collaborateur ${name} invité avec le rôle ${role}`);
         queryClient.invalidateQueries({ queryKey: ["users"] });
+        queryClient.invalidateQueries({ queryKey: BILLING_CAPABILITIES_QUERY_KEY });
         setName("");
         setEmail("");
         setPassword("Benin2026@Securite");
         setRole("accountant");
         onClose();
       } else {
+        dispatchPlanLimitIfApplicable(data);
         toast.error(data.error || "Erreur lors de l'invitation");
       }
     } catch (err: any) {
@@ -362,8 +366,10 @@ export function ManageUserModal({ user, currentUserRole, isOpen, onClose }: Mana
       if (res.ok && data.success) {
         toast.success("Collaborateur mis à jour");
         queryClient.invalidateQueries({ queryKey: ["users"] });
+        queryClient.invalidateQueries({ queryKey: BILLING_CAPABILITIES_QUERY_KEY });
         onClose();
       } else {
+        dispatchPlanLimitIfApplicable(data);
         toast.error(data.error || "Erreur lors de la mise à jour");
       }
     } catch (e) {
@@ -391,8 +397,10 @@ export function ManageUserModal({ user, currentUserRole, isOpen, onClose }: Mana
       if (res.ok && data.success) {
         toast.success(isActive ? "Compte suspendu" : "Compte réactivé");
         queryClient.invalidateQueries({ queryKey: ["users"] });
+        queryClient.invalidateQueries({ queryKey: BILLING_CAPABILITIES_QUERY_KEY });
         onClose();
       } else {
+        dispatchPlanLimitIfApplicable(data);
         toast.error(data.error || "Action impossible");
       }
     } catch (e) {

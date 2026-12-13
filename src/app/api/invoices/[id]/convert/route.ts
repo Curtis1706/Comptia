@@ -2,6 +2,7 @@ import { prisma } from "@/lib/prisma";
 import { requirePermission } from "@/lib/require-permission";
 import { successJson, handleServiceError } from "@/lib/api-response";
 import { InvoiceService } from "@/lib/services/invoice.service";
+import { assertPlanQuotaAvailable } from "@/lib/services/plan-entitlements.service";
 
 export const maxDuration = 60;
 
@@ -19,6 +20,15 @@ export async function POST(req: Request, context: { params: Promise<{ id: string
     const canNormalize = Boolean(
       companyMecef?.mecef_token_encrypted || companyMecef?.is_sandbox_tenant
     );
+
+    if (canNormalize) {
+      const quotaCheck = await assertPlanQuotaAvailable(
+        user.company_id,
+        "certified_invoices_per_month",
+        { userId: user.id, userRole: user.role, module: "invoices" }
+      );
+      if (!quotaCheck.ok) return quotaCheck.response;
+    }
 
     const result = await InvoiceService.convertQuoteToInvoice(
       {

@@ -3,6 +3,7 @@ import { requirePermission } from "@/lib/require-permission";
 import { successResponse, errorResponse, handlePrismaError } from "@/lib/api-response";
 import { prisma } from "@/lib/prisma";
 import { logAction } from "@/lib/audit";
+import { assertPlanModuleWriteAllowed } from "@/lib/services/plan-entitlements.service";
 
 /**
  * POST /api/vat/declarations/[id]/submit
@@ -15,6 +16,13 @@ export async function POST(req: Request, context: { params: Promise<{ id: string
   const { id } = await context.params;
 
   try {
+    const modCheck = await assertPlanModuleWriteAllowed(
+      user.company_id,
+      "vat_declarations",
+      { userId: user.id, userRole: user.role }
+    );
+    if (!modCheck.ok) return modCheck.response;
+
     const declaration = await prisma.vatDeclaration.findUnique({
       where: { id, company_id: user.company_id },
     });

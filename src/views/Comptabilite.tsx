@@ -38,6 +38,9 @@ import { formatCFA, formatDate } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import { detectAndParseCSV } from "@/lib/csv-parser";
 import { AccountingNav } from "@/components/accounting/AccountingNav";
+import { usePlanCapabilities } from "@/hooks/usePlanCapabilities";
+import { PlanGateBanner } from "@/components/features/billing/PlanGateBanner";
+import { PlanLockedScreen } from "@/components/features/billing/PlanLockedScreen";
 import { toast } from "sonner";
 
 const JOURNAL_CONFIG: Record<string, { label: string; badge: string }> = {
@@ -58,6 +61,8 @@ const getCleanStatus = (status: string): CleanStatus => {
 };
 
 export const Comptabilite = () => {
+  const { isLockedModule, isReadOnlyModule, canWriteModule } = usePlanCapabilities();
+  const canWriteAccounting = canWriteModule("accounting_entries");
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(10);
   const [query, setQuery] = useState("");
@@ -434,9 +439,21 @@ export const Comptabilite = () => {
   const endIdx = Math.min(page * pageSize, totalEntries);
   const totalPages = Math.ceil(totalEntries / pageSize) || 1;
 
+  if (isLockedModule("accounting_entries")) {
+    return (
+      <div className="space-y-4 max-w-[1600px] mx-auto pb-12 font-sans">
+        <AccountingNav />
+        <PlanLockedScreen module="accounting_entries" />
+      </div>
+    );
+  }
+
   return (
     <div className="space-y-4 max-w-[1600px] mx-auto pb-12 font-sans">
       <AccountingNav />
+      {isReadOnlyModule("accounting_entries") && (
+        <PlanGateBanner module="accounting_entries" />
+      )}
 
       {/* ========================================================================= */}
       {/* 1. EN-TÊTE DE PAGE (FORMAT STRICT DU DESIGN HTML)                         */}
@@ -463,6 +480,7 @@ export const Comptabilite = () => {
             <Button
               variant="outline"
               size="sm"
+              disabled={!canWriteAccounting}
               onClick={() => document.getElementById("csv-import-file")?.click()}
               className="h-9 px-3 rounded bg-background text-ink border border-border hover:bg-background-secondary text-xs font-semibold"
             >
@@ -484,6 +502,7 @@ export const Comptabilite = () => {
           <PermissionGate module="accounting_entries" level="write">
             <Button
               size="sm"
+              disabled={!canWriteAccounting}
               onClick={() => {
                 setDuplicateSource(null);
                 setIsModalOpen(true);

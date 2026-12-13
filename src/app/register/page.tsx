@@ -1,12 +1,26 @@
 "use client";
 
-import React, { useState, useEffect } from "react";
-import { useRouter } from "next/navigation";
+import React, { Suspense, useState, useEffect, useRef } from "react";
+import { useRouter, useSearchParams } from "next/navigation";
 import Link from "next/link";
 import Image from "next/image";
-import { ArrowLeft, Eye, EyeOff, Loader2, Check, AlertCircle, Building2, CheckCircle2, Mail } from "lucide-react";
+import {
+  ArrowLeft,
+  Eye,
+  EyeOff,
+  Loader2,
+  Check,
+  Mail,
+  CheckCircle2,
+  Building2,
+} from "lucide-react";
 import { toast } from "sonner";
 import { SECTORS_LIST } from "@/constants/sector-modules";
+import {
+  ONBOARDING_PRIMARY_GOALS,
+  ONBOARDING_TEAM_SIZES,
+  TAX_REGIME_OPTIONS,
+} from "@/constants/subscription-plans";
 import { trackEvent } from "@/lib/analytics";
 import { InputOTP, InputOTPGroup, InputOTPSlot } from "@/components/ui/input-otp";
 
@@ -23,14 +37,53 @@ const OHADA_COMPANY_TYPES = [
   { value: "ASSOCIATION", label: "Association / ONG" },
 ];
 
-export default function RegisterPage() {
+const STEP_LABELS: Record<1 | 2 | 3 | 4, string> = {
+  1: "Identifiants",
+  2: "Activité et besoins",
+  3: "Forfait de départ",
+  4: "Vérification e-mail",
+};
+
+function RegisterContent() {
   const router = useRouter();
-  const [step, setStep] = useState<1 | 2 | 3>(1);
+  const searchParams = useSearchParams();
+
+  const initialPlanParam = searchParams.get("plan")?.toLowerCase();
+  const initialFreqParam = searchParams.get("freq")?.toLowerCase();
+
+  const [step, setStep] = useState<1 | 2 | 3 | 4>(1);
   const [loading, setLoading] = useState(false);
   const [showPassword, setShowPassword] = useState(false);
+  const [showPasswordConfirm, setShowPasswordConfirm] = useState(false);
   const [otpCode, setOtpCode] = useState("");
   const [otpToken, setOtpToken] = useState("");
   const [resendCooldown, setResendCooldown] = useState(0);
+  const [trialEligible, setTrialEligible] = useState(true);
+
+  const formRef = useRef<HTMLFormElement>(null);
+
+  const [formData, setFormData] = useState({
+    prenom: "",
+    nom: "",
+    email: "",
+    password: "",
+    passwordConfirmation: "",
+    acceptTerms: false,
+    companyName: "",
+    ifu: "",
+    rccm: "",
+    companyType: "SARL",
+    companySector: "services",
+    taxRegime: "reel" as "reel" | "simplifie" | "tps",
+    teamSizeRange: "2-5" as "1" | "2-5" | "6-15" | "16+",
+    primaryGoal: "invoicing" as "invoicing" | "accounting" | "payroll" | "all_in_one",
+    selectedPlan: (initialPlanParam === "gratuit" ? "gratuit" : "pro") as "gratuit" | "pro",
+    billingFrequency: (
+      initialFreqParam === "yearly" || initialFreqParam === "annual" ? "yearly" : "monthly"
+    ) as "monthly" | "yearly",
+  });
+
+  const [errors, setErrors] = useState<Record<string, string>>({});
 
   useEffect(() => {
     if (resendCooldown <= 0) return;
@@ -40,20 +93,14 @@ export default function RegisterPage() {
     return () => clearInterval(timer);
   }, [resendCooldown]);
 
-  const [formData, setFormData] = useState({
-    prenom: "",
-    nom: "",
-    email: "",
-    password: "",
-    acceptTerms: false,
-    companyName: "",
-    ifu: "",
-    rccm: "",
-    companyType: "SARL",
-    companySector: "services",
-  });
-
-  const [errors, setErrors] = useState<Record<string, string>>({});
+  const focusFirstError = (newErrors: Record<string, string>) => {
+    const firstKey = Object.keys(newErrors)[0];
+    if (!firstKey) return;
+    requestAnimationFrame(() => {
+      const el = document.getElementById(firstKey);
+      if (el) el.focus();
+    });
+  };
 
   const handleInputChange = (
     e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>
@@ -74,22 +121,33 @@ export default function RegisterPage() {
     }
   };
 
+  const validateConfirmBlur = () => {
+    if (
+      formData.passwordConfirmation &&
+      formData.password !== formData.passwordConfirmation
+    ) {
+      setErrors((prev) => ({
+        ...prev,
+        passwordConfirmation: "Les deux mots de passe ne correspondent pas.",
+      }));
+    }
+  };
+
   const validateStep1 = () => {
     const newErrors: Record<string, string> = {};
 
     if (!formData.prenom.trim()) {
       newErrors.prenom = "Veuillez renseigner votre prénom.";
     }
-
     if (!formData.nom.trim()) {
       newErrors.nom = "Veuillez renseigner votre nom.";
     }
 
     const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
     if (!formData.email.trim()) {
-      newErrors.email = "Veuillez renseigner votre adresse email.";
+      newErrors.email = "Veuillez renseigner votre adresse e-mail.";
     } else if (!emailRegex.test(formData.email.trim())) {
-      newErrors.email = "Erreur : format d'adresse email invalide.";
+      newErrors.email = "Format d'adresse e-mail invalide.";
     }
 
     if (!formData.password) {
@@ -102,13 +160,23 @@ export default function RegisterPage() {
       newErrors.password = "Le mot de passe doit contenir au moins un chiffre.";
     }
 
+    if (!formData.passwordConfirmation) {
+      newErrors.passwordConfirmation = "Veuillez confirmer votre mot de passe.";
+    } else if (formData.password !== formData.passwordConfirmation) {
+      newErrors.passwordConfirmation = "Les deux mots de passe ne correspondent pas.";
+    }
+
     if (!formData.acceptTerms) {
       newErrors.acceptTerms = "Veuillez accepter les conditions d'utilisation.";
       toast.error("Veuillez accepter les conditions d'utilisation pour continuer.");
     }
 
     setErrors(newErrors);
-    return Object.keys(newErrors).length === 0;
+    if (Object.keys(newErrors).length > 0) {
+      focusFirstError(newErrors);
+      return false;
+    }
+    return true;
   };
 
   const validateStep2 = () => {
@@ -126,7 +194,11 @@ export default function RegisterPage() {
     }
 
     setErrors(newErrors);
-    return Object.keys(newErrors).length === 0;
+    if (Object.keys(newErrors).length > 0) {
+      focusFirstError(newErrors);
+      return false;
+    }
+    return true;
   };
 
   const handleStep1Submit = (e: React.FormEvent) => {
@@ -135,6 +207,16 @@ export default function RegisterPage() {
       setStep(2);
       window.scrollTo({ top: 0, behavior: "smooth" });
     }
+  };
+
+  const handleStep2Submit = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!validateStep2()) {
+      toast.error("Veuillez vérifier les informations de votre entreprise.");
+      return;
+    }
+    setStep(3);
+    window.scrollTo({ top: 0, behavior: "smooth" });
   };
 
   const requestSignupOtp = async () => {
@@ -153,27 +235,32 @@ export default function RegisterPage() {
     const result = await resp.json();
     if (!resp.ok || !result.success) {
       toast.error(result.error || "Impossible d'envoyer le code de vérification.");
-      return false;
+      return { ok: false, trialEligible: true };
     }
+
+    const eligible = result.data?.trial_eligible !== false;
+    setTrialEligible(eligible);
+    if (!eligible && formData.selectedPlan === "pro") {
+      setFormData((prev) => ({ ...prev, selectedPlan: "gratuit" }));
+      toast.info(
+        "Cet IFU a déjà utilisé l'essai gratuit Pro. Le Plan Gratuit a été sélectionné pour démarrer."
+      );
+    }
+
     setOtpToken(result.data.otp_token);
     setOtpCode("");
     setResendCooldown(60);
-    return true;
+    return { ok: true, trialEligible: eligible };
   };
 
-  const handleStep2Submit = async (e: React.FormEvent) => {
+  const handleStep3Submit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!validateStep2()) {
-      toast.error("Veuillez vérifier les informations de votre entreprise.");
-      return;
-    }
-
     setLoading(true);
     try {
-      const ok = await requestSignupOtp();
-      if (ok) {
+      const res = await requestSignupOtp();
+      if (res.ok) {
         toast.success("Un code à 6 chiffres vient d'être envoyé à votre adresse e-mail.");
-        setStep(3);
+        setStep(4);
         window.scrollTo({ top: 0, behavior: "smooth" });
       }
     } catch {
@@ -187,8 +274,8 @@ export default function RegisterPage() {
     if (resendCooldown > 0 || loading) return;
     setLoading(true);
     try {
-      const ok = await requestSignupOtp();
-      if (ok) {
+      const res = await requestSignupOtp();
+      if (res.ok) {
         toast.success("Nouveau code envoyé par e-mail.");
       }
     } catch {
@@ -209,10 +296,13 @@ export default function RegisterPage() {
 
     try {
       const normalizedEmail = formData.email.trim().toLowerCase();
+      const effectivePlan = !trialEligible ? "gratuit" : formData.selectedPlan;
+
       const payload = {
         name: `${formData.prenom.trim()} ${formData.nom.trim()}`,
         email: normalizedEmail,
         password: formData.password,
+        password_confirmation: formData.passwordConfirmation,
         otp_code: otpCode.trim(),
         otp_token: otpToken,
         company: {
@@ -222,8 +312,16 @@ export default function RegisterPage() {
           rccm: formData.rccm.trim() || undefined,
           type: formData.companyType,
           sector: formData.companySector,
-          tax_regime: "reel",
+          tax_regime: formData.taxRegime,
           country: "Bénin",
+        },
+        onboarding: {
+          team_size_range: formData.teamSizeRange,
+          primary_goal: formData.primaryGoal,
+        },
+        plan_selection: {
+          plan: effectivePlan,
+          billing_frequency: formData.billingFrequency,
         },
       };
 
@@ -249,8 +347,13 @@ export default function RegisterPage() {
           method: "email",
           company_type: formData.companyType,
           company_sector: formData.companySector,
+          plan: effectivePlan,
         });
-        toast.success("Compte créé et plan comptable SYSCOHADA initialisé !");
+        toast.success(
+          effectivePlan === "pro"
+            ? "Compte créé avec votre essai gratuit Pro de 14 jours !"
+            : "Compte créé sur le Plan Gratuit et plan comptable SYSCOHADA initialisé !"
+        );
         router.push("/login?registered=true");
       }
     } catch {
@@ -262,9 +365,8 @@ export default function RegisterPage() {
 
   return (
     <main className="min-h-screen w-full flex flex-col lg:flex-row bg-background-secondary">
-      {/* ── PANNEAU GAUCHE : MARQUE (Panneau-de-marque.svg) ── */}
-      <div className="hidden lg:flex lg:w-[640px] xl:w-[640px] shrink-0 min-h-screen bg-ink relative overflow-hidden items-center justify-center">
-        {/* Logo Ceilow cliquable renvoyant vers l'accueil */}
+      {/* PANNEAU GAUCHE : MARQUE */}
+      <div className="hidden lg:flex lg:w-[520px] xl:w-[600px] shrink-0 min-h-screen bg-ink relative overflow-hidden items-center justify-center">
         <Link
           href="/"
           title="Ceilow : Retour à l'accueil"
@@ -274,26 +376,28 @@ export default function RegisterPage() {
           <span className="sr-only">Retour à l'accueil Ceilow</span>
         </Link>
 
-        {/* Panneau de marque officiel */}
         <div className="relative w-full h-full min-h-screen">
           <Image
             src="/Panneau-de-marque.svg"
             alt="Ceilow - Votre gestion financière, enfin simple"
             fill
-            sizes="640px"
+            sizes="600px"
             priority
             className="object-cover select-none"
           />
         </div>
       </div>
 
-      {/* ── PANNEAU DROIT : FORMULAIRE ── */}
-      <div className="flex-1 min-h-screen flex flex-col justify-between items-center px-6 py-8 sm:px-12 sm:py-12 lg:px-16 lg:py-16">
+      {/* PANNEAU DROIT : FORMULAIRE 4 ETAPES */}
+      <div className="flex-1 min-h-screen flex flex-col justify-between items-center px-5 py-8 sm:px-10 sm:py-10 lg:px-14 lg:py-12">
         <div className="w-full flex-1 flex items-center justify-center">
-          <div className="w-full max-w-[420px] flex flex-col">
-            {/* En-tête mobile (Logo & retour) */}
-            <div className="lg:hidden flex items-center justify-between mb-8 pb-4 border-b border-border">
-              <Link href="/" className="inline-block focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary rounded">
+          <div className={`w-full ${step === 3 ? "max-w-[560px]" : "max-w-[460px]"} flex flex-col transition-all`}>
+            {/* En-tête mobile */}
+            <div className="lg:hidden flex items-center justify-between mb-6 pb-4 border-b border-border">
+              <Link
+                href="/"
+                className="inline-block focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary rounded"
+              >
                 <Image
                   src="/logo/ceilow_web_sombre.svg"
                   alt="Ceilow"
@@ -322,45 +426,49 @@ export default function RegisterPage() {
               </Link>
             </div>
 
-            {/* Indicateur d'étape */}
-            {step >= 2 && (
-              <div className="mb-4 inline-flex items-center gap-2 text-xs font-semibold text-text-muted">
-                <span className="w-5 h-5 rounded-full bg-primary text-ink flex items-center justify-center text-[11px] font-bold">
-                  {step}
-                </span>
+            {/* Barre de progression 4 étapes */}
+            <div className="mb-5">
+              <div className="flex items-center justify-between text-xs font-semibold text-text-muted mb-2">
                 <span>
-                  {step === 2
-                    ? "Étape 2 sur 3 : Configuration Entreprise (Bénin / SYSCOHADA)"
-                    : "Étape 3 sur 3 : Vérification de votre adresse e-mail"}
+                  Étape {step} sur 4 : {STEP_LABELS[step]}
                 </span>
+                <span className="tabular-nums text-ink">{step * 25} %</span>
               </div>
-            )}
+              <div className="h-1.5 w-full rounded-full bg-border overflow-hidden">
+                <div
+                  className="h-full bg-primary transition-all duration-300"
+                  style={{ width: `${step * 25}%` }}
+                />
+              </div>
+            </div>
 
             {/* Titre & sous-titre */}
-            <div className="flex flex-col gap-2 mb-6">
+            <div className="flex flex-col gap-1.5 mb-6">
               <h1 className="text-2xl sm:text-[28px] font-semibold text-ink leading-[34px] tracking-tight">
                 {step === 1
                   ? "Créez votre compte"
                   : step === 2
-                  ? "Votre entreprise"
+                  ? "Votre activité et vos besoins"
+                  : step === 3
+                  ? "Choisissez votre forfait"
                   : "Confirmez votre e-mail"}
               </h1>
-              <p className="text-base text-text-muted leading-6">
+              <p className="text-sm sm:text-base text-text-muted leading-6">
                 {step === 1
-                  ? "Gratuit pour démarrer. Prêt en quelques minutes."
+                  ? "Gratuit pour démarrer. Prêt en moins de 3 minutes."
                   : step === 2
-                  ? "Configurez votre entité pour initialiser votre plan comptable SYSCOHADA."
+                  ? "Renseignez votre entreprise pour adapter votre plan comptable SYSCOHADA et votre fiscalité DGI."
+                  : step === 3
+                  ? "Démarrez gratuitement ou essayez le Plan Pro complet pendant 14 jours sans carte bancaire."
                   : `Saisissez le code à 6 chiffres envoyé à ${formData.email.trim().toLowerCase()}.`}
               </p>
             </div>
 
-            {/* ── ÉTAPE 1 : IDENTIFIANTS (Conforme Maquette Figma) ── */}
+            {/* ETAPE 1 : IDENTIFIANTS + CONFIRMATION MOT DE PASSE */}
             {step === 1 && (
-              <form onSubmit={handleStep1Submit} className="flex flex-col gap-4">
-                {/* Ligne : Prénom (gauche) & Nom (droite) */}
+              <form ref={formRef} onSubmit={handleStep1Submit} className="flex flex-col gap-4">
                 <div className="flex flex-col sm:flex-row gap-3 w-full">
-                  {/* Prénom */}
-                  <div className="flex-1 flex flex-col gap-2">
+                  <div className="flex-1 flex flex-col gap-1.5">
                     <label htmlFor="prenom" className="text-sm font-semibold text-ink">
                       Prénom
                     </label>
@@ -370,19 +478,16 @@ export default function RegisterPage() {
                       name="prenom"
                       value={formData.prenom}
                       onChange={handleInputChange}
-                      placeholder="Saisir…"
+                      placeholder="Saisir..."
                       autoComplete="given-name"
                       className={`w-full h-12 px-4 text-base text-ink bg-background border ${
                         errors.prenom ? "border-2 border-error" : "border-border"
                       } rounded-lg outline-none transition-all placeholder:text-text-muted focus:border-ink focus:ring-2 focus:ring-primary/40`}
                     />
-                    {errors.prenom && (
-                      <p className="text-xs text-error mt-0.5">{errors.prenom}</p>
-                    )}
+                    {errors.prenom && <p className="text-xs text-error">{errors.prenom}</p>}
                   </div>
 
-                  {/* Nom */}
-                  <div className="flex-1 flex flex-col gap-2">
+                  <div className="flex-1 flex flex-col gap-1.5">
                     <label htmlFor="nom" className="text-sm font-semibold text-ink">
                       Nom
                     </label>
@@ -392,22 +497,19 @@ export default function RegisterPage() {
                       name="nom"
                       value={formData.nom}
                       onChange={handleInputChange}
-                      placeholder="Saisir…"
+                      placeholder="Saisir..."
                       autoComplete="family-name"
                       className={`w-full h-12 px-4 text-base text-ink bg-background border ${
                         errors.nom ? "border-2 border-error" : "border-border"
                       } rounded-lg outline-none transition-all placeholder:text-text-muted focus:border-ink focus:ring-2 focus:ring-primary/40`}
                     />
-                    {errors.nom && (
-                      <p className="text-xs text-error mt-0.5">{errors.nom}</p>
-                    )}
+                    {errors.nom && <p className="text-xs text-error">{errors.nom}</p>}
                   </div>
                 </div>
 
-                {/* Adresse email */}
-                <div className="flex flex-col gap-2">
+                <div className="flex flex-col gap-1.5">
                   <label htmlFor="email" className="text-sm font-semibold text-ink">
-                    Adresse email
+                    Adresse e-mail
                   </label>
                   <input
                     id="email"
@@ -415,19 +517,16 @@ export default function RegisterPage() {
                     name="email"
                     value={formData.email}
                     onChange={handleInputChange}
-                    placeholder="Saisir…"
+                    placeholder="nom@entreprise.bj"
                     autoComplete="email"
                     className={`w-full h-12 px-4 text-base text-ink bg-background border ${
                       errors.email ? "border-2 border-error" : "border-border"
                     } rounded-lg outline-none transition-all placeholder:text-text-muted focus:border-ink focus:ring-2 focus:ring-primary/40`}
                   />
-                  {errors.email && (
-                    <p className="text-xs text-error mt-0.5">{errors.email}</p>
-                  )}
+                  {errors.email && <p className="text-xs text-error">{errors.email}</p>}
                 </div>
 
-                {/* Mot de passe */}
-                <div className="flex flex-col gap-2">
+                <div className="flex flex-col gap-1.5">
                   <label htmlFor="password" className="text-sm font-semibold text-ink">
                     Mot de passe
                   </label>
@@ -438,7 +537,7 @@ export default function RegisterPage() {
                       name="password"
                       value={formData.password}
                       onChange={handleInputChange}
-                      placeholder="Saisir…"
+                      placeholder="Saisir..."
                       autoComplete="new-password"
                       className={`w-full h-12 px-4 pr-12 text-base text-ink bg-background border ${
                         errors.password ? "border-2 border-error" : "border-border"
@@ -446,19 +545,16 @@ export default function RegisterPage() {
                     />
                     <button
                       type="button"
-                      onClick={() => setShowPassword(!showPassword)}
+                      onClick={() => setShowPassword((prev) => !prev)}
                       aria-label={showPassword ? "Masquer le mot de passe" : "Afficher le mot de passe"}
-                      className="absolute right-2 top-1/2 -translate-y-1/2 w-9 h-9 flex items-center justify-center text-text-muted hover:text-ink rounded transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                      title={showPassword ? "Masquer" : "Afficher"}
+                      className="absolute right-1.5 top-1/2 -translate-y-1/2 min-w-[44px] min-h-[44px] flex items-center justify-center text-text-muted hover:text-ink rounded transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary cursor-pointer"
                     >
-                      {showPassword ? (
-                        <EyeOff className="w-5 h-5" />
-                      ) : (
-                        <Eye className="w-5 h-5" />
-                      )}
+                      {showPassword ? <EyeOff className="w-5 h-5" /> : <Eye className="w-5 h-5" />}
                     </button>
                   </div>
                   {errors.password ? (
-                    <p className="text-xs text-error mt-0.5">{errors.password}</p>
+                    <p className="text-xs text-error">{errors.password}</p>
                   ) : (
                     <p className="text-xs text-text-muted">
                       8 caractères minimum, une majuscule et un chiffre.
@@ -466,47 +562,90 @@ export default function RegisterPage() {
                   )}
                 </div>
 
-                {/* Case à cocher : CGU & Confidentialité */}
-                <div className="flex items-start gap-3 pt-1">
-                  <label className="relative flex items-center justify-center w-5 h-5 mt-0.5 shrink-0 rounded border-2 border-ink bg-background cursor-pointer">
-                    <input
-                      type="checkbox"
-                      name="acceptTerms"
-                      checked={formData.acceptTerms}
-                      onChange={handleInputChange}
-                      className="peer sr-only"
-                    />
-                    {formData.acceptTerms && (
-                      <Check className="w-3.5 h-3.5 text-ink stroke-[3]" />
-                    )}
-                  </label>
+                <div className="flex flex-col gap-1.5">
                   <label
-                    htmlFor="acceptTerms"
-                    className="text-sm text-ink leading-5 cursor-pointer select-none"
-                    onClick={() =>
-                      setFormData((p) => ({ ...p, acceptTerms: !p.acceptTerms }))
-                    }
+                    htmlFor="passwordConfirmation"
+                    className="text-sm font-semibold text-ink"
                   >
-                    J'accepte les conditions d'utilisation et la politique de confidentialité de Ceilow.
+                    Confirmer le mot de passe
                   </label>
+                  <div className="relative">
+                    <input
+                      id="passwordConfirmation"
+                      type={showPasswordConfirm ? "text" : "password"}
+                      name="passwordConfirmation"
+                      value={formData.passwordConfirmation}
+                      onChange={handleInputChange}
+                      onBlur={validateConfirmBlur}
+                      placeholder="Répétez votre mot de passe..."
+                      autoComplete="new-password"
+                      className={`w-full h-12 px-4 pr-12 text-base text-ink bg-background border ${
+                        errors.passwordConfirmation ? "border-2 border-error" : "border-border"
+                      } rounded-lg outline-none transition-all placeholder:text-text-muted focus:border-ink focus:ring-2 focus:ring-primary/40`}
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setShowPasswordConfirm((prev) => !prev)}
+                      aria-label={
+                        showPasswordConfirm
+                          ? "Masquer la confirmation du mot de passe"
+                          : "Afficher la confirmation du mot de passe"
+                      }
+                      title={showPasswordConfirm ? "Masquer" : "Afficher"}
+                      className="absolute right-1.5 top-1/2 -translate-y-1/2 min-w-[44px] min-h-[44px] flex items-center justify-center text-text-muted hover:text-ink rounded transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary cursor-pointer"
+                    >
+                      {showPasswordConfirm ? (
+                        <EyeOff className="w-5 h-5" />
+                      ) : (
+                        <Eye className="w-5 h-5" />
+                      )}
+                    </button>
+                  </div>
+                  {errors.passwordConfirmation && (
+                    <p className="text-xs text-error">{errors.passwordConfirmation}</p>
+                  )}
                 </div>
 
-                {/* Bouton Primaire : Créer mon compte */}
+                <div className="flex items-start gap-3 pt-1">
+                  <label
+                    htmlFor="acceptTerms"
+                    className="flex items-start gap-3 cursor-pointer select-none min-h-[44px]"
+                  >
+                    <span className="relative flex items-center justify-center w-5 h-5 mt-0.5 shrink-0 rounded border-2 border-ink bg-background">
+                      <input
+                        id="acceptTerms"
+                        type="checkbox"
+                        name="acceptTerms"
+                        checked={formData.acceptTerms}
+                        onChange={handleInputChange}
+                        className="peer sr-only"
+                      />
+                      {formData.acceptTerms && (
+                        <Check className="w-3.5 h-3.5 text-ink stroke-[3]" />
+                      )}
+                    </span>
+                    <span className="text-sm text-ink leading-5">
+                      J&apos;accepte les conditions d&apos;utilisation et la politique de confidentialité de Ceilow.
+                    </span>
+                  </label>
+                </div>
+                {errors.acceptTerms && (
+                  <p className="text-xs text-error -mt-2">{errors.acceptTerms}</p>
+                )}
+
                 <button
                   type="submit"
-                  className="w-full h-11 min-h-[44px] bg-primary border-2 border-primary text-ink font-semibold text-[15px] rounded-lg hover:bg-primary-hover active:scale-[0.99] transition-all flex items-center justify-center gap-2 shadow-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ink cursor-pointer mt-2"
+                  className="w-full h-11 min-h-[44px] bg-primary border-2 border-primary text-ink font-semibold text-[15px] rounded-lg hover:bg-primary-hover active:scale-[0.99] transition-all flex items-center justify-center gap-2 shadow-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ink cursor-pointer mt-1"
                 >
-                  <span>Créer mon compte</span>
+                  <span>Continuer</span>
                 </button>
 
-                {/* Séparateur « ou » */}
                 <div className="flex items-center gap-3 w-full py-1">
                   <div className="h-[1px] bg-border flex-1" />
                   <span className="text-sm text-text-muted select-none">ou</span>
                   <div className="h-[1px] bg-border flex-1" />
                 </div>
 
-                {/* Bouton Secondaire : Demander une démo */}
                 <Link
                   href="/demo"
                   className="w-full h-11 min-h-[44px] border-2 border-ink bg-transparent hover:bg-ink/5 active:scale-[0.99] text-ink font-semibold text-[15px] rounded-lg flex items-center justify-center gap-2 transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
@@ -514,7 +653,6 @@ export default function RegisterPage() {
                   <span>Demander une démo</span>
                 </Link>
 
-                {/* Vous avez déjà un compte ? Se connecter */}
                 <p className="text-center text-sm text-ink pt-2">
                   Vous avez déjà un compte ?{" "}
                   <Link
@@ -527,11 +665,10 @@ export default function RegisterPage() {
               </form>
             )}
 
-            {/* ── ÉTAPE 2 : CONFIGURATION ENTREPRISE (SYSCOHADA & DGI) ── */}
+            {/* ETAPE 2 : PROFIL ENTREPRISE, REGIME FISCAL & BESOINS */}
             {step === 2 && (
               <form onSubmit={handleStep2Submit} className="flex flex-col gap-4">
-                {/* Raison sociale */}
-                <div className="flex flex-col gap-2">
+                <div className="flex flex-col gap-1.5">
                   <label htmlFor="companyName" className="text-sm font-semibold text-ink">
                     Nom ou Raison sociale
                   </label>
@@ -542,101 +679,333 @@ export default function RegisterPage() {
                     value={formData.companyName}
                     onChange={handleInputChange}
                     placeholder="Ex: Bénin Logistique SARL"
-                    required
                     className={`w-full h-12 px-4 text-base text-ink bg-background border ${
                       errors.companyName ? "border-2 border-error" : "border-border"
                     } rounded-lg outline-none transition-all placeholder:text-text-muted focus:border-ink focus:ring-2 focus:ring-primary/40`}
                   />
                   {errors.companyName && (
-                    <p className="text-xs text-error mt-0.5">{errors.companyName}</p>
+                    <p className="text-xs text-error">{errors.companyName}</p>
                   )}
                 </div>
 
-                {/* Forme juridique OHADA */}
-                <div className="flex flex-col gap-2">
-                  <label htmlFor="companyType" className="text-sm font-semibold text-ink">
-                    Forme juridique (Droit OHADA)
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div className="flex flex-col gap-1.5">
+                    <label htmlFor="companyType" className="text-sm font-semibold text-ink">
+                      Forme juridique (OHADA)
+                    </label>
+                    <select
+                      id="companyType"
+                      name="companyType"
+                      value={formData.companyType}
+                      onChange={handleInputChange}
+                      className="w-full h-12 px-3 text-sm text-ink bg-background border border-border rounded-lg outline-none transition-all focus:border-ink focus:ring-2 focus:ring-primary/40 cursor-pointer"
+                    >
+                      {OHADA_COMPANY_TYPES.map((t) => (
+                        <option key={t.value} value={t.value}>
+                          {t.label}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+
+                  <div className="flex flex-col gap-1.5">
+                    <label htmlFor="companySector" className="text-sm font-semibold text-ink">
+                      Secteur d&apos;activité
+                    </label>
+                    <select
+                      id="companySector"
+                      name="companySector"
+                      value={formData.companySector}
+                      onChange={handleInputChange}
+                      className="w-full h-12 px-3 text-sm text-ink bg-background border border-border rounded-lg outline-none transition-all focus:border-ink focus:ring-2 focus:ring-primary/40 cursor-pointer"
+                    >
+                      {SECTORS_LIST.map((s) => (
+                        <option key={s.key} value={s.key}>
+                          {s.label}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                </div>
+
+                <div className="flex flex-col gap-1.5">
+                  <label htmlFor="taxRegime" className="text-sm font-semibold text-ink">
+                    Régime fiscal (DGI Bénin)
                   </label>
                   <select
-                    id="companyType"
-                    name="companyType"
-                    value={formData.companyType}
+                    id="taxRegime"
+                    name="taxRegime"
+                    value={formData.taxRegime}
                     onChange={handleInputChange}
-                    className="w-full h-12 px-4 text-sm text-ink bg-background border border-border rounded-lg outline-none transition-all focus:border-ink focus:ring-2 focus:ring-primary/40 cursor-pointer"
+                    className="w-full h-12 px-3 text-sm text-ink bg-background border border-border rounded-lg outline-none transition-all focus:border-ink focus:ring-2 focus:ring-primary/40 cursor-pointer"
                   >
-                    {OHADA_COMPANY_TYPES.map((t) => (
-                      <option key={t.value} value={t.value}>
-                        {t.label}
+                    {TAX_REGIME_OPTIONS.map((opt) => (
+                      <option key={opt.value} value={opt.value}>
+                        {opt.label}
                       </option>
                     ))}
                   </select>
+                  <p className="text-xs text-text-muted">
+                    {TAX_REGIME_OPTIONS.find((o) => o.value === formData.taxRegime)?.description}
+                  </p>
                 </div>
 
-                {/* Secteur d'activité */}
-                <div className="flex flex-col gap-2">
-                  <label htmlFor="companySector" className="text-sm font-semibold text-ink">
-                    Secteur d'activité principal
-                  </label>
-                  <select
-                    id="companySector"
-                    name="companySector"
-                    value={formData.companySector}
-                    onChange={handleInputChange}
-                    className="w-full h-12 px-4 text-sm text-ink bg-background border border-border rounded-lg outline-none transition-all focus:border-ink focus:ring-2 focus:ring-primary/40 cursor-pointer"
-                  >
-                    {SECTORS_LIST.map((s) => (
-                      <option key={s.key} value={s.key}>
-                        {s.label}
-                      </option>
-                    ))}
-                  </select>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div className="flex flex-col gap-1.5">
+                    <label htmlFor="ifu" className="text-sm font-semibold text-ink">
+                      IFU (13 chiffres)
+                    </label>
+                    <input
+                      id="ifu"
+                      type="text"
+                      name="ifu"
+                      maxLength={13}
+                      value={formData.ifu}
+                      onChange={handleInputChange}
+                      placeholder="Ex: 3201234567890"
+                      className={`w-full h-12 px-4 text-base text-ink tabular-nums bg-background border ${
+                        errors.ifu ? "border-2 border-error" : "border-border"
+                      } rounded-lg outline-none transition-all placeholder:text-text-muted focus:border-ink focus:ring-2 focus:ring-primary/40`}
+                    />
+                    {errors.ifu && <p className="text-xs text-error">{errors.ifu}</p>}
+                  </div>
+
+                  <div className="flex flex-col gap-1.5">
+                    <label htmlFor="rccm" className="text-sm font-semibold text-ink">
+                      RCCM (Optionnel)
+                    </label>
+                    <input
+                      id="rccm"
+                      type="text"
+                      name="rccm"
+                      value={formData.rccm}
+                      onChange={handleInputChange}
+                      placeholder="Ex: RB/COT/24-B-123"
+                      className="w-full h-12 px-4 text-base text-ink bg-background border border-border rounded-lg outline-none transition-all placeholder:text-text-muted focus:border-ink focus:ring-2 focus:ring-primary/40"
+                    />
+                  </div>
                 </div>
 
-                {/* IFU Bénin (13 chiffres) */}
-                <div className="flex flex-col gap-2">
-                  <label htmlFor="ifu" className="text-sm font-semibold text-ink">
-                    IFU (Identifiant Fiscal Unique : DGI Bénin)
-                  </label>
-                  <input
-                    id="ifu"
-                    type="text"
-                    name="ifu"
-                    maxLength={13}
-                    value={formData.ifu}
-                    onChange={handleInputChange}
-                    placeholder="13 chiffres (ex: 1234567890123)"
-                    required
-                    className={`w-full h-12 px-4 text-base text-ink tabular-nums bg-background border ${
-                      errors.ifu ? "border-2 border-error" : "border-border"
-                    } rounded-lg outline-none transition-all placeholder:text-text-muted focus:border-ink focus:ring-2 focus:ring-primary/40`}
-                  />
-                  {errors.ifu ? (
-                    <p className="text-xs text-error mt-0.5">{errors.ifu}</p>
-                  ) : (
-                    <p className="text-xs text-text-muted">
-                      Numéro à 13 chiffres requis pour la conformité e-MECeF et la DGI.
-                    </p>
-                  )}
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div className="flex flex-col gap-1.5">
+                    <label htmlFor="teamSizeRange" className="text-sm font-semibold text-ink">
+                      Taille de votre équipe
+                    </label>
+                    <select
+                      id="teamSizeRange"
+                      name="teamSizeRange"
+                      value={formData.teamSizeRange}
+                      onChange={handleInputChange}
+                      className="w-full h-12 px-3 text-sm text-ink bg-background border border-border rounded-lg outline-none transition-all focus:border-ink focus:ring-2 focus:ring-primary/40 cursor-pointer"
+                    >
+                      {ONBOARDING_TEAM_SIZES.map((s) => (
+                        <option key={s.value} value={s.value}>
+                          {s.label}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+
+                  <div className="flex flex-col gap-1.5">
+                    <label htmlFor="primaryGoal" className="text-sm font-semibold text-ink">
+                      Besoin principal
+                    </label>
+                    <select
+                      id="primaryGoal"
+                      name="primaryGoal"
+                      value={formData.primaryGoal}
+                      onChange={handleInputChange}
+                      className="w-full h-12 px-3 text-sm text-ink bg-background border border-border rounded-lg outline-none transition-all focus:border-ink focus:ring-2 focus:ring-primary/40 cursor-pointer"
+                    >
+                      {ONBOARDING_PRIMARY_GOALS.map((g) => (
+                        <option key={g.value} value={g.value}>
+                          {g.label}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
                 </div>
 
-                {/* RCCM (optionnel) */}
-                <div className="flex flex-col gap-2">
-                  <label htmlFor="rccm" className="text-sm font-semibold text-ink">
-                    RCCM (Optionnel)
-                  </label>
-                  <input
-                    id="rccm"
-                    type="text"
-                    name="rccm"
-                    value={formData.rccm}
-                    onChange={handleInputChange}
-                    placeholder="Ex: RB/COT/20-B-12345"
-                    className="w-full h-12 px-4 text-base text-ink bg-background border border-border rounded-lg outline-none transition-all placeholder:text-text-muted focus:border-ink focus:ring-2 focus:ring-primary/40"
-                  />
-                </div>
-
-                {/* Bouton de validation finale */}
                 <div className="flex flex-col gap-3 pt-2">
+                  <button
+                    type="submit"
+                    className="w-full h-11 min-h-[44px] bg-primary border-2 border-primary text-ink font-semibold text-[15px] rounded-lg hover:bg-primary-hover active:scale-[0.99] transition-all flex items-center justify-center gap-2 shadow-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ink cursor-pointer"
+                  >
+                    <span>Choisir mon forfait</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => setStep(1)}
+                    className="w-full h-11 min-h-[44px] border-2 border-ink bg-transparent hover:bg-ink/5 active:scale-[0.99] text-ink font-semibold text-[15px] rounded-lg flex items-center justify-center gap-2 transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary cursor-pointer"
+                  >
+                    <ArrowLeft className="w-4 h-4" />
+                    <span>Retour à mes identifiants</span>
+                  </button>
+                </div>
+              </form>
+            )}
+
+            {/* ETAPE 3 : CHOIX DU FORFAIT (GRATUIT OU ESSAI PRO 14 JOURS) */}
+            {step === 3 && (
+              <form onSubmit={handleStep3Submit} className="flex flex-col gap-5">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                  {/* Carte Plan Gratuit */}
+                  <button
+                    type="button"
+                    onClick={() => setFormData((p) => ({ ...p, selectedPlan: "gratuit" }))}
+                    className={`text-left rounded-xl p-5 border-2 transition-all flex flex-col justify-between cursor-pointer bg-background ${
+                      formData.selectedPlan === "gratuit"
+                        ? "border-primary bg-primary/10"
+                        : "border-border hover:border-ink/40"
+                    }`}
+                  >
+                    <div>
+                      <div className="flex items-center justify-between gap-2 mb-2">
+                        <span className="text-base font-bold text-ink">Plan Gratuit</span>
+                        <span
+                          className={`w-5 h-5 rounded-full border-2 flex items-center justify-center ${
+                            formData.selectedPlan === "gratuit"
+                              ? "border-ink bg-primary"
+                              : "border-border bg-background"
+                          }`}
+                        >
+                          {formData.selectedPlan === "gratuit" && (
+                            <Check className="w-3 h-3 text-ink stroke-[3]" />
+                          )}
+                        </span>
+                      </div>
+                      <p className="text-xl font-bold text-ink tabular-nums mb-3">
+                        0 FCFA <span className="text-xs font-normal text-text-muted">/ mois</span>
+                      </p>
+                      <ul className="space-y-2 text-xs text-ink">
+                        <li className="flex items-start gap-2">
+                          <CheckCircle2 className="w-4 h-4 text-success-deep shrink-0 mt-0.5" />
+                          <span>10 factures DGI e-MECeF / mois</span>
+                        </li>
+                        <li className="flex items-start gap-2">
+                          <CheckCircle2 className="w-4 h-4 text-success-deep shrink-0 mt-0.5" />
+                          <span>Devis, clients et fournisseurs</span>
+                        </li>
+                        <li className="flex items-start gap-2">
+                          <CheckCircle2 className="w-4 h-4 text-success-deep shrink-0 mt-0.5" />
+                          <span>10 scans OCR / mois + dépôt manuel illimité</span>
+                        </li>
+                        <li className="flex items-start gap-2">
+                          <CheckCircle2 className="w-4 h-4 text-success-deep shrink-0 mt-0.5" />
+                          <span>1 utilisateur administrateur</span>
+                        </li>
+                      </ul>
+                    </div>
+                  </button>
+
+                  {/* Carte Plan Pro Essai 14 jours */}
+                  <button
+                    type="button"
+                    onClick={() => setFormData((p) => ({ ...p, selectedPlan: "pro" }))}
+                    className={`text-left rounded-xl p-5 border-2 transition-all flex flex-col justify-between cursor-pointer bg-background ${
+                      formData.selectedPlan === "pro"
+                        ? "border-primary bg-primary/10"
+                        : "border-border hover:border-ink/40"
+                    }`}
+                  >
+                    <div>
+                      <div className="flex items-center justify-between gap-2 mb-1">
+                        <span className="text-base font-bold text-ink">Plan Pro</span>
+                        <span
+                          className={`w-5 h-5 rounded-full border-2 flex items-center justify-center ${
+                            formData.selectedPlan === "pro"
+                              ? "border-ink bg-primary"
+                              : "border-border bg-background"
+                          }`}
+                        >
+                          {formData.selectedPlan === "pro" && (
+                            <Check className="w-3 h-3 text-ink stroke-[3]" />
+                          )}
+                        </span>
+                      </div>
+                      <span className="inline-block text-[11px] font-semibold text-ink bg-background-secondary border border-border rounded px-2 py-0.5 mb-2">
+                        Essai gratuit 14 jours sans carte
+                      </span>
+                      <p className="text-xl font-bold text-ink tabular-nums mb-1">
+                        {formData.billingFrequency === "yearly" ? "12 500 FCFA" : "15 000 FCFA"}{" "}
+                        <span className="text-xs font-normal text-text-muted">/ mois</span>
+                      </p>
+                      <p className="text-[11px] text-text-muted mb-3">
+                        Après 14 jours, bascule automatique vers Gratuit si non réglé.
+                      </p>
+                      <ul className="space-y-2 text-xs text-ink">
+                        <li className="flex items-start gap-2">
+                          <CheckCircle2 className="w-4 h-4 text-success-deep shrink-0 mt-0.5" />
+                          <span>Factures certifiées DGI illimitées</span>
+                        </li>
+                        <li className="flex items-start gap-2">
+                          <CheckCircle2 className="w-4 h-4 text-success-deep shrink-0 mt-0.5" />
+                          <span>Paie (jusqu&apos;à 10 salariés), TVA &amp; DSF</span>
+                        </li>
+                        <li className="flex items-start gap-2">
+                          <CheckCircle2 className="w-4 h-4 text-success-deep shrink-0 mt-0.5" />
+                          <span>Rapprochement bancaire &amp; 150 OCR / mois</span>
+                        </li>
+                        <li className="flex items-start gap-2">
+                          <CheckCircle2 className="w-4 h-4 text-success-deep shrink-0 mt-0.5" />
+                          <span>Jusqu&apos;à 5 collaborateurs</span>
+                        </li>
+                      </ul>
+                    </div>
+                  </button>
+                </div>
+
+                {formData.selectedPlan === "pro" && (
+                  <div className="rounded-lg border border-border bg-background p-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                    <span className="text-xs font-medium text-ink">
+                      Préférence après votre essai gratuit :
+                    </span>
+                    <div className="flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setFormData((p) => ({ ...p, billingFrequency: "monthly" }))
+                        }
+                        className={`min-h-[44px] px-3 py-1.5 rounded-lg text-xs font-semibold border transition-colors cursor-pointer ${
+                          formData.billingFrequency === "monthly"
+                            ? "border-ink bg-primary/20 text-ink"
+                            : "border-border bg-background text-text-muted"
+                        }`}
+                      >
+                        Mensuel (15 000 F)
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setFormData((p) => ({ ...p, billingFrequency: "yearly" }))
+                        }
+                        className={`min-h-[44px] px-3 py-1.5 rounded-lg text-xs font-semibold border transition-colors cursor-pointer ${
+                          formData.billingFrequency === "yearly"
+                            ? "border-ink bg-primary/20 text-ink"
+                            : "border-border bg-background text-text-muted"
+                        }`}
+                      >
+                        Annuel (150 000 F)
+                      </button>
+                    </div>
+                  </div>
+                )}
+
+                <div className="rounded-lg border border-border bg-background px-4 py-3 flex items-center justify-between gap-3">
+                  <div className="flex items-center gap-2.5 text-xs text-text-muted">
+                    <Building2 className="w-4 h-4 text-ink shrink-0" />
+                    <span>Cabinet comptable ou grand groupe ?</span>
+                  </div>
+                  <Link
+                    href="/demo"
+                    className="text-xs font-semibold text-ink underline underline-offset-4 hover:text-primary shrink-0 min-h-[44px] inline-flex items-center"
+                  >
+                    Demander un devis
+                  </Link>
+                </div>
+
+                <div className="flex flex-col gap-3 pt-1">
                   <button
                     type="submit"
                     disabled={loading}
@@ -654,19 +1023,19 @@ export default function RegisterPage() {
 
                   <button
                     type="button"
-                    onClick={() => setStep(1)}
+                    onClick={() => setStep(2)}
                     disabled={loading}
-                    className="w-full h-11 min-h-[44px] border-2 border-ink bg-transparent hover:bg-ink/5 active:scale-[0.99] text-ink font-semibold text-[15px] rounded-lg flex items-center justify-center gap-2 transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                    className="w-full h-11 min-h-[44px] border-2 border-ink bg-transparent hover:bg-ink/5 active:scale-[0.99] text-ink font-semibold text-[15px] rounded-lg flex items-center justify-center gap-2 transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary cursor-pointer"
                   >
                     <ArrowLeft className="w-4 h-4" />
-                    <span>Retour à mes identifiants</span>
+                    <span>Retour aux informations entreprise</span>
                   </button>
                 </div>
               </form>
             )}
 
-            {/* ── ÉTAPE 3 : VÉRIFICATION OTP 6 CHIFFRES ── */}
-            {step === 3 && (
+            {/* ETAPE 4 : VERIFICATION OTP 6 CHIFFRES */}
+            {step === 4 && (
               <form onSubmit={handleFinalSubmit} className="flex flex-col gap-5">
                 <div className="rounded-lg border border-border bg-background p-4 flex items-start gap-3">
                   <Mail className="w-5 h-5 text-ink shrink-0 mt-0.5" aria-hidden="true" />
@@ -743,7 +1112,6 @@ export default function RegisterPage() {
               </form>
             )}
 
-            {/* Footer / mentions légales */}
             <div className="mt-10 pt-6 border-t border-border/60 text-center">
               <p className="text-xs font-medium text-text-muted">
                 © 2026 Ceilow · Confidentialité et mentions légales · Contact
@@ -753,5 +1121,19 @@ export default function RegisterPage() {
         </div>
       </div>
     </main>
+  );
+}
+
+export default function RegisterPage() {
+  return (
+    <Suspense
+      fallback={
+        <div className="min-h-screen w-full flex items-center justify-center bg-background-secondary">
+          <Loader2 className="w-6 h-6 animate-spin text-ink" />
+        </div>
+      }
+    >
+      <RegisterContent />
+    </Suspense>
   );
 }

@@ -29,6 +29,9 @@ import { fetcher, mutate } from "@/lib/fetcher";
 import { formatCFA, formatDate, formatDateLong } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import { toast } from "sonner";
+import { usePlanCapabilities } from "@/hooks/usePlanCapabilities";
+import { PlanGateBanner } from "@/components/features/billing/PlanGateBanner";
+import { PlanLockedScreen } from "@/components/features/billing/PlanLockedScreen";
 
 interface VatDeclarationItem {
   id: string;
@@ -50,6 +53,8 @@ interface VatDeclarationItem {
 
 export const TVA = () => {
   const queryClient = useQueryClient();
+  const { isLockedModule, isReadOnlyModule, canWriteModule } = usePlanCapabilities();
+  const canWriteVat = canWriteModule("vat_declarations");
   const currentYear = new Date().getFullYear();
   const currentMonth = new Date().getMonth();
 
@@ -272,8 +277,13 @@ export const TVA = () => {
     }
   };
 
+  if (isLockedModule("vat_declarations")) {
+    return <PlanLockedScreen module="vat_declarations" />;
+  }
+
   return (
     <div className="space-y-6">
+      {isReadOnlyModule("vat_declarations") && <PlanGateBanner module="vat_declarations" />}
       {/* BEGIN: PageHeader */}
       <section className="flex flex-col sm:flex-row sm:items-center justify-between gap-4" data-purpose="page-title-bar">
         <div>
@@ -302,7 +312,7 @@ export const TVA = () => {
             <button
               type="button"
               onClick={() => setShowSubmitModal(true)}
-              disabled={isSubmitting || previewLoading}
+              disabled={isSubmitting || previewLoading || !canWriteVat}
               className={cn(
                 "min-h-[44px] inline-flex items-center gap-2 px-5 py-2.5 rounded font-semibold text-sm tracking-tight transition shadow-sm cursor-pointer",
                 isAlreadySubmitted

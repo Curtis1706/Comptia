@@ -1055,8 +1055,166 @@ export async function sendApiQuotaAlertEmail(params: {
 
   return sendTransactionalEmail({
     to: params.to,
-    subject: `${title} - ${params.companyName}`,
+    subject: `${title} - ${params.certifiedInvoices}/${params.includedQuota}`,
     html,
     text: `${title} (${params.certifiedInvoices}/${params.includedQuota}). Continuite active sans coupure. ${integrationsUrl}`,
+  });
+}
+
+// =============================================================================
+// E-MAILS ABONNEMENTS SAAS CEILOW (005-onboarding-plan-enforcement)
+// =============================================================================
+
+export async function sendSaasTrialReminderEmail(params: {
+  to: string;
+  companyName: string;
+  stage: "trial_j3" | "trial_j1" | "trial_j0_downgraded" | "renewal_j3";
+  deadline?: Date | null;
+}): Promise<SendEmailResult> {
+  const billingUrl = `${getAppBaseUrl()}/parametres?tab=billing`;
+  const deadlineStr = params.deadline
+    ? new Intl.DateTimeFormat("fr-FR", {
+        day: "2-digit",
+        month: "long",
+        year: "numeric",
+      }).format(params.deadline)
+    : "";
+
+  const copyMap = {
+    trial_j3: {
+      title: "Fin de votre essai gratuit Pro dans 3 jours",
+      body: `Votre essai gratuit de 14 jours du Plan Pro pour <strong>${escapeHtml(params.companyName)}</strong> se termine le <strong>${escapeHtml(deadlineStr)}</strong>. Si vous ne passez pas au Plan Pro avant cette date, votre dossier basculera automatiquement sur le Plan Gratuit en conservant 100 % de vos donnees et exports.`,
+      cta: "Passer au Plan Pro",
+    },
+    trial_j1: {
+      title: "Dernier jour de votre essai gratuit Pro",
+      body: `Votre essai gratuit du Plan Pro pour <strong>${escapeHtml(params.companyName)}</strong> expire demain (${escapeHtml(deadlineStr)}). Reglez votre abonnement (15 000 FCFA/mois ou 150 000 FCFA/an) pour garder l'acces illimite a la facturation DGI, a la paie, a la TVA et a la comptabilite.`,
+      cta: "Activer mon Plan Pro",
+    },
+    trial_j0_downgraded: {
+      title: "Passage automatique sur le Plan Gratuit",
+      body: `Votre periode d'essai gratuit Pro pour <strong>${escapeHtml(params.companyName)}</strong> est terminee. Votre espace est passe sur le <strong>Plan Gratuit</strong> (10 factures DGI/mois, 1 utilisateur) : toutes vos factures, ecritures et exports restent 100 % accessibles.`,
+      cta: "Revenir au Plan Pro",
+    },
+    renewal_j3: {
+      title: "Echeance prochaine de votre abonnement Ceilow",
+      body: `La periode active du forfait de <strong>${escapeHtml(params.companyName)}</strong> arrive a echeance le <strong>${escapeHtml(deadlineStr)}</strong>. Pensez a renouveler votre abonnement pour eviter la bascule vers le Plan Gratuit.`,
+      cta: "Renouveler mon abonnement",
+    },
+  }[params.stage];
+
+  const html = wrapEmailLayout({
+    title: copyMap.title,
+    preheader: `${copyMap.title} - ${params.companyName}`,
+    bodyHtml: `<p style="margin:0;color:#332E29;line-height:22px;">${copyMap.body}</p>`,
+    ctaLabel: copyMap.cta,
+    ctaUrl: billingUrl,
+  });
+
+  return sendTransactionalEmail({
+    to: params.to,
+    subject: `${copyMap.title} - ${params.companyName}`,
+    html,
+    text: `${copyMap.title} pour ${params.companyName}. Rendez-vous sur ${billingUrl}`,
+  });
+}
+
+export async function sendSaasPaymentProofAdminAlertEmail(params: {
+  companyName: string;
+  companyIfu: string;
+  submittedByEmail: string;
+  targetPlanLabel: string;
+  billingFrequency: "monthly" | "yearly";
+  amountXof: number;
+  paymentMethod: string;
+  externalRef: string;
+}): Promise<SendEmailResult> {
+  const recipients = await getSuperAdminAlertEmails();
+  const adminUrl = `${getAppBaseUrl()}/admin/subscriptions`;
+
+  const bodyHtml = `
+    <p style="margin:0 0 14px 0;color:#332E29;">
+      Un client vient de deposer une capture de paiement Mobile Money pour activer ou renouveler son forfait Ceilow.
+    </p>
+    <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" bgcolor="#F5F4F2" style="background-color:#F5F4F2;border:1px solid #D8D5D0;border-radius:8px;">
+      <tr>
+        <td style="padding:10px 12px;font-size:13px;color:#8A857D;">Entreprise</td>
+        <td style="padding:10px 12px;font-size:13px;font-weight:700;color:#332E29;text-align:right;">${escapeHtml(params.companyName)} (${escapeHtml(params.companyIfu)})</td>
+      </tr>
+      <tr>
+        <td style="padding:8px 12px;border-top:1px solid #D8D5D0;font-size:13px;color:#8A857D;">Formule demandee</td>
+        <td style="padding:8px 12px;border-top:1px solid #D8D5D0;font-size:13px;color:#332E29;text-align:right;">${escapeHtml(params.targetPlanLabel)} (${params.billingFrequency === "yearly" ? "Annuel" : "Mensuel"})</td>
+      </tr>
+      <tr>
+        <td style="padding:8px 12px;border-top:1px solid #D8D5D0;font-size:13px;color:#8A857D;">Montant</td>
+        <td style="padding:8px 12px;border-top:1px solid #D8D5D0;font-size:13px;font-weight:700;color:#332E29;text-align:right;">${escapeHtml(formatXofEmail(params.amountXof))}</td>
+      </tr>
+      <tr>
+        <td style="padding:8px 12px;border-top:1px solid #D8D5D0;font-size:13px;color:#8A857D;">Canal / Reference</td>
+        <td style="padding:8px 12px;border-top:1px solid #D8D5D0;font-size:13px;font-family:monospace;color:#332E29;text-align:right;">${escapeHtml(params.paymentMethod)} / ${escapeHtml(params.externalRef)}</td>
+      </tr>
+      <tr>
+        <td style="padding:8px 12px;border-top:1px solid #D8D5D0;font-size:13px;color:#8A857D;">Soumis par</td>
+        <td style="padding:8px 12px;border-top:1px solid #D8D5D0;font-size:13px;color:#332E29;text-align:right;">${escapeHtml(params.submittedByEmail)}</td>
+      </tr>
+    </table>`;
+
+  const html = wrapEmailLayout({
+    title: "Justificatif d'abonnement SaaS a verifier",
+    preheader: `${params.companyName} a soumis un paiement ${params.targetPlanLabel} (${params.externalRef})`,
+    bodyHtml,
+    ctaLabel: "Verifier dans /admin/subscriptions",
+    ctaUrl: adminUrl,
+  });
+
+  return sendTransactionalEmail({
+    to: recipients,
+    subject: `[Ceilow Admin] Paiement SaaS a verifier : ${params.companyName}`,
+    html,
+    text: `Justificatif de paiement SaaS soumis par ${params.companyName} (${params.targetPlanLabel}, ${formatXofEmail(params.amountXof)}, ref ${params.externalRef}). Verifier dans ${adminUrl}`,
+  });
+}
+
+export async function sendSaasPaymentDecisionEmail(params: {
+  to: string;
+  companyName: string;
+  decision: "approved" | "rejected";
+  planLabel: string;
+  amountXof: number;
+  reason?: string | null;
+  periodEnd?: Date | null;
+}): Promise<SendEmailResult> {
+  const billingUrl = `${getAppBaseUrl()}/parametres?tab=billing`;
+  const title =
+    params.decision === "approved"
+      ? `Abonnement ${params.planLabel} active`
+      : "Justificatif de paiement non valide";
+
+  const endStr = params.periodEnd
+    ? new Intl.DateTimeFormat("fr-FR", {
+        day: "2-digit",
+        month: "long",
+        year: "numeric",
+      }).format(params.periodEnd)
+    : null;
+
+  const bodyHtml =
+    params.decision === "approved"
+      ? `<p style="margin:0 0 12px 0;color:#332E29;line-height:22px;">Votre paiement de <strong>${escapeHtml(formatXofEmail(params.amountXof))}</strong> pour <strong>${escapeHtml(params.companyName)}</strong> a ete valide. Votre forfait <strong>${escapeHtml(params.planLabel)}</strong> est actif${endStr ? ` jusqu'au <strong>${escapeHtml(endStr)}</strong>` : ""}.</p>`
+      : `<p style="margin:0 0 12px 0;color:#332E29;line-height:22px;">Votre justificatif de paiement pour <strong>${escapeHtml(params.companyName)}</strong> (${escapeHtml(params.planLabel)}) n'a pas pu etre valide.</p><p style="margin:0;padding:12px;background-color:#F5F4F2;border:1px solid #D8D5D0;border-radius:8px;font-size:13px;color:#332E29;"><strong>Motif :</strong> ${escapeHtml(params.reason || "Reference ou capture non confirmee.")}</p>`;
+
+  const html = wrapEmailLayout({
+    title,
+    preheader: `${title} - ${params.companyName}`,
+    bodyHtml,
+    ctaLabel: "Consulter mon abonnement",
+    ctaUrl: billingUrl,
+  });
+
+  return sendTransactionalEmail({
+    to: params.to,
+    subject: `${title} - ${params.companyName}`,
+    html,
+    text: `${title} pour ${params.companyName}. ${params.reason || ""} Rendez-vous sur ${billingUrl}`,
   });
 }

@@ -93,7 +93,7 @@ export const Parametres = () => {
   const router = useRouter();
   const pathname = usePathname();
   const searchParams = useSearchParams();
-  const requestedSec = searchParams.get("tab") || "entreprise";
+  const requestedSec = searchParams.get("tab") || searchParams.get("sec") || "entreprise";
 
   const { canRead, canWrite } = usePermissions();
 
@@ -136,13 +136,7 @@ export const Parametres = () => {
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div className="flex flex-col">
             <h1 className="text-2xl font-bold text-ink tracking-tight font-sans">Configuration</h1>
-            <p className="text-sm text-muted">Personnalisez votre espace Comptia</p>
-          </div>
-          <div className="flex items-center gap-2 self-start sm:self-auto">
-            <span className="inline-flex items-center gap-1.5 px-2.5 py-1 bg-background-secondary border border-border rounded text-xs text-muted font-medium">
-              <span className="w-2 h-2 rounded-full bg-[#166534]"></span>
-              SYSCOHADA Révisé 2026
-            </span>
+            <p className="text-sm text-muted">Personnalisez votre espace Ceilow</p>
           </div>
         </div>
       </div>

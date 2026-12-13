@@ -2,6 +2,19 @@
 
 Ce document trace l'historique continu des actions, décisions techniques et orientations du projet Ceilow (SaaS comptable, fiscal et social Bénin / SYSCOHADA).
 
+### 2026-12-13 : Correction affichage `ApiAccessPanel` (double déballage `fetcher`) et suppression badge `SYSCOHADA Révisé 2026`
+- **Ce qui a été fait** :
+  - [`ApiAccessPanel.tsx`](file:///e:/Comptia/src/components/features/api/ApiAccessPanel.tsx) : `fetcher()` retourne déjà directement `json.data` ; lecture directe de `data: payload` (au lieu de `res?.data` qui restait `undefined` et bloquait les 2 cartes en skeleton) + gestion explicite `isError` avec bouton **Réessayer**.
+  - [`Parametres.tsx`](file:///e:/Comptia/src/views/Parametres.tsx) : suppression du badge « SYSCOHADA Révisé 2026 » (qui utilisait en plus un hex en dur `#166534`), correction de « Comptia » en « Ceilow », et support de `?tab=` comme de `?sec=`.
+  - [`email.ts`](file:///e:/Comptia/src/lib/email.ts) : redirection des liens d'e-mail API vers `/parametres?tab=integrations`.
+- **Vérification** : `npx tsc --noEmit` et `pnpm build`.
+
+### 2026-12-13 : Spécification `/speckit-specify` `004-api-multientity-and-capabilities` et audit capacités API v1
+- **Ce qui a été fait** :
+  - Audit complet de l'architecture actuelle de l'API v1 (`mecef.ts`, `invoice.service.ts`, `pdf.service.ts`, `api-keys/route.ts`, `partner/companies/route.ts`) concernant la gestion mono-IFU/jeton vs multi-entreprises/filiales, l'impression (A4, 80 mm, 58 mm), les détails e-MECeF, le QR Code, les liens publics et le suivi quota côté API.
+  - Création de [`specs/004-api-multientity-and-capabilities/spec.md`](file:///e:/Comptia/specs/004-api-multientity-and-capabilities/spec.md) et [`checklists/requirements.md`](file:///e:/Comptia/specs/004-api-multientity-and-capabilities/checklists/requirements.md) et bascule de [`.specify/feature.json`](file:///e:/Comptia/.specify/feature.json) sur `specs/004-api-multientity-and-capabilities`.
+- **Reste à faire** : Obtenir les réponses aux 3 questions de clarification (`Q1`, `Q2`, `Q3`) avant `/speckit-plan`.
+
 ### 2026-12-13 : Téléchargement réel OpenAPI 3.1 (`?download=1`) et vulgarisation dans `/developers`
 - **Ce qui a été fait** :
   - [`/api/v1/openapi.json`](file:///e:/Comptia/src/app/api/v1/openapi.json/route.ts) : support de `?download=1` renvoyant `Content-Disposition: attachment; filename="ceilow-api-v1-openapi.json"` tout en conservant le JSON direct sans paramètre pour l'import par URL dans Postman/Insomnia.

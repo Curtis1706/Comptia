@@ -103,23 +103,52 @@ export function ApiAccessPanel({ onOpenTechnicalTools }: ApiAccessPanelProps) {
   const queryClient = useQueryClient();
   const [requestOpen, setRequestOpen] = useState(false);
 
-  const { data: res, isLoading } = useQuery<{ data?: ApiAccessPayload }>({
+  const {
+    data: payload,
+    isLoading,
+    isError,
+    error,
+    refetch,
+  } = useQuery<ApiAccessPayload>({
     queryKey: ["settings-api-access"],
-    queryFn: () => fetcher("/api/settings/api-access"),
+    queryFn: () => fetcher<ApiAccessPayload>("/api/settings/api-access"),
   });
-
-  const payload = res?.data;
 
   const refreshAll = () => {
     queryClient.invalidateQueries({ queryKey: ["settings-api-access"] });
     queryClient.invalidateQueries({ queryKey: ["settings-api-keys"] });
   };
 
-  if (isLoading || !payload) {
+  if (isLoading) {
     return (
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
         <Skeleton className="h-56 w-full" />
         <Skeleton className="h-56 w-full" />
+      </div>
+    );
+  }
+
+  if (isError || !payload) {
+    return (
+      <div className="rounded-xl border border-destructive/40 bg-destructive/10 p-5 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 font-sans">
+        <div className="space-y-1">
+          <p className="text-sm font-semibold text-ink">
+            Impossible de charger l&apos;etat de votre acces API
+          </p>
+          <p className="text-xs text-muted">
+            {error instanceof Error
+              ? error.message
+              : "Une erreur reseau est survenue lors du chargement."}
+          </p>
+        </div>
+        <Button
+          type="button"
+          variant="outline"
+          onClick={() => void refetch()}
+          className="min-h-[44px] border-border bg-background text-ink text-xs font-semibold shrink-0"
+        >
+          Reessayer
+        </Button>
       </div>
     );
   }

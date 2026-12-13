@@ -776,7 +776,7 @@ export async function sendApiAccessDecisionEmail(params: {
   includedInvoices?: number;
   overageFeeXof?: number;
 }): Promise<SendEmailResult> {
-  const integrationsUrl = `${getAppBaseUrl()}/parametres?sec=integrations`;
+  const integrationsUrl = `${getAppBaseUrl()}/parametres?tab=integrations`;
   const titleMap = {
     approved: "Acces API Production autorise",
     rejected: "Demande d'acces API Production refusee",
@@ -883,7 +883,7 @@ export async function sendApiPaymentDecisionEmail(params: {
   amountXof: number;
   periodEnd?: Date | null;
 }): Promise<SendEmailResult> {
-  const integrationsUrl = `${getAppBaseUrl()}/parametres?sec=integrations`;
+  const integrationsUrl = `${getAppBaseUrl()}/parametres?tab=integrations`;
   const title =
     params.decision === "approved"
       ? "Paiement API valide"
@@ -924,7 +924,7 @@ export async function sendApiTrialReminderEmail(params: {
   stage: "trial_j2" | "trial_j1" | "grace" | "suspended";
   deadline?: Date | null;
 }): Promise<SendEmailResult> {
-  const integrationsUrl = `${getAppBaseUrl()}/parametres?sec=integrations`;
+  const integrationsUrl = `${getAppBaseUrl()}/parametres?tab=integrations`;
   const deadlineStr = params.deadline
     ? new Intl.DateTimeFormat("fr-FR", {
         day: "2-digit",
@@ -976,7 +976,7 @@ export async function sendApiQuotaAlertEmail(params: {
   includedQuota: number;
   overageUnitFeeXof: number;
 }): Promise<SendEmailResult> {
-  const integrationsUrl = `${getAppBaseUrl()}/parametres?sec=integrations`;
+  const integrationsUrl = `${getAppBaseUrl()}/parametres?tab=integrations`;
   const title =
     params.level === 80
       ? "80 % du volume mensuel API atteint"

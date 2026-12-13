@@ -6,6 +6,57 @@ import { sha256Hex } from "@/lib/crypto";
 import { logger } from "@/lib/observability/logger";
 import { ApiV1DomainError } from "@/lib/api-v1-auth";
 
+const LEGACY_ELEMENT_SYMBOL = Symbol.for("react.element");
+const TRANSITIONAL_ELEMENT_SYMBOL = Symbol.for("react.transitional.element");
+
+function normalizeReactPdfTree(
+  node: unknown,
+  targetSymbol: symbol,
+  insideText = false
+): unknown {
+  if (node === null || node === undefined || typeof node === "boolean") {
+    return node;
+  }
+  if (typeof node === "string") {
+    if (!insideText && node === "") return null;
+    return node;
+  }
+  if (Array.isArray(node)) {
+    return node.map((child) => normalizeReactPdfTree(child, targetSymbol, insideText));
+  }
+  if (typeof node === "object") {
+    const el = node as {
+      $$typeof?: symbol;
+      type?: unknown;
+      props?: Record<string, unknown> & { children?: unknown };
+    };
+    if (
+      el.$$typeof === TRANSITIONAL_ELEMENT_SYMBOL ||
+      el.$$typeof === LEGACY_ELEMENT_SYMBOL
+    ) {
+      if (typeof el.type === "function") {
+        const rendered = (el.type as (props: unknown) => unknown)(el.props);
+        return normalizeReactPdfTree(rendered, targetSymbol, insideText);
+      }
+      const nextInsideText = insideText || el.type === "TEXT";
+      const nextProps = el.props ? { ...el.props } : el.props;
+      if (nextProps && "children" in nextProps) {
+        nextProps.children = normalizeReactPdfTree(
+          nextProps.children,
+          targetSymbol,
+          nextInsideText
+        );
+      }
+      return {
+        ...el,
+        $$typeof: targetSymbol,
+        props: nextProps,
+      };
+    }
+  }
+  return node;
+}
+
 export type InvoicePdfFormat = "a4" | "ticket" | "ticket58";
 
 export function parsePdfFormat(raw: string | null | undefined): InvoicePdfFormat {
@@ -81,13 +132,14 @@ export class PdfService {
     }
 
     const { InvoicePDF } = await import("@/lib/pdf-templates/InvoicePDF");
-    const element = React.createElement(InvoicePDF, {
+    const rawElement = InvoicePDF({
       invoice,
       company: invoice.company,
       isSandbox,
       format,
     });
-    const rawBuffer = await renderToBuffer(element as React.ReactElement<any>);
+    const normalizedElement = normalizeReactPdfTree(rawElement, LEGACY_ELEMENT_SYMBOL);
+    const rawBuffer = await renderToBuffer(normalizedElement as React.ReactElement<any>);
     const buffer = Buffer.isBuffer(rawBuffer) ? rawBuffer : Buffer.from(rawBuffer);
     const sha256 = sha256Hex(buffer);
 

@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { requirePermission } from "@/lib/require-permission";
 import { handleServiceError } from "@/lib/api-response";
 import { PdfService, parsePdfFormat } from "@/lib/services/pdf.service";
+import { logger } from "@/lib/observability/logger";
 
 export const maxDuration = 60;
 
@@ -53,6 +54,11 @@ export async function GET(
       },
     });
   } catch (err) {
+    logger.error("invoice.pdf_render_failed", {
+      invoice_id: id,
+      company_id: user.company_id,
+      reason: err instanceof Error ? err.message : String(err),
+    });
     return handleServiceError(err);
   }
 }

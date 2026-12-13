@@ -167,71 +167,69 @@ export function InvoicePdfPreviewModal({
 
   return (
     <Dialog open={open} onOpenChange={handleClose}>
-      <DialogContent className="max-w-4xl w-[95vw] h-[90vh] flex flex-col bg-background border border-border p-4 sm:p-6 gap-4">
-        <DialogHeader className="shrink-0">
-          <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 pr-6">
-            <div>
-              <DialogTitle className="text-base font-bold text-ink">
-                Aperçu document {invoice?.reference ? `(${invoice.reference})` : ""}
-              </DialogTitle>
-              <DialogDescription className="text-xs text-muted">
-                {invoice?.client?.name
-                  ? `Client : ${invoice.client.name} · Choisissez le format Ticket 80mm, Ticket 58mm ou A4.`
-                  : "Prévisualisation serveur conforme DGI e-MECeF (Ticket 80mm, Ticket 58mm et A4)."}
-              </DialogDescription>
-            </div>
+      <DialogContent className="max-w-4xl w-[95vw] h-[92vh] sm:h-[90vh] flex flex-col bg-background border border-border p-3 sm:p-5 gap-3">
+        <DialogHeader className="shrink-0 space-y-2 pr-6">
+          <div>
+            <DialogTitle className="text-base font-bold text-ink">
+              Aperçu document {invoice?.reference ? `(${invoice.reference})` : ""}
+            </DialogTitle>
+            <DialogDescription className="text-xs text-muted">
+              {invoice?.client?.name
+                ? `Client : ${invoice.client.name}`
+                : "Prévisualisation serveur conforme DGI e-MECeF."}
+            </DialogDescription>
+          </div>
 
-            <div
-              role="tablist"
-              aria-label="Format d'aperçu PDF"
-              className="inline-flex flex-wrap items-center rounded-lg bg-background-secondary border border-border p-1 self-start sm:self-auto"
+          <div
+            role="tablist"
+            aria-label="Format d'aperçu PDF"
+            className="grid grid-cols-3 gap-1 rounded-lg bg-background-secondary border border-border p-1 w-full sm:w-auto sm:inline-grid"
+          >
+            <button
+              type="button"
+              role="tab"
+              aria-selected={format === "ticket"}
+              onClick={() => handleSelectFormat("ticket")}
+              className={cn(
+                "inline-flex items-center justify-center gap-1.5 rounded-md px-2 sm:px-3 min-h-[44px] text-xs whitespace-nowrap transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary",
+                format === "ticket"
+                  ? "bg-primary/20 text-ink font-semibold"
+                  : "text-muted hover:text-ink"
+              )}
             >
-              <button
-                type="button"
-                role="tab"
-                aria-selected={format === "ticket"}
-                onClick={() => handleSelectFormat("ticket")}
-                className={cn(
-                  "inline-flex items-center gap-1.5 rounded-md px-3 min-h-[44px] text-xs transition-colors",
-                  format === "ticket"
-                    ? "bg-primary/15 text-ink font-semibold"
-                    : "text-muted hover:text-ink"
-                )}
-              >
-                <Receipt className="w-4 h-4" aria-hidden="true" />
-                <span>Ticket 80mm</span>
-              </button>
-              <button
-                type="button"
-                role="tab"
-                aria-selected={format === "ticket58"}
-                onClick={() => handleSelectFormat("ticket58")}
-                className={cn(
-                  "inline-flex items-center gap-1.5 rounded-md px-3 min-h-[44px] text-xs transition-colors",
-                  format === "ticket58"
-                    ? "bg-primary/15 text-ink font-semibold"
-                    : "text-muted hover:text-ink"
-                )}
-              >
-                <Receipt className="w-3.5 h-3.5" aria-hidden="true" />
-                <span>Ticket 58mm</span>
-              </button>
-              <button
-                type="button"
-                role="tab"
-                aria-selected={format === "a4"}
-                onClick={() => handleSelectFormat("a4")}
-                className={cn(
-                  "inline-flex items-center gap-1.5 rounded-md px-3 min-h-[44px] text-xs transition-colors",
-                  format === "a4"
-                    ? "bg-primary/15 text-ink font-semibold"
-                    : "text-muted hover:text-ink"
-                )}
-              >
-                <FileText className="w-4 h-4" aria-hidden="true" />
-                <span>Format A4</span>
-              </button>
-            </div>
+              <Receipt className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+              <span>Ticket 80mm</span>
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={format === "ticket58"}
+              onClick={() => handleSelectFormat("ticket58")}
+              className={cn(
+                "inline-flex items-center justify-center gap-1.5 rounded-md px-2 sm:px-3 min-h-[44px] text-xs whitespace-nowrap transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary",
+                format === "ticket58"
+                  ? "bg-primary/20 text-ink font-semibold"
+                  : "text-muted hover:text-ink"
+              )}
+            >
+              <Receipt className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+              <span>Ticket 58mm</span>
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={format === "a4"}
+              onClick={() => handleSelectFormat("a4")}
+              className={cn(
+                "inline-flex items-center justify-center gap-1.5 rounded-md px-2 sm:px-3 min-h-[44px] text-xs whitespace-nowrap transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary",
+                format === "a4"
+                  ? "bg-primary/20 text-ink font-semibold"
+                  : "text-muted hover:text-ink"
+              )}
+            >
+              <FileText className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+              <span>A4 (PDF)</span>
+            </button>
           </div>
         </DialogHeader>
 
@@ -277,8 +275,8 @@ export function InvoicePdfPreviewModal({
           ) : null}
         </div>
 
-        <div className="shrink-0 flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-border">
-          <div className="flex items-center gap-2">
+        <div className="shrink-0 flex flex-col-reverse sm:flex-row sm:items-center sm:justify-between gap-2 pt-2 border-t border-border">
+          <div className="flex items-center justify-center sm:justify-start gap-2">
             {pdfUrl && (
               <a
                 href={pdfUrl}
@@ -292,25 +290,25 @@ export function InvoicePdfPreviewModal({
             )}
           </div>
 
-          <div className="flex flex-wrap items-center gap-2">
+          <div className="flex items-center gap-2 w-full sm:w-auto">
             <Button
               type="button"
               variant="outline"
-              onClick={handlePrint}
-              disabled={loading || !pdfUrl}
-              className="min-h-[44px] border-border text-ink text-xs"
-            >
-              <Printer className="w-4 h-4 mr-1.5" aria-hidden="true" />
-              Imprimer
-            </Button>
-            <Button
-              type="button"
               onClick={handleDownload}
               disabled={loading || !pdfUrl}
-              className="min-h-[44px] bg-primary text-ink hover:bg-primary/90 text-xs font-semibold"
+              className="min-h-[44px] flex-1 sm:flex-initial border-border text-ink text-xs"
             >
               <Download className="w-4 h-4 mr-1.5" aria-hidden="true" />
               Télécharger
+            </Button>
+            <Button
+              type="button"
+              onClick={handlePrint}
+              disabled={loading || !pdfUrl}
+              className="min-h-[44px] flex-1 sm:flex-initial bg-primary text-ink hover:bg-primary/90 text-xs font-semibold"
+            >
+              <Printer className="w-4 h-4 mr-1.5" aria-hidden="true" />
+              Imprimer
             </Button>
           </div>
         </div>

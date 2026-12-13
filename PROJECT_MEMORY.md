@@ -2,6 +2,28 @@
 
 Ce document trace l'historique continu des actions, décisions techniques et orientations du projet Ceilow (SaaS comptable, fiscal et social Bénin / SYSCOHADA).
 
+### 2026-12-13 : Libellés allégés, formule e-mail modifiable et contrôle Cloudflare R2
+- **Ce qui a été fait** :
+  - [`Facturation.tsx`](file:///e:/Comptia/src/views/Facturation.tsx) : simplification des libellés de boutons/menu (`Imprimer`, `Aperçu` sans parenthèses surchargées) et pré-remplissage modifiable du corps de l'e-mail de facture dès l'ouverture.
+  - [`email.ts`](file:///e:/Comptia/src/lib/email.ts) + [`Facturation.tsx`](file:///e:/Comptia/src/views/Facturation.tsx) : remplacement de `Bonjour <client>,` par `À l'attention de <client>,` et utilisation directe du texte édité comme corps principal dans Resend et dans l'onglet « Aperçu du mail ».
+  - **Vérification Cloudflare R2** : test en direct confirmant l'accès au bucket `ceilow` (`R2_LIST_OK`), actuellement vide car seuls les PDF A4 de factures certifiées (`confirmed`) et les justificatifs uploadés sont archivés sur R2 (et non les brouillons).
+- **Vérifications** : `npx tsc --noEmit` et `pnpm build`.
+
+### 2026-12-13 : Correction HTTP 500 PDF React 19/react-pdf, aperçu 1 ligne et Détails e-MECeF
+- **Ce qui a été fait** :
+  - **Cause du 500 identifiée sur `next start`** : `Minified React error #31` causée par l'incompatibilité entre le symbole `react.transitional.element` généré par Next.js 16 (React 19 RSC/App Router) et `react.element` attendu par `@react-pdf/reconciler` (`react@18.3.1`), combinée à l'absence de `@react-pdf/renderer` dans `serverExternalPackages`.
+  - [`next.config.ts`](file:///e:/Comptia/next.config.ts) & [`pdf.service.ts`](file:///e:/Comptia/src/lib/services/pdf.service.ts) : ajout de `@react-pdf/renderer` à `serverExternalPackages` et normalisation récursive de l'arbre React (`normalizeReactPdfTree`) vers le symbole `$$typeof` du runtime React résolu par `@react-pdf/renderer`, plus filtrage des chaînes vides `""` hors `<Text>`.
+  - [`InvoicePDF.tsx`](file:///e:/Comptia/src/lib/pdf-templates/InvoicePDF.tsx) & [`/api/invoices/[id]/pdf`](file:///e:/Comptia/src/app/api/invoices/%5Bid%5D/pdf/route.ts) : sécurisation `Boolean(...)` sur tous les rendus conditionnels de champs optionnels et log structuré `invoice.pdf_render_failed` en cas d'erreur.
+  - [`InvoicePdfPreviewModal.tsx`](file:///e:/Comptia/src/components/invoices/InvoicePdfPreviewModal.tsx) : onglets `Ticket 80mm`, `Ticket 58mm`, `A4 (PDF)` alignés sur 1 seule ligne (`grid-cols-3`, `whitespace-nowrap`), modale mobile-first avec bouton principal `Imprimer`.
+  - [`Facturation.tsx`](file:///e:/Comptia/src/views/Facturation.tsx) : refonte mobile-first (cartes empilées sous `lg`, boutons >= 44px) et modale **Détails & e-MECeF** enrichie (ventilation HT/TVA/AIB/TTC, lignes, QR Code, erreur DGI exacte + bouton `Réessayer e-MECeF`, actions directes `Imprimer` / `Aperçu` / `E-mail`).
+- **Vérifications** : `npx tsc --noEmit`, `pnpm build` et test HTTP réel sur `next start -p 3099` (`ticket`, `ticket58`, `a4` -> HTTP 200 PDF).
+
+### 2026-12-13 : Spécification `/speckit-specify` — Contrôle d'accès et facturation dédiée API (`003-api-billing-access`)
+- **Ce qui a été fait** :
+  - Lecture intégrale de l'offre financière DIGIPLEX SARL / WORLD DIGITAL TECHNOLOGIE (11/12/2026) et création de [`specs/003-api-billing-access/spec.md`](file:///e:/Comptia/specs/003-api-billing-access/spec.md) + [`specs/003-api-billing-access/checklists/requirements.md`](file:///e:/Comptia/specs/003-api-billing-access/checklists/requirements.md) + mise à jour de [`.specify/feature.json`](file:///e:/Comptia/.specify/feature.json).
+  - Définition de la séparation stricte abonnement SaaS Ceilow vs accès API Production (forfait 13 000 FCFA TTC/mois ou 130 000 FCFA TTC/an, 5 000 factures incluses, dépassement sans coupure à 3 FCFA TTC, essai unique de 7 jours par IFU, Option A centralisée partenaire / Option B directe, Sandbox gratuit sans limite de durée avec garde-fou anti-abus de 500 factures/jour).
+- **Reste à faire** : Répondre aux 3 questions de clarification (`Q1`, `Q2`, `Q3`) sur le contrôle d'ouverture Production, la grâce/coupure fin d'essai et l'articulation SaaS/API, puis lancer `/speckit-plan`.
+
 ### 2026-12-13 : Impression directe terrain, format Ticket 58mm et préférence appareil
 - **Ce qui a été fait** :
   - [`InvoicePDF.tsx`](file:///e:/Comptia/src/lib/pdf-templates/InvoicePDF.tsx) + [`pdf.service.ts`](file:///e:/Comptia/src/lib/services/pdf.service.ts) + [`/api/invoices/[id]/pdf`](file:///e:/Comptia/src/app/api/invoices/%5Bid%5D/pdf/route.ts) + [`/api/v1/invoices/[id]/pdf`](file:///e:/Comptia/src/app/api/v1/invoices/%5Bid%5D/pdf/route.ts) + [`send-email`](file:///e:/Comptia/src/app/api/invoices/%5Bid%5D/send-email/route.ts) : ajout du format thermique **Ticket 58mm** (`format="ticket58"`, largeur 164pt ~ 58mm, typographie dense, QR DGI 76x76pt) en complément du Ticket 80mm et du A4.

@@ -146,7 +146,10 @@ export const Facturation = () => {
     setShowCcField(false);
     setEmailSubject(`${docLabel} ${inv.reference || ""}`.trim());
     setEmailFormat("a4");
-    setEmailMessage("");
+    const issuerName = inv.company?.name || "notre entreprise";
+    setEmailMessage(
+      `Veuillez trouver ci-joint le document ${inv.reference || ""} émis par ${issuerName} au format PDF.`
+    );
   };
 
   const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -725,7 +728,7 @@ export const Facturation = () => {
               >
                 <option value="ticket">Ticket 80mm</option>
                 <option value="ticket58">Ticket 58mm</option>
-                <option value="a4">Format A4</option>
+                <option value="a4">A4 (PDF)</option>
               </select>
             </div>
 
@@ -775,7 +778,7 @@ export const Facturation = () => {
                 ) : (
                   <Printer className="w-3.5 h-3.5 mr-1.5" aria-hidden="true" />
                 )}
-                <span>Imprimer ({PRINT_FORMAT_LABELS[preferredPrintFormat]})</span>
+                <span>Imprimer</span>
               </Button>
               <Button
                 type="button"
@@ -841,8 +844,121 @@ export const Facturation = () => {
           </aside>
         )}
 
-        {/* 4. TABLEAU DE DONNÉES DATA TABLE AVEC ACTIONS */}
-        <div className="overflow-x-auto">
+        {/* 4. VUE MOBILE EN CARTES EMPILÉES (< lg) & TABLEAU DESKTOP (>= lg) */}
+        <div className="lg:hidden divide-y divide-border">
+          {invoicesLoading ? (
+            [...Array(Math.min(pageSize, 5))].map((_, i) => (
+              <div key={i} className="p-4 space-y-2">
+                <Skeleton className="h-4 w-1/2" />
+                <Skeleton className="h-4 w-3/4" />
+                <Skeleton className="h-10 w-full" />
+              </div>
+            ))
+          ) : invoices.length === 0 ? (
+            <div className="py-12 px-4 text-center text-muted text-xs italic">
+              Aucun document trouvé pour ce critère.
+            </div>
+          ) : (
+            invoices.map((inv) => {
+              const isDraft = inv.status === "draft";
+              const isFailedMecef = inv.mecef_status === "verification_failed";
+              return (
+                <div key={inv.id} className="p-4 space-y-3 bg-background">
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="min-w-0">
+                      <p className="font-mono font-semibold text-xs text-ink">{inv.reference}</p>
+                      <p className="text-xs font-medium text-ink truncate mt-0.5">
+                        {inv.client?.name || "Client comptant"}
+                      </p>
+                      <p className="text-[11px] text-muted tnum mt-0.5">
+                        Émis le {formatDate(inv.issue_date)} · Échéance {formatDate(inv.due_date)}
+                      </p>
+                    </div>
+                    <p className="font-bold text-sm text-ink tnum shrink-0">
+                      {formatCFA(inv.total_ttc)}
+                    </p>
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-2">
+                    <StatusBadge status={inv.status} />
+                    <MecefCertificationBadge
+                      invoice={inv}
+                      onRetry={() => handleRetryMecef(inv.id)}
+                    />
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-2 pt-1">
+                    {isDraft && (
+                      <PermissionGate module="invoices" level="validate">
+                        <Button
+                          type="button"
+                          onClick={() => handleValidateInvoice(inv)}
+                          className="min-h-[44px] px-3 bg-primary text-ink text-xs font-semibold hover:brightness-95"
+                        >
+                          <Check className="w-3.5 h-3.5 mr-1.5" aria-hidden="true" />
+                          <span>Valider</span>
+                        </Button>
+                      </PermissionGate>
+                    )}
+                    {isFailedMecef && (
+                      <Button
+                        type="button"
+                        onClick={() => handleRetryMecef(inv.id)}
+                        className="min-h-[44px] px-3 bg-warning/20 text-ink text-xs font-semibold border border-warning/30"
+                      >
+                        <RefreshCw className="w-3.5 h-3.5 mr-1.5" aria-hidden="true" />
+                        <span>Réessayer</span>
+                      </Button>
+                    )}
+                    <Button
+                      type="button"
+                      variant="outline"
+                      disabled={printingInvoiceId === inv.id}
+                      onClick={() => void handleQuickPrint(inv)}
+                      className="min-h-[44px] px-3 border-border text-ink text-xs"
+                    >
+                      {printingInvoiceId === inv.id ? (
+                        <Loader2 className="w-3.5 h-3.5 mr-1.5 animate-spin" aria-hidden="true" />
+                      ) : (
+                        <Printer className="w-3.5 h-3.5 mr-1.5" aria-hidden="true" />
+                      )}
+                      <span>Imprimer</span>
+                    </Button>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      onClick={() => setPreviewInvoice(inv)}
+                      className="min-h-[44px] px-3 border-border text-ink text-xs"
+                    >
+                      <Eye className="w-3.5 h-3.5 mr-1.5" aria-hidden="true" />
+                      <span>Aperçu</span>
+                    </Button>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      onClick={() => setSelectedInvoiceDetail(inv)}
+                      className="min-h-[44px] px-3 border-border text-ink text-xs"
+                    >
+                      <ShieldCheck className="w-3.5 h-3.5 mr-1.5" aria-hidden="true" />
+                      <span>Détails</span>
+                    </Button>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      onClick={() => openEmailModal(inv)}
+                      className="min-h-[44px] px-3 border-border text-ink text-xs"
+                    >
+                      <Mail className="w-3.5 h-3.5 mr-1.5" aria-hidden="true" />
+                      <span>E-mail</span>
+                    </Button>
+                  </div>
+                </div>
+              );
+            })
+          )}
+        </div>
+
+        <div className="hidden lg:block overflow-x-auto">
           <table className="w-full text-left text-xs whitespace-nowrap">
             <thead className="border-b border-border bg-background-secondary text-muted font-semibold tracking-wider text-[11px] uppercase">
               <tr>
@@ -975,7 +1091,7 @@ export const Facturation = () => {
                             disabled={printingInvoiceId === inv.id}
                             className="h-8 w-8 text-muted hover:text-ink hover:bg-background-secondary rounded"
                             onClick={() => void handleQuickPrint(inv)}
-                            title={`Imprimer directement (${PRINT_FORMAT_LABELS[preferredPrintFormat]})`}
+                            title="Imprimer"
                             aria-label={`Imprimer ${inv.reference || "le document"}`}
                           >
                             {printingInvoiceId === inv.id ? (
@@ -990,7 +1106,7 @@ export const Facturation = () => {
                             size="icon"
                             className="h-8 w-8 text-muted hover:text-ink hover:bg-background-secondary rounded"
                             onClick={() => setPreviewInvoice(inv)}
-                            title="Prévisualiser le PDF (Ticket 80mm / 58mm / A4)"
+                            title="Aperçu"
                           >
                             <Eye className="w-4 h-4" />
                           </Button>
@@ -1008,20 +1124,20 @@ export const Facturation = () => {
                                 <MoreHorizontal className="w-4 h-4" />
                               </Button>
                             </DropdownMenuTrigger>
-                            <DropdownMenuContent align="end" className="w-56 bg-background border border-border">
+                            <DropdownMenuContent align="end" className="w-48 bg-background border border-border">
                               <DropdownMenuItem
                                 onClick={() => void handleQuickPrint(inv)}
                                 className="text-xs cursor-pointer font-medium"
                               >
                                 <Printer className="w-3.5 h-3.5 mr-2 text-muted" />
-                                <span>Imprimer ({PRINT_FORMAT_LABELS[preferredPrintFormat]})</span>
+                                <span>Imprimer</span>
                               </DropdownMenuItem>
                               <DropdownMenuItem
                                 onClick={() => setPreviewInvoice(inv)}
                                 className="text-xs cursor-pointer"
                               >
                                 <FileText className="w-3.5 h-3.5 mr-2 text-muted" />
-                                <span>Aperçu PDF (80mm / 58mm / A4)</span>
+                                <span>Aperçu</span>
                               </DropdownMenuItem>
                               <DropdownMenuItem
                                 onClick={() => setSelectedInvoiceDetail(inv)}
@@ -1099,113 +1215,275 @@ export const Facturation = () => {
           if (!open) setSelectedInvoiceDetail(null);
         }}
       >
-        <DialogContent className="max-w-md bg-background border border-border shadow-2xl p-space-lg">
+        <DialogContent className="max-w-lg w-[95vw] max-h-[90vh] overflow-y-auto bg-background border border-border p-4 sm:p-5">
           <DialogHeader>
             <DialogTitle className="text-base font-bold text-ink flex items-center gap-2">
-              <ShieldCheck className="w-5 h-5 text-ink" />
-              <span>Détails de normalisation e-MECeF</span>
+              <ShieldCheck className="w-5 h-5 text-ink" aria-hidden="true" />
+              <span>Détails & certification e-MECeF</span>
             </DialogTitle>
-            <DialogDescription className="text-xs text-text-muted">
-              Données cryptographiques transmises à la Direction Générale des Impôts du Bénin.
+            <DialogDescription className="text-xs text-muted">
+              Récapitulatif fiscal et données transmises à la Direction Générale des Impôts du Bénin.
             </DialogDescription>
           </DialogHeader>
 
           {selectedInvoiceDetail && (
-            <div className="space-y-space-md py-2 text-xs">
-              <div className="p-space-sm rounded-lg bg-background-secondary border border-border space-y-1.5">
-                <div className="flex justify-between">
-                  <span className="text-text-muted">Référence document :</span>
-                  <span className="font-bold text-ink font-mono">{selectedInvoiceDetail.reference}</span>
+            <div className="space-y-3 pt-1 text-xs">
+              <div className="p-3 rounded-lg bg-background-secondary border border-border space-y-2">
+                <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-border">
+                  <div>
+                    <span className="font-mono font-bold text-sm text-ink">
+                      {selectedInvoiceDetail.reference}
+                    </span>
+                    <p className="text-[11px] text-muted mt-0.5">
+                      Émis le {formatDate(selectedInvoiceDetail.issue_date)}
+                    </p>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <StatusBadge status={selectedInvoiceDetail.status} />
+                    <MecefCertificationBadge
+                      invoice={selectedInvoiceDetail}
+                      onRetry={() => handleRetryMecef(selectedInvoiceDetail.id)}
+                    />
+                  </div>
                 </div>
-                <div className="flex justify-between">
-                  <span className="text-text-muted">Client :</span>
-                  <span className="font-semibold text-ink">
+
+                <div className="flex justify-between gap-2">
+                  <span className="text-muted">Client :</span>
+                  <span className="font-semibold text-ink text-right">
                     {selectedInvoiceDetail.client?.name || "Client comptant"}
+                    {selectedInvoiceDetail.client?.ifu
+                      ? ` (IFU ${selectedInvoiceDetail.client.ifu})`
+                      : ""}
                   </span>
                 </div>
-                <div className="flex justify-between">
-                  <span className="text-text-muted">Montant TTC certifié :</span>
+                <div className="flex justify-between gap-2">
+                  <span className="text-muted">Sous-total HT :</span>
+                  <span className="text-ink tnum">{formatCFA(selectedInvoiceDetail.subtotal_ht || 0)}</span>
+                </div>
+                <div className="flex justify-between gap-2">
+                  <span className="text-muted">TVA :</span>
+                  <span className="text-ink tnum">{formatCFA(selectedInvoiceDetail.vat_amount || 0)}</span>
+                </div>
+                {Number(selectedInvoiceDetail.aib_amount || 0) > 0 && (
+                  <div className="flex justify-between gap-2">
+                    <span className="text-muted">AIB :</span>
+                    <span className="text-ink tnum">{formatCFA(selectedInvoiceDetail.aib_amount)}</span>
+                  </div>
+                )}
+                <div className="flex justify-between gap-2 pt-1.5 border-t border-border">
+                  <span className="font-semibold text-ink">Net à payer TTC :</span>
                   <span className="font-bold text-ink tnum">
-                    {formatCFA(selectedInvoiceDetail.total_ttc)}
+                    {formatCFA(selectedInvoiceDetail.total_ttc || 0)}
                   </span>
                 </div>
               </div>
 
+              {Array.isArray(selectedInvoiceDetail.lines) && selectedInvoiceDetail.lines.length > 0 && (
+                <div className="rounded-lg border border-border overflow-hidden">
+                  <div className="bg-background-secondary px-3 py-2 text-[11px] font-semibold text-muted uppercase">
+                    Lignes facturées ({selectedInvoiceDetail.lines.length})
+                  </div>
+                  <div className="divide-y divide-border">
+                    {selectedInvoiceDetail.lines.map((line: any, idx: number) => (
+                      <div key={line.id || idx} className="px-3 py-2 flex items-center justify-between gap-2">
+                        <div className="min-w-0">
+                          <p className="text-ink font-medium truncate">{line.description}</p>
+                          <p className="text-[11px] text-muted tnum">
+                            Qté {line.quantity} · TVA {line.vat_rate ?? 0}%
+                          </p>
+                        </div>
+                        <span className="font-semibold text-ink tnum shrink-0">
+                          {formatCFA(line.amount ?? Number(line.unit_price || 0) * Number(line.quantity || 1))}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+
               {selectedInvoiceDetail.mecef_dgi_code ? (
-                <div className="space-y-2">
-                  {selectedInvoiceDetail.mecef_dgi_code.startsWith("SIM1-") && (
+                <div className="space-y-2.5">
+                  {(selectedInvoiceDetail.mecef_dgi_code.startsWith("SIM1-") ||
+                    selectedInvoiceDetail.mecef_dgi_code.startsWith("TEST-")) && (
                     <div className="p-2.5 rounded-lg bg-warning/15 border border-warning/40 text-xs text-ink flex items-start gap-2">
                       <AlertTriangle className="w-4 h-4 text-warning shrink-0 mt-0.5" aria-hidden="true" />
                       <span>
-                        Mode Simulation (sans valeur fiscale DGI) : configurez votre jeton dans Paramètres → Certification e-MECeF pour émettre des factures certifiées.
+                        {selectedInvoiceDetail.mecef_dgi_code.startsWith("SIM1-")
+                          ? "Mode Simulation (sans valeur fiscale DGI) : configurez votre jeton dans Paramètres > Certification e-MECeF pour certifier en réel."
+                          : "Environnement Test Sandbox DGI : cette facture est certifiée sur le serveur de test DGI."}
                       </span>
                     </div>
                   )}
-                  <div className="p-space-sm rounded-lg bg-background-secondary border border-border">
-                    <p className="text-[11px] font-semibold text-text-muted uppercase mb-1">
+
+                  <div className="p-3 rounded-lg bg-background-secondary border border-border">
+                    <p className="text-[11px] font-semibold text-muted uppercase mb-1">
                       Code DGI e-MECeF (24 caractères)
                     </p>
                     <div className="flex items-center justify-between gap-2">
-                      <span className="font-mono text-xs font-bold text-ink select-all">
+                      <span className="font-mono text-xs font-bold text-ink select-all break-all">
                         {selectedInvoiceDetail.mecef_dgi_code}
                       </span>
                       <Button
                         type="button"
                         variant="ghost"
-                        size="sm"
+                        size="icon"
                         onClick={() => {
                           navigator.clipboard.writeText(selectedInvoiceDetail.mecef_dgi_code);
                           setIsCopiedCode(true);
                           setTimeout(() => setIsCopiedCode(false), 2000);
                           toast.success("Code MECeF copié dans le presse-papier");
                         }}
-                        className="h-7 px-2 text-xs"
+                        aria-label="Copier le code MECeF"
+                        className="min-h-[44px] min-w-[44px] shrink-0"
                       >
                         {isCopiedCode ? (
-                          <Check className="w-3.5 h-3.5 text-success" />
+                          <Check className="w-4 h-4 text-success" />
                         ) : (
-                          <Copy className="w-3.5 h-3.5 text-text-muted" />
+                          <Copy className="w-4 h-4 text-muted" />
                         )}
                       </Button>
                     </div>
                   </div>
 
-                  <div className="grid grid-cols-2 gap-2 text-[11px]">
-                    <div className="p-2 rounded-lg bg-background-secondary border border-border">
-                      <span className="text-text-muted block">Numéro NIM :</span>
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 text-[11px]">
+                    <div className="p-2.5 rounded-lg bg-background-secondary border border-border">
+                      <span className="text-muted block">Numéro NIM</span>
                       <strong className="text-ink font-mono">{selectedInvoiceDetail.mecef_nim || "N/A"}</strong>
                     </div>
-                    <div className="p-2 rounded-lg bg-background-secondary border border-border">
-                      <span className="text-text-muted block">Compteurs DGI :</span>
+                    <div className="p-2.5 rounded-lg bg-background-secondary border border-border">
+                      <span className="text-muted block">Compteurs DGI</span>
                       <strong className="text-ink font-mono">{selectedInvoiceDetail.mecef_counters || "N/A"}</strong>
                     </div>
+                    <div className="p-2.5 rounded-lg bg-background-secondary border border-border">
+                      <span className="text-muted block">Date/Heure DGI</span>
+                      <strong className="text-ink font-mono">
+                        {selectedInvoiceDetail.mecef_datetime
+                          ? formatDate(selectedInvoiceDetail.mecef_datetime)
+                          : "N/A"}
+                      </strong>
+                    </div>
+                  </div>
+
+                  {selectedInvoiceDetail.mecef_qr_code && (
+                    <div className="p-3 rounded-lg bg-background-secondary border border-border flex flex-col items-center gap-1.5">
+                      <img
+                        src={selectedInvoiceDetail.mecef_qr_code}
+                        alt={`QR Code DGI e-MECeF ${selectedInvoiceDetail.reference}`}
+                        className="w-28 h-28 bg-background p-1 rounded border border-border"
+                      />
+                      <span className="text-[11px] text-muted">
+                        QR Code de vérification e-MECeF DGI
+                      </span>
+                    </div>
+                  )}
+                </div>
+              ) : selectedInvoiceDetail.mecef_status === "verification_failed" ||
+                selectedInvoiceDetail.mecef_last_error ? (
+                <div className="p-3 rounded-lg bg-error/10 border border-error/30 space-y-2 text-xs text-ink">
+                  <div className="flex items-start gap-2">
+                    <AlertTriangle className="w-4 h-4 text-error shrink-0 mt-0.5" aria-hidden="true" />
+                    <div>
+                      <p className="font-semibold text-ink">
+                        Rejet ou échec de transmission e-MECeF DGI
+                      </p>
+                      <p className="text-muted mt-0.5 break-words">
+                        {selectedInvoiceDetail.mecef_last_error ||
+                          "La DGI n'a pas encore confirmé cette facture."}
+                      </p>
+                    </div>
+                  </div>
+                  <div className="flex justify-end">
+                    <Button
+                      type="button"
+                      onClick={async () => {
+                        await handleRetryMecef(selectedInvoiceDetail.id);
+                        setSelectedInvoiceDetail(null);
+                      }}
+                      className="min-h-[44px] bg-warning/20 text-ink border border-warning/30 hover:bg-warning/30 text-xs font-semibold"
+                    >
+                      <RefreshCw className="w-3.5 h-3.5 mr-1.5" aria-hidden="true" />
+                      Réessayer e-MECeF
+                    </Button>
                   </div>
                 </div>
               ) : (
-                <div className="p-space-md rounded-lg bg-warning/10 border border-warning/20 text-center text-xs text-ink">
-                  Ce document n'a pas encore reçu son empreinte cryptographique e-MECeF auprès de la DGI.
+                <div className="p-3 rounded-lg bg-warning/10 border border-warning/30 space-y-2 text-xs text-ink">
+                  <p>
+                    Ce document n&apos;a pas encore reçu son empreinte cryptographique e-MECeF auprès de la DGI.
+                  </p>
+                  {selectedInvoiceDetail.status === "draft" && (
+                    <div className="flex flex-wrap justify-end gap-2">
+                      {!isMecefConfigured && (
+                        <Link
+                          href="/parametres?tab=mecef"
+                          className="inline-flex items-center justify-center min-h-[44px] px-3 rounded-md border border-border bg-background text-ink font-medium"
+                        >
+                          Configurer e-MECeF
+                        </Link>
+                      )}
+                      <PermissionGate module="invoices" level="validate">
+                        <Button
+                          type="button"
+                          onClick={async () => {
+                            await handleValidateInvoice(selectedInvoiceDetail);
+                            setSelectedInvoiceDetail(null);
+                          }}
+                          className="min-h-[44px] bg-primary text-ink font-semibold text-xs"
+                        >
+                          <Check className="w-3.5 h-3.5 mr-1.5" aria-hidden="true" />
+                          Valider & normaliser
+                        </Button>
+                      </PermissionGate>
+                    </div>
+                  )}
                 </div>
               )}
 
-              <div className="flex items-center justify-end gap-2 pt-2 border-t border-border">
+              <div className="flex flex-wrap items-center justify-end gap-2 pt-2 border-t border-border">
+                <Button
+                  type="button"
+                  disabled={printingInvoiceId === selectedInvoiceDetail.id}
+                  onClick={() => void handleQuickPrint(selectedInvoiceDetail)}
+                  className="min-h-[44px] bg-primary text-ink hover:bg-primary/90 text-xs font-semibold"
+                >
+                  {printingInvoiceId === selectedInvoiceDetail.id ? (
+                    <Loader2 className="w-3.5 h-3.5 mr-1.5 animate-spin" aria-hidden="true" />
+                  ) : (
+                    <Printer className="w-3.5 h-3.5 mr-1.5" aria-hidden="true" />
+                  )}
+                  Imprimer
+                </Button>
                 <Button
                   type="button"
                   variant="outline"
-                  size="sm"
                   onClick={() => {
                     const target = selectedInvoiceDetail;
                     setSelectedInvoiceDetail(null);
                     setPreviewInvoice(target);
                   }}
+                  className="min-h-[44px] border-border text-ink text-xs"
                 >
-                  <FileText className="w-3.5 h-3.5 mr-1.5" />
-                  Aperçu PDF
+                  <FileText className="w-3.5 h-3.5 mr-1.5" aria-hidden="true" />
+                  Aperçu
                 </Button>
                 <Button
                   type="button"
                   variant="outline"
-                  size="sm"
+                  onClick={() => {
+                    const target = selectedInvoiceDetail;
+                    setSelectedInvoiceDetail(null);
+                    openEmailModal(target);
+                  }}
+                  className="min-h-[44px] border-border text-ink text-xs"
+                >
+                  <Mail className="w-3.5 h-3.5 mr-1.5" aria-hidden="true" />
+                  E-mail
+                </Button>
+                <Button
+                  type="button"
+                  variant="outline"
                   onClick={() => setSelectedInvoiceDetail(null)}
+                  className="min-h-[44px] border-border text-ink text-xs"
                 >
                   Fermer
                 </Button>
@@ -1463,14 +1741,14 @@ export const Facturation = () => {
 
                 <div className="space-y-1.5">
                   <label htmlFor="invoice-email-msg" className="block text-xs font-medium text-ink">
-                    Message personnalisé (optionnel)
+                    Message de l&apos;e-mail
                   </label>
                   <textarea
                     id="invoice-email-msg"
-                    rows={3}
+                    rows={4}
                     value={emailMessage}
                     onChange={(e) => setEmailMessage(e.target.value)}
-                    placeholder="Ex: Merci de trouver ci-joint votre facture certifiée."
+                    placeholder="Ex: Veuillez trouver ci-joint votre document certifié au format PDF."
                     className="w-full p-2.5 rounded-md bg-background border border-border text-xs text-ink focus:outline-none focus:ring-2 focus:ring-primary"
                   />
                 </div>
@@ -1525,25 +1803,14 @@ export const Facturation = () => {
                       Facture {emailInvoice?.reference || ""}
                     </p>
                     <p className="text-xs text-ink">
-                      Bonjour {emailInvoice?.client?.name || "Client"},
+                      À l&apos;attention de {emailInvoice?.client?.name || "notre client"},
                     </p>
-                    <p className="text-xs text-muted leading-relaxed">
-                      Veuillez trouver ci-joint le document{" "}
-                      <span className="font-semibold text-ink">
-                        {emailInvoice?.reference || ""}
-                      </span>{" "}
-                      émis par{" "}
-                      <span className="font-semibold text-ink">
-                        {emailInvoice?.company?.name || "votre entreprise"}
-                      </span>{" "}
-                      au format PDF.
+                    <p className="text-xs text-muted leading-relaxed whitespace-pre-wrap">
+                      {emailMessage.trim() ||
+                        `Veuillez trouver ci-joint le document ${emailInvoice?.reference || ""} émis par ${
+                          emailInvoice?.company?.name || "notre entreprise"
+                        } au format PDF.`}
                     </p>
-
-                    {emailMessage.trim() && (
-                      <div className="p-3 rounded-md bg-background-secondary border border-border whitespace-pre-wrap text-xs text-ink">
-                        {emailMessage.trim()}
-                      </div>
-                    )}
 
                     <div className="rounded-md border border-border overflow-hidden">
                       <table className="w-full text-xs">

@@ -624,13 +624,13 @@ export const InvoicePDF = ({
             </Text>
           </View>
 
-          {company?.ifu && (
+          {Boolean(company?.ifu) && (
             <View style={styles.ticketRow}>
               <Text style={tLeft}>IFU:</Text>
               <Text style={tRight}>{company.ifu}</Text>
             </View>
           )}
-          {company?.rccm && (
+          {Boolean(company?.rccm) && (
             <View style={styles.ticketRow}>
               <Text style={tLeft}>RCCM:</Text>
               <Text style={tRight}>{company.rccm}</Text>
@@ -638,16 +638,16 @@ export const InvoicePDF = ({
           )}
 
           <View style={[styles.ticketCenterBlock, { marginTop: 4 }]}>
-            {company?.address && (
+            {Boolean(company?.address) && (
               <Text style={tCenter}>{company.address}</Text>
             )}
-            {company?.city && (
+            {Boolean(company?.city) && (
               <Text style={tCenter}>{company.city}</Text>
             )}
-            {company?.phone && (
+            {Boolean(company?.phone) && (
               <Text style={tCenter}>{company.phone}</Text>
             )}
-            {company?.email && (
+            {Boolean(company?.email) && (
               <Text style={tCenter}>{company.email}</Text>
             )}
           </View>
@@ -660,19 +660,19 @@ export const InvoicePDF = ({
                 {invoice.created_by_user?.name || "Operateur"}
               </Text>
             </View>
-            {invoice.client?.ifu && (
+            {Boolean(invoice.client?.ifu) && (
               <View style={styles.ticketRow}>
                 <Text style={tLeft}>IFU de l&apos;acheteur:</Text>
                 <Text style={tRight}>{invoice.client.ifu}</Text>
               </View>
             )}
-            {invoice.client?.name && (
+            {Boolean(invoice.client?.name) && (
               <View style={styles.ticketRow}>
                 <Text style={tLeft}>Nom de l&apos;acheteur:</Text>
                 <Text style={tRight}>{invoice.client.name}</Text>
               </View>
             )}
-            {invoice.mecef_original_ref && (
+            {Boolean(invoice.mecef_original_ref) && (
               <View style={styles.ticketRow}>
                 <Text style={tLeft}>Ref. fact. orig.:</Text>
                 <Text style={tRight}>{invoice.mecef_original_ref}</Text>
@@ -826,7 +826,7 @@ export const InvoicePDF = ({
                 <Text style={tLeft}>MECeF Heure:</Text>
                 <Text style={tRight}>{mecefFormattedDate}</Text>
               </View>
-              {invoice.mecef_qr_code && (
+              {Boolean(invoice.mecef_qr_code) && (
                 <View style={styles.ticketCenterBlock}>
                   <Image
                     src={invoice.mecef_qr_code}
@@ -850,7 +850,7 @@ export const InvoicePDF = ({
             </View>
           )}
 
-          {invoice.commercial_message && (
+          {Boolean(invoice.commercial_message) && (
             <Text
               style={[
                 styles.ticketCenterText,
@@ -884,19 +884,19 @@ export const InvoicePDF = ({
         {/* HEADER / EMETTEUR & DOCUMENT */}
         <View style={styles.header}>
           <View style={styles.companyBlock}>
-            {safeLogoUrl && <Image src={safeLogoUrl} style={styles.companyLogo} />}
+            {Boolean(safeLogoUrl) && <Image src={safeLogoUrl!} style={styles.companyLogo} />}
             <Text style={styles.companyName}>{company?.name || "ENTREPRISE"}</Text>
-            {company?.ifu && <Text style={styles.companyText}>IFU : {company.ifu}</Text>}
-            {company?.rccm && <Text style={styles.companyText}>RCCM : {company.rccm}</Text>}
-            {company?.address && (
+            {Boolean(company?.ifu) && <Text style={styles.companyText}>IFU : {company.ifu}</Text>}
+            {Boolean(company?.rccm) && <Text style={styles.companyText}>RCCM : {company.rccm}</Text>}
+            {Boolean(company?.address) && (
               <Text style={styles.companyText}>Adresse : {company.address}</Text>
             )}
-            {company?.city && (
+            {Boolean(company?.city) && (
               <Text style={styles.companyText}>Ville : {company.city} (Benin)</Text>
             )}
-            {company?.phone && <Text style={styles.companyText}>Contact : {company.phone}</Text>}
-            {company?.email && <Text style={styles.companyText}>Email : {company.email}</Text>}
-            {company?.website && <Text style={styles.companyText}>Site : {company.website}</Text>}
+            {Boolean(company?.phone) && <Text style={styles.companyText}>Contact : {company.phone}</Text>}
+            {Boolean(company?.email) && <Text style={styles.companyText}>Email : {company.email}</Text>}
+            {Boolean(company?.website) && <Text style={styles.companyText}>Site : {company.website}</Text>}
             <Text style={styles.companyText}>e-MCF NIM : {nim}</Text>
           </View>
 
@@ -907,7 +907,7 @@ export const InvoicePDF = ({
             <Text style={styles.docSubText}>
               Vendeur : {invoice.created_by_user?.name || "Operateur"}
             </Text>
-            {invoice.mecef_original_ref && (
+            {Boolean(invoice.mecef_original_ref) && (
               <Text style={[styles.docSubText, { fontWeight: "bold", color: "#332E29" }]}>
                 Ref. facture d&apos;origine : {invoice.mecef_original_ref}
               </Text>
@@ -916,17 +916,17 @@ export const InvoicePDF = ({
         </View>
 
         {/* CLIENT BOX */}
-        {invoice.client?.name && (
+        {Boolean(invoice.client?.name) && (
           <View style={styles.clientBox}>
             <Text style={styles.clientBoxTitle}>Client</Text>
             <Text style={styles.clientName}>{invoice.client.name}</Text>
-            {invoice.client.ifu && (
+            {Boolean(invoice.client.ifu) && (
               <Text style={styles.clientInfo}>IFU : {invoice.client.ifu}</Text>
             )}
-            {invoice.client.address && (
+            {Boolean(invoice.client.address) && (
               <Text style={styles.clientInfo}>Adresse : {invoice.client.address}</Text>
             )}
-            {(invoice.client.phone || invoice.client.email) && (
+            {Boolean(invoice.client.phone || invoice.client.email) && (
               <Text style={styles.clientInfo}>
                 Contact : {[invoice.client.phone, invoice.client.email].filter(Boolean).join(" - ")}
               </Text>
@@ -935,7 +935,7 @@ export const InvoicePDF = ({
         )}
 
         {/* DESCRIPTION SUPPLEMENTAIRE (3 LIGNES MAX) */}
-        {invoice.additional_description && (
+        {Boolean(invoice.additional_description) && (
           <View style={styles.descriptionBox}>
             {invoice.additional_description
               .split("\n")
@@ -1075,9 +1075,9 @@ export const InvoicePDF = ({
             ELEMENTS DE SECURITE DE LA FACTURE NORMALISEE e-MECeF DGI
           </Text>
 
-          {invoice.mecef_dgi_code ? (
+          {Boolean(invoice.mecef_dgi_code) ? (
             <View style={styles.securityContent}>
-              {invoice.mecef_qr_code && (
+              {Boolean(invoice.mecef_qr_code) && (
                 <Image src={invoice.mecef_qr_code} style={styles.qrCodeImg} />
               )}
               <View style={styles.securityLabelsCol}>
@@ -1101,7 +1101,7 @@ export const InvoicePDF = ({
         </View>
 
         {/* MESSAGE COMMERCIAL */}
-        {invoice.commercial_message && (
+        {Boolean(invoice.commercial_message) && (
           <Text style={styles.commercialMessage}>« {invoice.commercial_message} »</Text>
         )}
 

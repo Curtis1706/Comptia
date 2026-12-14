@@ -349,7 +349,7 @@ export const V1InvoiceSendEmailSchema = z.object({
 
 export const SettingsMecefUpdateSchema = z.object({
   token: z.string().trim().min(10, "Jeton e-MECeF invalide"),
-  mode: z.enum(["sandbox", "production"]).default("sandbox"),
+  mode: z.enum(["sandbox", "production"]).default("production"),
   current_password: z.string().min(1, "Mot de passe requis pour modifier le jeton fiscal"),
 });
 

@@ -2,6 +2,7 @@ import type { ApiEnvironment, MecefLifecycleState } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import {
   buildMecefInvoicePayload,
+  cancelInvoice,
   confirmInvoice,
   generateSimulatedSecurityElements,
   getInfoStatus,
@@ -369,28 +370,58 @@ export class MecefStateMachineService {
       return rem;
     };
 
-    // Etape 1 : si UID deja persiste -> GET /invoice/{uid} (JAMAIS de nouveau POST /invoice)
-    if (uid) {
-      const details = await getInvoiceDetails(uid, {
-        company_id: invoice.company_id,
-        invoice_id: invoice.id,
-        config,
-        timeoutMs: remainingMs(),
-      });
+    const DGI_PENDING_EXPIRATION_MS = 125_000;
+    const isPendingExpired = () =>
+      Boolean(
+        invoice.mecef_submitted_at &&
+          Date.now() - new Date(invoice.mecef_submitted_at).getTime() > DGI_PENDING_EXPIRATION_MS
+      );
 
-      if (details && details.codeMECeFDGI) {
-        const qr = await renderMecefQrDataUrl(details.qrCode, details.codeMECeFDGI, config.verificationUrl);
-        return {
-          codeMECeFDGI: details.codeMECeFDGI,
-          qrCode: qr,
-          qrCodeRaw: typeof details.qrCode === "string" ? details.qrCode : undefined,
-          nim: details.nim || config.nim,
-          counters: details.counters || "",
-          dateTime: details.dateTime || new Date().toISOString(),
-          uid,
-        };
+    // Etape 1 : si UID deja persiste -> verifier GET /invoice/{uid} (JAMAIS de doublon si encore actif)
+    if (uid) {
+      try {
+        const details = await getInvoiceDetails(uid, {
+          company_id: invoice.company_id,
+          invoice_id: invoice.id,
+          config,
+          timeoutMs: remainingMs(),
+        });
+
+        if (details && details.codeMECeFDGI) {
+          const qr = await renderMecefQrDataUrl(details.qrCode, details.codeMECeFDGI, config.verificationUrl);
+          return {
+            codeMECeFDGI: details.codeMECeFDGI,
+            qrCode: qr,
+            qrCodeRaw: typeof details.qrCode === "string" ? details.qrCode : undefined,
+            nim: details.nim || config.nim,
+            counters: details.counters || "",
+            dateTime: details.dateTime || new Date().toISOString(),
+            uid,
+          };
+        }
+      } catch (detailErr: any) {
+        if (String(detailErr?.dgiErrorCode || "") === "20") {
+          if (isPendingExpired()) {
+            await prisma.invoice.update({
+              where: { id: invoice.id },
+              data: { mecef_uid: null, mecef_submitted_at: null },
+            });
+            uid = null;
+          } else {
+            const wrapped: any = new Error(
+              "La demande DGI precedente (errorCode 20) est deja finalisee ou introuvable. Verifiez votre portail SyGMEF avant de relancer."
+            );
+            wrapped.status = detailErr?.status || 422;
+            wrapped.dgiErrorCode = "20";
+            throw wrapped;
+          }
+        } else {
+          throw detailErr;
+        }
       }
-    } else {
+    }
+
+    if (!uid) {
       const payload = buildMecefInvoicePayload(invoice, config.ifu);
       if (config.forcePayloadIfu) {
         payload.ifu = config.forcePayloadIfu;
@@ -403,6 +434,25 @@ export class MecefStateMachineService {
       });
       uid = postData.uid;
       postTotal = postData.total;
+
+      const expectedPaymentAmount = payload.payment?.[0]?.amount;
+      if (
+        typeof postData.total === "number" &&
+        typeof expectedPaymentAmount === "number" &&
+        Math.abs(postData.total - expectedPaymentAmount) > 5
+      ) {
+        await cancelInvoice(postData.uid, {
+          company_id: invoice.company_id,
+          invoice_id: invoice.id,
+          config,
+          timeoutMs: Math.min(5000, remainingMs()),
+        }).catch(() => {});
+        const mismatchErr: any = new Error(
+          `Ecart entre le total calcule par la DGI (${postData.total} FCFA) et le total Ceilow (${expectedPaymentAmount} FCFA). La demande en attente a ete annulee.`
+        );
+        mismatchErr.status = 422;
+        throw mismatchErr;
+      }
 
       // Persister l'UID IMMEDIATEMENT
       await prisma.invoice.update({
@@ -418,12 +468,25 @@ export class MecefStateMachineService {
     }
 
     // Etape 2 : PUT /invoice/{uid}/confirm
-    const confirmData = await confirmInvoice(uid, {
-      company_id: invoice.company_id,
-      invoice_id: invoice.id,
-      config,
-      timeoutMs: remainingMs(),
-    });
+    let confirmData: MecefSecurityElements;
+    try {
+      confirmData = await confirmInvoice(uid, {
+        company_id: invoice.company_id,
+        invoice_id: invoice.id,
+        config,
+        timeoutMs: remainingMs(),
+      });
+    } catch (confirmErr: any) {
+      if (String(confirmErr?.dgiErrorCode || "") === "20" && isPendingExpired()) {
+        await prisma.invoice
+          .update({
+            where: { id: invoice.id },
+            data: { mecef_uid: null, mecef_submitted_at: null },
+          })
+          .catch(() => {});
+      }
+      throw confirmErr;
+    }
 
     const qrCodeDataUrl = await renderMecefQrDataUrl(
       confirmData.qrCode,

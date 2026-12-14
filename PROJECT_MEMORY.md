@@ -2,6 +2,15 @@
 
 Ce document trace l'historique continu des actions, décisions techniques et orientations du projet Ceilow (SaaS comptable, fiscal et social Bénin / SYSCOHADA).
 
+### 2026-12-14 : Conformité stricte Production DGI e-MECeF (`e-MECeF_API_v1.0.pdf`)
+- **Ce qui a été fait** :
+  - [`src/lib/mecef.ts`](file:///e:/Comptia/src/lib/mecef.ts) :
+    - Nettoyage automatique à `24` caractères alphanumériques (sans tirets) de `reference` pour les avoirs `FA`/`EA` dans `buildMecefInvoicePayload` (évite le rejet DGI `errorCode 5`), suppression des champs non officiels (`additionalDescription`, `commercialMessage`) du DTO envoyé à SyGMEF, et enregistrement de `mecef_qr_raw` dans `normalizeInvoice`.
+    - Protection de `getUrlsForMode("production")` pour garantir `https://mecef.impots.bj/verify` même si `MECEF_VERIFICATION_URL` de `.env` pointe sur le portail test.
+    - Ajout des endpoints officiels manquants : `cancelInvoice` (`PUT /invoice/{uid}/cancel`) et `getInvoiceStatus` (`GET /invoice`).
+  - [`src/lib/services/mecef-state-machine.service.ts`](file:///e:/Comptia/src/lib/services/mecef-state-machine.service.ts) : gestion des demandes expirées après 2 min (`errorCode 20` -> remise à zéro sécurisée de `mecef_uid` uniquement après > 125 s pour autoriser la relance sans doublon) et annulation automatique `PUT /invoice/{uid}/cancel` si un écart de montant > 5 FCFA est détecté entre `POST /invoice` et Ceilow (préserve le quota de 10 factures en attente).
+  - [`src/lib/validators/api-v1.ts`](file:///e:/Comptia/src/lib/validators/api-v1.ts), [`src/app/api/settings/mecef/route.ts`](file:///e:/Comptia/src/app/api/settings/mecef/route.ts) et [`src/components/settings/MecefDiagnostic.tsx`](file:///e:/Comptia/src/components/settings/MecefDiagnostic.tsx) : bascule du mode par défaut Web sur `"production"` (`sygmef.impots.bj`), contrôle DGI immédiat + correspondance IFU + extraction du NIM dès l'enregistrement du jeton dans `Paramètres > Certification e-MECeF`, et affichage des étapes de remédiation en cas de rejet.
+
 ### 2026-12-13 : Fiabilisation des alertes e-mail Super-Admin (Harry & Firinze)
 - **Ce qui a été fait** :
   - [`src/lib/email.ts`](file:///e:/Comptia/src/lib/email.ts) : inclusion systématique et dédupliquée de `alhtdharry7@gmail.com` et `firinzegbenitodossou@gmail.com` dans `getSuperAdminAlertEmails()` et `sendContactLeadEmail()` (même si `ADMIN_ALERT_EMAIL`, `DEMO_ALERT_EMAIL` ou `CONTACT_ALERT_EMAIL` sont définis), ajout du détail `profileLabel` sur `sendApiPaymentProofAdminEmail()` et création de `sendApiProfileCreatedAdminEmail()`.

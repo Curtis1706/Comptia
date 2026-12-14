@@ -43,8 +43,6 @@ export interface MecefInvoiceRequest {
   reference?: string;
   aib?: "A" | "B";
   payment?: Array<{ name: string; amount: number }>;
-  additionalDescription?: string[];
-  commercialMessage?: string;
 }
 
 export interface MecefPostResponse {
@@ -104,7 +102,7 @@ export function normalizeMecefBaseUrl(url: string): string {
   return clean;
 }
 
-function getUrlsForMode(mode: MecefMode): { baseUrl: string; verificationUrl: string } {
+export function getUrlsForMode(mode: MecefMode): { baseUrl: string; verificationUrl: string } {
   const sandboxUrl = normalizeMecefBaseUrl(
     process.env.MECEF_SANDBOX_URL || "https://developper.impots.bj/sygmef-emcf/api"
   );
@@ -112,10 +110,11 @@ function getUrlsForMode(mode: MecefMode): { baseUrl: string; verificationUrl: st
     process.env.MECEF_PRODUCTION_URL || "https://sygmef.impots.bj/emcf/api"
   );
   const verificationUrl =
-    process.env.MECEF_VERIFICATION_URL ||
-    (mode === "production"
-      ? "https://mecef.impots.bj/verify"
-      : "https://developper.impots.bj/sygmef-test/verification");
+    mode === "production"
+      ? process.env.MECEF_PRODUCTION_VERIFICATION_URL || "https://mecef.impots.bj/verify"
+      : process.env.MECEF_SANDBOX_VERIFICATION_URL ||
+        process.env.MECEF_VERIFICATION_URL ||
+        "https://developper.impots.bj/sygmef-test/verification";
 
   return {
     baseUrl: mode === "production" ? productionUrl : sandboxUrl,
@@ -611,6 +610,22 @@ export async function confirmInvoice(
   return data;
 }
 
+export async function cancelInvoice(
+  uid: string,
+  options?: { company_id?: string; invoice_id?: string; config?: ResolvedMecefConfig; timeoutMs?: number }
+): Promise<MecefSecurityElements> {
+  const { data } = await callDgiApi<MecefSecurityElements>(`/invoice/${uid}/cancel`, "PUT", null, options);
+  return data;
+}
+
+export async function getInvoiceStatus(
+  company_id?: string,
+  config?: ResolvedMecefConfig
+): Promise<any> {
+  const { data } = await callDgiApi("/invoice", "GET", null, { company_id, config });
+  return data;
+}
+
 export async function getInvoiceDetails(
   uid: string,
   options?: { company_id?: string; invoice_id?: string; config?: ResolvedMecefConfig; timeoutMs?: number }
@@ -728,14 +743,6 @@ export function buildMecefInvoicePayload(
   if (invoice.aib_rate === "rate_1") aibVal = "A";
   else if (invoice.aib_rate === "rate_5") aibVal = "B";
 
-  const additionalDescription = invoice.additional_description
-    ? invoice.additional_description
-        .split("\n")
-        .map((s) => s.trim())
-        .filter(Boolean)
-        .slice(0, 3)
-    : undefined;
-
   const paymentMap: Record<string, string> = {
     cash: "ESPECES",
     bank_transfer: "VIREMENT",
@@ -769,17 +776,26 @@ export function buildMecefInvoicePayload(
     ifu: issuerIfu,
     type: mecefType,
     items,
-    client: clientPayload,
+    ...(clientPayload ? { client: clientPayload } : {}),
     operator: {
       name: operatorName,
     },
     payment: [{ name: payType, amount: totalCalc }],
-    additionalDescription,
-    commercialMessage: invoice.commercial_message || undefined,
   };
 
-  if ((mecefType === "FA" || mecefType === "EA") && invoice.mecef_original_ref) {
-    payload.reference = invoice.mecef_original_ref;
+  if (mecefType === "FA" || mecefType === "EA") {
+    const cleanRef = String(invoice.mecef_original_ref || "")
+      .replace(/[^A-Za-z0-9]/g, "")
+      .toUpperCase();
+    if (cleanRef.length !== 24) {
+      const err: any = new Error(
+        `Reference e-MECeF de la facture d'origine invalide pour l'avoir (${cleanRef.length}/24 caracteres alphanumeriques sans tirets).`
+      );
+      err.code = "VALIDATION_ERROR";
+      err.status = 422;
+      throw err;
+    }
+    payload.reference = cleanRef;
   }
   if (aibVal) {
     payload.aib = aibVal;
@@ -1037,6 +1053,7 @@ export async function normalizeInvoice(invoice: {
           mecef_state: "confirmed",
           mecef_dgi_code: normalizedResult.codeMECeFDGI,
           mecef_qr_code: normalizedResult.qrCode,
+          mecef_qr_raw: typeof confirmData.qrCode === "string" ? confirmData.qrCode : null,
           mecef_nim: normalizedResult.nim,
           mecef_counters: normalizedResult.counters,
           mecef_datetime: parseMecefDateTime(normalizedResult.dateTime),

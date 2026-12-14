@@ -66,6 +66,7 @@ const CreateInvoiceSchema = z.object({
       "mobile_money_moov",
       "mobile_money_celtiis",
       "credit_card",
+      "credit",
       "western_union",
       "other",
     ])
@@ -715,6 +716,7 @@ export const InvoiceModal = ({
                             <SelectItem value="cash">Espèces</SelectItem>
                             <SelectItem value="check">Chèque</SelectItem>
                             <SelectItem value="credit_card">Carte bancaire</SelectItem>
+                            <SelectItem value="credit">À crédit (paiement différé)</SelectItem>
                             <SelectItem value="other">Autre</SelectItem>
                           </SelectContent>
                         </Select>

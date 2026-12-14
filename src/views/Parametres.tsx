@@ -1669,6 +1669,7 @@ const PAYMENT_METHOD_LABELS: Record<string, string> = {
   mobile_money_moov: "Moov Money",
   mobile_money_celtiis: "Celtiis Cash",
   credit_card: "Carte bancaire",
+  credit: "A credit",
   western_union: "Transfert",
   other: "Autre",
 };

@@ -256,6 +256,7 @@ export const BaseInvoiceSchema = z.object({
       "mobile_money_moov",
       "mobile_money_celtiis",
       "credit_card",
+      "credit",
       "western_union",
       "other",
     ])

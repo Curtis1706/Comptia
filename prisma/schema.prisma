@@ -133,6 +133,7 @@ enum PaymentMethod {
   mobile_money_celtiis
   credit_card
   western_union
+  credit
   other
 }
 

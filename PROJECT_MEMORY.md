@@ -2,6 +2,12 @@
 
 Ce document trace l'historique continu des actions, décisions techniques et orientations du projet Ceilow (SaaS comptable, fiscal et social Bénin / SYSCOHADA).
 
+### 2026-12-14 : Statut `emcfList`, mode de paiement `CREDIT` et mise à jour `/developers` + OpenAPI 3.1
+- **Ce qui a été fait** :
+  - **Vérification e-MCF `Actif`** : ajout de `MECEF_EMCF_INACTIVE` et contrôle explicite du champ `status` dans `emcfList` dans [`src/lib/mecef.ts`](file:///e:/Comptia/src/lib/mecef.ts) (`verifyDgiTokenAgainstIfu` + étapes de remédiation SyGMEF si la machine virtuelle est encore `Enregistré` ou `Désactivé`).
+  - **Mode de paiement `credit` (`CREDIT`)** : ajout dans [`schema.prisma`](file:///e:/Comptia/prisma/schema.prisma) et migration SQL additive [`20261214_add_payment_method_credit/migration.sql`](file:///e:/Comptia/prisma/migrations/20261214_add_payment_method_credit/migration.sql), validateurs Web/API, `buildMecefInvoicePayload` (`credit: "CREDIT"`), [`InvoicePDF.tsx`](file:///e:/Comptia/src/lib/pdf-templates/InvoicePDF.tsx), [`accounting.ts`](file:///e:/Comptia/src/lib/accounting.ts), [`InvoiceModal.tsx`](file:///e:/Comptia/src/components/invoices/InvoiceModal.tsx) et [`Parametres.tsx`](file:///e:/Comptia/src/views/Parametres.tsx).
+  - **Documentation `/developers` & OpenAPI 3.1** : mise à jour de [`docs-data.ts`](file:///e:/Comptia/src/components/features/developers/docs-data.ts), [`DeveloperDocsContent.tsx`](file:///e:/Comptia/src/components/features/developers/DeveloperDocsContent.tsx) et [`openapi.ts`](file:///e:/Comptia/src/lib/openapi.ts) (règle `tax_specific` ligne entière, `total_ttc` incluant AIB/taxes spécifiques/séjour, `aib_rate: "none"` par défaut, formatage automatique `24` car. sans tirets pour avoirs `credit_note`, erreur `MECEF_EMCF_INACTIVE`, moyen `credit` -> `CREDIT`, et URLs officielles SyGMEF Production/Test).
+
 ### 2026-12-14 : Conformité stricte Production DGI e-MECeF (`e-MECeF_API_v1.0.pdf`)
 - **Ce qui a été fait** :
   - [`src/lib/mecef.ts`](file:///e:/Comptia/src/lib/mecef.ts) :

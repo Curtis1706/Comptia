@@ -107,6 +107,7 @@ export const PaymentMethodV1Enum = z.enum([
   "mobile_money_moov",
   "mobile_money_celtiis",
   "credit_card",
+  "credit",
   "western_union",
   "other",
 ]);

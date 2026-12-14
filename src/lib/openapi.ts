@@ -219,7 +219,7 @@ export function buildOpenApiSpec(serverUrl = "https://ceilow.com") {
             error_code: {
               type: "string",
               description:
-                "Code machine (ex: UNAUTHORIZED, API_PRODUCTION_NOT_APPROVED, API_SUBSCRIPTION_SUSPENDED, API_PROFILE_REVOKED, API_PROFILE_SUSPENDED, API_SANDBOX_BLOCKED, SANDBOX_DAILY_LIMIT_REACHED, MECEF_NOT_CONFIGURED, MECEF_IFU_MISMATCH, MECEF_TOKEN_INVALID, MECEF_DGI_UNREACHABLE, MISSING_CLIENT_EMAIL, PUBLIC_LINK_EXPIRED, INVOICE_IMMUTABLE, VALIDATION_ERROR).",
+                "Code machine (ex: UNAUTHORIZED, API_PRODUCTION_NOT_APPROVED, API_SUBSCRIPTION_SUSPENDED, API_PROFILE_REVOKED, API_PROFILE_SUSPENDED, API_SANDBOX_BLOCKED, SANDBOX_DAILY_LIMIT_REACHED, MECEF_NOT_CONFIGURED, MECEF_IFU_MISMATCH, MECEF_TOKEN_INVALID, MECEF_EMCF_INACTIVE, MECEF_DGI_UNREACHABLE, MISSING_CLIENT_EMAIL, PUBLIC_LINK_EXPIRED, INVOICE_IMMUTABLE, VALIDATION_ERROR).",
             },
             request_id: { type: "string" },
             details: {
@@ -237,7 +237,7 @@ export function buildOpenApiSpec(serverUrl = "https://ceilow.com") {
           type: "object",
           required: ["mecef_token"],
           properties: {
-            mecef_token: { type: "string", minLength: 10, description: "Jeton JWT genere sur SyGMEF pour cet IFU." },
+            mecef_token: { type: "string", minLength: 10, description: "Jeton JWT genere sur SyGMEF pour cet IFU (https://sygmef.impots.bj en Production ou https://developper.impots.bj/sygmef-test en Test DGI)." },
             mode: { type: "string", enum: ["sandbox", "production"], default: "production" },
             ifu: { type: "string", pattern: "^\\d{13}$", description: "IFU attendu (13 chiffres), verifie aupres de la DGI." },
             test_connection: { type: "boolean", default: true },
@@ -286,7 +286,7 @@ export function buildOpenApiSpec(serverUrl = "https://ceilow.com") {
             unit_price: { type: "number", minimum: 0, description: "Prix unitaire HORS TAXE (HT), jusqu'a 4 decimales." },
             vat_rate: { type: "number", minimum: 0, maximum: 100 },
             tax_group: { type: "string", enum: ["A", "B", "C", "D", "E", "F"], default: "B", description: "Groupe de taxation DGI (B = TVA 18 %)." },
-            tax_specific: { type: "number", minimum: 0, description: "Taxe specifique en FCFA (groupes concernes uniquement)." },
+            tax_specific: { type: "number", minimum: 0, description: "Montant total de taxe specifique en FCFA pour l'ensemble de la quantite de la ligne (non unitaire)." },
             accounting_account: { type: "string", description: "Compte SYSCOHADA de produit (ex: 7011)." },
           },
         },
@@ -315,13 +315,13 @@ export function buildOpenApiSpec(serverUrl = "https://ceilow.com") {
             external_ref: { type: "string", maxLength: 120 },
             client_id: { type: "string" },
             client: ref("InlineClientInput"),
-            reference_invoice_id: { type: "string" },
+            reference_invoice_id: { type: "string", description: "Obligatoire pour credit_note : Ceilow extrait automatiquement les 24 caracteres sans tirets pour SyGMEF." },
             issue_date: { type: "string", format: "date" },
             due_date: { type: "string", format: "date", description: "Superieure ou egale a issue_date." },
             lines: { type: "array", minItems: 1, maxItems: 200, items: ref("InvoiceLineInput") },
-            payment_method: { type: "string", enum: ["cash", "bank_transfer", "check", "mobile_money_mtn", "mobile_money_moov", "mobile_money_celtiis", "credit_card", "western_union", "other"] },
-            aib_rate: { type: "string", enum: ["none", "rate_1", "rate_5"], default: "none" },
-            aib_amount: { type: "integer", minimum: 0, description: "Montant AIB impose en FCFA (sinon calcule)." },
+            payment_method: { type: "string", enum: ["cash", "bank_transfer", "check", "mobile_money_mtn", "mobile_money_moov", "mobile_money_celtiis", "credit_card", "credit", "western_union", "other"] },
+            aib_rate: { type: "string", enum: ["none", "rate_1", "rate_5"], default: "none", description: "Laissez none pour les ventes comptoir/particuliers sans AIB." },
+            aib_amount: { type: "integer", minimum: 0, description: "Montant AIB impose en FCFA (sinon calcule), ajoute au total TTC." },
             tourist_tax_amount: { type: "integer", minimum: 0, default: 0 },
             notes: { type: "string", maxLength: 1000 },
             additional_description: { type: "string", maxLength: 500 },
@@ -378,7 +378,7 @@ export function buildOpenApiSpec(serverUrl = "https://ceilow.com") {
             external_ref: { type: "string" },
             amount: { type: "integer", minimum: 1, description: "Montant en FCFA entier." },
             payment_date: { type: "string", format: "date" },
-            payment_method: { type: "string", enum: ["cash", "bank_transfer", "check", "mobile_money_mtn", "mobile_money_moov", "mobile_money_celtiis", "credit_card", "western_union", "other"] },
+            payment_method: { type: "string", enum: ["cash", "bank_transfer", "check", "mobile_money_mtn", "mobile_money_moov", "mobile_money_celtiis", "credit_card", "credit", "western_union", "other"] },
             reference: { type: "string", maxLength: 120 },
           },
         },
@@ -471,7 +471,7 @@ export function buildOpenApiSpec(serverUrl = "https://ceilow.com") {
           properties: {
             id: { type: "string" },
             reference: { type: "string" },
-            total_ttc: { type: "integer" },
+            total_ttc: { type: "integer", description: "Total net TTC en FCFA (subtotal_ht + vat_amount + taxes specifiques + aib_amount + tourist_tax_amount)." },
             mecef: {
               type: "object",
               properties: {

@@ -550,6 +550,7 @@ export const InvoicePDF = ({
     mobile_money_mtn: "MOBILEMONEY",
     mobile_money_moov: "MOBILEMONEY",
     mobile_money_celtiis: "MOBILEMONEY",
+    credit: "CREDIT",
     western_union: "AUTRE",
     other: "AUTRE",
   };

@@ -205,6 +205,7 @@ export function getTreasuryAccountForPaymentMethod(paymentMethod?: string | null
       return "585";
     case "bank_transfer":
     case "credit_card":
+    case "credit":
     case "western_union":
     default:
       return "521";

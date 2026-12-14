@@ -940,8 +940,14 @@ Idempotency-Replayed: true`}
         <section id="jeton-api" className="space-y-3 scroll-mt-24">
           <h2 className="text-lg font-bold text-ink">Configurer le jeton e-MECeF par API</h2>
           <p>
-            Votre ERP peut enregistrer ou renouveler le jeton SyGMEF de l&apos;etablissement directement via <code className="font-mono text-ink">PUT /api/v1/company/mecef</code> (avec une cle possedant le scope <code className="font-mono text-ink">company:mecef_write</code>). Ceilow verifie aupres de la DGI que le jeton correspond bien a l&apos;IFU avant de l&apos;enregistrer.
+            Votre ERP peut enregistrer ou renouveler le jeton SyGMEF de l&apos;etablissement directement via <code className="font-mono text-ink">PUT /api/v1/company/mecef</code> (avec une cle possedant le scope <code className="font-mono text-ink">company:mecef_write</code>). Ceilow verifie aupres de la DGI que le jeton correspond bien a l&apos;IFU et que la machine virtuelle e-MCF est en statut <strong className="text-ink">Actif</strong> avant de l&apos;enregistrer.
           </p>
+          <CalloutBox variant="info" title="Ou recuperer votre jeton SyGMEF officiel DGI ?">
+            <ul className="list-disc list-inside space-y-1 text-xs">
+              <li><strong>Production officielle</strong> : portail contribuable <code className="font-mono text-ink">https://sygmef.impots.bj</code> (mode par defaut <code className="font-mono text-ink">production</code>).</li>
+              <li><strong>Test DGI (e-MCF test)</strong> : portail <code className="font-mono text-ink">https://developper.impots.bj/sygmef-test</code> (avec <code className="font-mono text-ink">mode: &quot;sandbox&quot;</code>).</li>
+            </ul>
+          </CalloutBox>
           <CodeBlockTabs snippets={CODE_MECEF_USAGE} title="e-MECeF & Quota" />
         </section>
 

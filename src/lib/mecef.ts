@@ -258,13 +258,25 @@ export async function resolveCompanyMecefConfig(
 export type MecefErrorCodeType =
   | "MECEF_IFU_MISMATCH"
   | "MECEF_TOKEN_INVALID"
+  | "MECEF_EMCF_INACTIVE"
   | "MECEF_DGI_UNREACHABLE"
   | "MECEF_NOT_CONFIGURED";
 
 export function buildMecefRemediationSteps(
   code: MecefErrorCodeType,
-  details?: { expectedIfu?: string; tokenIfu?: string | null; mode?: string }
+  details?: { expectedIfu?: string; tokenIfu?: string | null; mode?: string; emcfStatus?: string | null }
 ): string[] {
+  if (code === "MECEF_EMCF_INACTIVE") {
+    const portal =
+      details?.mode === "sandbox"
+        ? "https://developper.impots.bj/sygmef-test"
+        : "https://sygmef.impots.bj";
+    return [
+      `Connectez-vous sur votre portail SyGMEF DGI (${portal}) avec votre identifiant IFU.`,
+      `Votre machine virtuelle e-MCF affiche actuellement le statut "${details?.emcfStatus || "Enregistre / Desactive"}" au lieu de "Actif".`,
+      "Si son statut est 'Enregistre', attendez l'activation par la DGI ou contactez votre centre des impots. S'il est 'Desactive', utilisez un jeton d'un e-MCF actif ou demandez sa reactivation aupres de la DGI.",
+    ];
+  }
   if (code === "MECEF_IFU_MISMATCH") {
     return [
       `Verifiez que le jeton e-MECeF colle appartient bien a l'IFU ${details?.expectedIfu || "declare"}${details?.tokenIfu ? ` (le jeton saisi appartient actuellement a l'IFU ${details.tokenIfu})` : ""}.`,
@@ -367,6 +379,39 @@ export async function verifyDgiTokenAgainstIfu(params: {
       }),
     };
     throw err;
+  }
+
+  const emcfList = Array.isArray(statusData?.emcfList) ? statusData.emcfList : [];
+  if (emcfList.length > 0) {
+    const matchedEmcf = detectedNim
+      ? emcfList.find(
+          (item: any) =>
+            String(item?.nim || "").trim().toUpperCase() ===
+            String(detectedNim).trim().toUpperCase()
+        ) || emcfList[0]
+      : emcfList[0];
+    const emcfStatus = String(matchedEmcf?.status || "").trim();
+    const isNormalizedActive =
+      emcfStatus.toLowerCase() === "actif" || emcfStatus.toLowerCase() === "active";
+    if (emcfStatus && !isNormalizedActive) {
+      const err: any = new Error(
+        `Votre machine virtuelle e-MCF (${matchedEmcf?.nim || detectedNim || "NIM"}) est actuellement en statut "${emcfStatus}" sur SyGMEF et ne peut pas encore emettre de factures normalisees.`
+      );
+      err.code = "MECEF_EMCF_INACTIVE";
+      err.httpStatus = 422;
+      err.details = {
+        expected_ifu: cleanExpectedIfu,
+        nim: matchedEmcf?.nim || detectedNim,
+        emcf_status: emcfStatus,
+        mode: params.mode,
+        remediation_steps: buildMecefRemediationSteps("MECEF_EMCF_INACTIVE", {
+          expectedIfu: cleanExpectedIfu,
+          mode: params.mode,
+          emcfStatus,
+        }),
+      };
+      throw err;
+    }
   }
 
   return {
@@ -752,6 +797,7 @@ export function buildMecefInvoicePayload(
     mobile_money_mtn: "MOBILEMONEY",
     mobile_money_moov: "MOBILEMONEY",
     mobile_money_celtiis: "MOBILEMONEY",
+    credit: "CREDIT",
     western_union: "AUTRE",
     other: "AUTRE",
   };

@@ -309,7 +309,13 @@ export const ERROR_CODE_ROWS = [
     status: "422",
     code: "MECEF_TOKEN_INVALID",
     cause: "Jeton e-MECeF expire, tronque ou issu du mauvais environnement (Test vs Prod).",
-    fix: "Verifiez le jeton sur SyGMEF et testez via PUT /api/v1/company/mecef.",
+    fix: "Verifiez votre jeton sur https://sygmef.impots.bj (Production) ou https://developper.impots.bj/sygmef-test (Test DGI) puis testez via PUT /api/v1/company/mecef.",
+  },
+  {
+    status: "422",
+    code: "MECEF_EMCF_INACTIVE",
+    cause: "Votre machine virtuelle e-MCF sur SyGMEF est au statut 'Enregistre' ou 'Desactive' au lieu de 'Actif'.",
+    fix: "Connectez-vous sur https://sygmef.impots.bj (Production) ou https://developper.impots.bj/sygmef-test (Test DGI) pour verifier son activation aupres de la DGI.",
   },
   {
     status: "409",
@@ -384,6 +390,7 @@ export const PAYMENT_METHOD_ROWS = [
   { code: "bank_transfer", dgi: "VIREMENT", label: "Virement bancaire" },
   { code: "check", dgi: "CHEQUE", label: "Cheque" },
   { code: "credit_card", dgi: "CARTEBANCAIRE", label: "Carte bancaire" },
+  { code: "credit", dgi: "CREDIT", label: "Vente a credit (paiement differe)" },
   { code: "western_union", dgi: "AUTRE", label: "Transfert / Western Union" },
   { code: "other", dgi: "AUTRE", label: "Autre moyen de reglement" },
 ];
@@ -1080,7 +1087,7 @@ export const INVOICE_FIELD_ROWS = [
   { field: "external_ref", kind: "texte", required: "Non", rule: "Votre numero de ticket ou de commande, 120 caracteres max. Utile pour retrouver la facture.", example: "POS-TICKET-0042" },
   { field: "client_id", kind: "texte", required: "Oui, sauf si client", rule: "Identifiant d'un tiers deja cree via /third-parties. A utiliser quand le client revient souvent.", example: "cm4xcli0001" },
   { field: "client", kind: "objet", required: "Oui, sauf si client_id", rule: "Client cree ou retrouve a la volee. name et email sont obligatoires, ifu (13 chiffres) conseille pour une entreprise.", example: "{ name, email, ifu }" },
-  { field: "reference_invoice_id", kind: "texte", required: "Avoir uniquement", rule: "Identifiant de la facture certifiee d'origine. Le cumul des avoirs ne peut pas depasser son montant.", example: "cm4xinv0042" },
+  { field: "reference_invoice_id", kind: "texte", required: "Avoir uniquement", rule: "Identifiant de la facture certifiee d'origine. Ceilow extrait et formate automatiquement les 24 caracteres sans tirets requis par SyGMEF.", example: "cm4xinv0042" },
   { field: "issue_date", kind: "date", required: "Oui", rule: "Date d'emission au format AAAA-MM-JJ.", example: "2026-12-13" },
   { field: "due_date", kind: "date", required: "Oui", rule: "Date d'echeance, egale ou posterieure a issue_date. Pour une vente comptoir, mettez la meme date.", example: "2026-12-13" },
   { field: "lines[].description", kind: "texte", required: "Oui", rule: "Libelle imprime sur le ticket, 300 caracteres max.", example: "Assortiment boulangerie" },
@@ -1088,11 +1095,11 @@ export const INVOICE_FIELD_ROWS = [
   { field: "lines[].unit_price", kind: "nombre", required: "Oui", rule: "Prix unitaire HORS TAXE (HT), jusqu'a 4 decimales. Ceilow calcule la TVA a partir de ce prix.", example: "5000" },
   { field: "lines[].tax_group", kind: "lettre", required: "Non", rule: "Groupe de taxation DGI A a F. B (TVA 18 %) par defaut. Voir le tableau des referentiels.", example: "B" },
   { field: "lines[].vat_rate", kind: "nombre", required: "Non", rule: "Taux en pourcentage, deduit du groupe de taxation si absent.", example: "18" },
-  { field: "lines[].tax_specific", kind: "nombre", required: "Non", rule: "Taxe specifique de la ligne, en FCFA, pour les groupes qui la prevoient.", example: "500" },
+  { field: "lines[].tax_specific", kind: "nombre", required: "Non", rule: "Montant total de la taxe specifique pour toute la quantite de la ligne (non unitaire), en FCFA.", example: "500" },
   { field: "lines[].accounting_account", kind: "texte", required: "Non", rule: "Compte SYSCOHADA de produit pour l'ecriture comptable (ex: 7011).", example: "7011" },
   { field: "payment_method", kind: "texte", required: "Non", rule: "Moyen de reglement (voir tableau des moyens de paiement).", example: "mobile_money_mtn" },
-  { field: "aib_rate", kind: "texte", required: "Non", rule: "none (defaut), rate_1 ou rate_5. Ceilow calcule l'AIB sur le total HT.", example: "none" },
-  { field: "aib_amount", kind: "entier", required: "Non", rule: "Montant AIB impose en FCFA, a n'utiliser que si vous calculez vous-meme l'AIB.", example: "0" },
+  { field: "aib_rate", kind: "texte", required: "Non", rule: "none (defaut), rate_1 ou rate_5. Laissez none pour les ventes comptoir/particuliers sans AIB.", example: "none" },
+  { field: "aib_amount", kind: "entier", required: "Non", rule: "Montant AIB impose en FCFA, ajoute au total TTC. Utile uniquement si vous imposez votre propre arrondi.", example: "0" },
   { field: "tourist_tax_amount", kind: "entier", required: "Non", rule: "Taxe de sejour en FCFA, ajoutee au total TTC (hotellerie). 0 par defaut.", example: "0" },
   { field: "operator_name / cashier_name", kind: "texte", required: "Non", rule: "Nom du caissier, transmis a la DGI et imprime sur le ticket. Les deux champs sont equivalents.", example: "Caissier Mireille" },
   { field: "branch_name", kind: "texte", required: "Non", rule: "Nom de la boutique ou filiale imprime sur le ticket.", example: "Boutique Akpakpa" },
@@ -1105,9 +1112,9 @@ export const INVOICE_FIELD_ROWS = [
 
 export const AMOUNT_RULES = [
   "unit_price est toujours hors taxe. Ceilow ajoute la TVA ligne par ligne selon le groupe de taxation.",
-  "Le montant d'une ligne vaut quantite x prix unitaire, arrondi au FCFA entier. Le total HT est la somme des lignes.",
-  "Total TTC = total HT + TVA + taxe de sejour. Tous les montants renvoyes par l'API sont des entiers en FCFA.",
-  "Exemple : 2 x 5 000 HT en groupe B = 10 000 HT + 1 800 de TVA = 11 800 TTC.",
+  "Le montant d'une ligne vaut quantite x prix unitaire, arrondi au FCFA entier. tax_specific est le total de taxe specifique de toute la ligne.",
+  "Total TTC = total HT + TVA + taxes specifiques + AIB + taxe de sejour. Tous les montants renvoyes par l'API sont des entiers en FCFA, strictement alignes avec le ticket PDF et la DGI.",
+  "Exemple : 2 x 5 000 HT en groupe B (sans AIB) = 10 000 HT + 1 800 TVA = 11 800 TTC. Avec AIB 5 % (500 F) = 12 300 TTC.",
   "Votre caisse vend en TTC ? Divisez le prix TTC par 1,18 et arrondissez, ou envoyez le prix HT avec 4 decimales.",
 ];
 

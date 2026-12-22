@@ -11,6 +11,7 @@ import { AccountingService } from "@/lib/services/accounting.service";
 import { MecefStateMachineService } from "@/lib/services/mecef-state-machine.service";
 import { enqueueWebhookEvent } from "@/lib/services/webhook-outbox.service";
 import { redactSecrets } from "@/lib/crypto";
+import { toMecefPrice } from "@/lib/mecef-mapping";
 
 export interface InvoiceActorContext {
   companyId: string;
@@ -23,10 +24,13 @@ export interface InvoiceActorContext {
   requestId?: string | null;
 }
 
+export type InvoicePriceMode = "tax_exclusive" | "tax_inclusive";
+
 export interface CreateInvoiceLineInput {
   description: string;
   quantity: number;
-  unit_price: number;
+  unit_price?: number;
+  unit_price_ttc?: number;
   vat_rate?: number;
   tax_group?: MecefTaxGroup;
   tax_specific?: number;
@@ -35,6 +39,7 @@ export interface CreateInvoiceLineInput {
 
 export interface CreateInvoiceInput {
   type: InvoiceType;
+  price_mode?: InvoicePriceMode;
   external_ref?: string;
   client_id?: string;
   client?: {
@@ -45,7 +50,7 @@ export interface CreateInvoiceInput {
     address?: string;
     city?: string;
     country?: string;
-    email: string;
+    email?: string | null;
     phone?: string;
   };
   reference_invoice_id?: string;
@@ -75,13 +80,16 @@ function getDefaultVatRateForGroup(group: MecefTaxGroup): number {
   return group === "B" || group === "D" ? 18 : 0;
 }
 
-function computeInvoiceTotals(
+export function computeInvoiceTotals(
   lines: CreateInvoiceLineInput[],
   isTps: boolean,
   aibRate: MecefAibRate = "none",
   explicitAibAmount?: number,
-  touristTaxAmount = 0
+  touristTaxAmount = 0,
+  priceMode: InvoicePriceMode = "tax_exclusive"
 ) {
+  let hasAnyTtcLine = priceMode === "tax_inclusive";
+
   const processedLines = lines.map((line) => {
     const taxGroup: MecefTaxGroup = isTps
       ? "E"
@@ -93,16 +101,52 @@ function computeInvoiceTotals(
         ? line.vat_rate
         : getDefaultVatRateForGroup(taxGroup);
 
-    const amountHt = Math.round(line.quantity * line.unit_price);
-    const vatAmount = Math.round(amountHt * (vatRate / 100));
+    const isLineTtc =
+      line.unit_price_ttc !== undefined || priceMode === "tax_inclusive";
+    if (isLineTtc) {
+      hasAnyTtcLine = true;
+    }
+
     const taxSpecific = line.tax_specific ? Math.round(line.tax_specific) : null;
+
+    if (isLineTtc) {
+      const unitPriceTtc = line.unit_price_ttc ?? line.unit_price ?? 0;
+      const divisor = 1 + vatRate / 100;
+      // Stocker le P.U. HT a 4 decimales : garantit toMecefPrice(unit_price, vatRate) === Math.round(unitPriceTtc)
+      const unitPriceHt =
+        vatRate > 0 ? Number((unitPriceTtc / divisor).toFixed(4)) : unitPriceTtc;
+      const lineTtc = Math.round(line.quantity * unitPriceTtc);
+      const amountHt = vatRate > 0 ? Math.round(lineTtc / divisor) : lineTtc;
+      const vatAmount = lineTtc - amountHt;
+
+      return {
+        description: line.description,
+        quantity: line.quantity,
+        unit_price: unitPriceHt,
+        unit_price_ttc: Math.round(unitPriceTtc),
+        vat_rate: vatRate,
+        amount: amountHt,
+        amount_ttc: lineTtc,
+        vat: vatAmount,
+        tax_group: taxGroup,
+        tax_specific: taxSpecific,
+        accounting_account: line.accounting_account ?? null,
+      };
+    }
+
+    const unitPriceHt = line.unit_price ?? 0;
+    const amountHt = Math.round(line.quantity * unitPriceHt);
+    const vatAmount = Math.round(amountHt * (vatRate / 100));
+    const lineTtc = amountHt + vatAmount;
 
     return {
       description: line.description,
       quantity: line.quantity,
-      unit_price: line.unit_price,
+      unit_price: unitPriceHt,
+      unit_price_ttc: toMecefPrice(unitPriceHt, vatRate),
       vat_rate: vatRate,
       amount: amountHt,
+      amount_ttc: lineTtc,
       vat: vatAmount,
       tax_group: taxGroup,
       tax_specific: taxSpecific,
@@ -110,8 +154,33 @@ function computeInvoiceTotals(
     };
   });
 
-  const subtotal_ht = Math.round(processedLines.reduce((s, l) => s + l.amount, 0));
-  const vat_amount = Math.round(processedLines.reduce((s, l) => s + l.vat, 0));
+  let subtotal_ht: number;
+  let vat_amount: number;
+
+  if (hasAnyTtcLine) {
+    // Ventilation par taux de TVA strictement alignee avec la DGI e-MECeF et InvoicePDF
+    const ttcByRate = new Map<number, number>();
+    for (const l of processedLines) {
+      ttcByRate.set(l.vat_rate, (ttcByRate.get(l.vat_rate) || 0) + l.amount_ttc);
+    }
+    let aggHt = 0;
+    let aggVat = 0;
+    for (const [rate, groupTtc] of ttcByRate.entries()) {
+      if (rate > 0) {
+        const groupHt = Math.round(groupTtc / (1 + rate / 100));
+        aggHt += groupHt;
+        aggVat += groupTtc - groupHt;
+      } else {
+        aggHt += groupTtc;
+      }
+    }
+    subtotal_ht = Math.round(aggHt);
+    vat_amount = Math.round(aggVat);
+  } else {
+    subtotal_ht = Math.round(processedLines.reduce((s, l) => s + l.amount, 0));
+    vat_amount = Math.round(processedLines.reduce((s, l) => s + l.vat, 0));
+  }
+
   const aib_amount =
     explicitAibAmount !== undefined
       ? Math.round(explicitAibAmount)
@@ -266,7 +335,8 @@ export function serializeInvoiceV1(invoice: any) {
           id: invoice.client.id,
           name: invoice.client.name,
           ifu: invoice.client.ifu,
-          email: invoice.client.email,
+          email: invoice.client.email || null,
+          phone: invoice.client.phone || null,
           external_ref: invoice.client.external_ref ?? null,
         }
       : undefined,
@@ -320,17 +390,25 @@ export function serializeInvoiceV1(invoice: any) {
     ticket_58mm_pdf_url: `/api/v1/invoices/${invoice.id}/pdf?format=ticket58`,
     qrcode_url: `/api/v1/invoices/${invoice.id}/qrcode`,
     qrcode_raw_url: `/api/v1/invoices/${invoice.id}/qrcode?format=raw`,
-    lines: (invoice.lines || []).map((l: any) => ({
-      id: l.id,
-      description: l.description,
-      quantity: toNumber(l.quantity),
-      unit_price: toNumber(l.unit_price),
-      vat_rate: toNumber(l.vat_rate),
-      amount: Math.round(toNumber(l.amount)),
-      tax_group: l.tax_group,
-      tax_specific: l.tax_specific ? Math.round(toNumber(l.tax_specific)) : null,
-      accounting_account: l.accounting_account ?? null,
-    })),
+    lines: (invoice.lines || []).map((l: any) => {
+      const qty = toNumber(l.quantity);
+      const unitHt = toNumber(l.unit_price);
+      const vatRate = toNumber(l.vat_rate);
+      const unitTtc = toMecefPrice(unitHt, vatRate);
+      return {
+        id: l.id,
+        description: l.description,
+        quantity: qty,
+        unit_price: unitHt,
+        unit_price_ttc: unitTtc,
+        vat_rate: vatRate,
+        amount: Math.round(toNumber(l.amount)),
+        amount_ttc: Math.round(unitTtc * qty),
+        tax_group: l.tax_group,
+        tax_specific: l.tax_specific ? Math.round(toNumber(l.tax_specific)) : null,
+        accounting_account: l.accounting_account ?? null,
+      };
+    }),
     created_at: invoice.created_at,
     updated_at: invoice.updated_at,
   };
@@ -480,7 +558,7 @@ export class InvoiceService {
         address: input.client.address ?? "",
         city: input.client.city ?? "",
         country: input.client.country ?? "Bénin",
-        email: input.client.email,
+        email: input.client.email?.trim() || "",
         phone: input.client.phone ?? null,
       },
     });
@@ -570,7 +648,8 @@ export class InvoiceService {
         isTps,
         input.aib_rate || "none",
         input.aib_amount,
-        input.tourist_tax_amount || 0
+        input.tourist_tax_amount || 0,
+        input.price_mode || "tax_exclusive"
       );
 
     const storedExternalRef = encodeProfileExternalRef(
@@ -839,7 +918,8 @@ export class InvoiceService {
           Boolean(isTps),
           patch.aib_rate || existing.aib_rate,
           patch.aib_amount,
-          toNumber(existing.tourist_tax_amount)
+          toNumber(existing.tourist_tax_amount),
+          patch.price_mode || "tax_exclusive"
         );
         subtotal_ht = totals.subtotal_ht;
         vat_amount = totals.vat_amount;
@@ -977,20 +1057,32 @@ export class InvoiceService {
     const effectiveRegime = quote.fiscal_profile?.tax_regime || quote.company.tax_regime;
     const isTps = effectiveRegime === "tps";
 
+    const quoteHasFractionalHt = quote.lines.some((l) => {
+      const u = toNumber(l.unit_price);
+      return toNumber(l.vat_rate) > 0 && Math.abs(u - Math.round(u)) > 0.0001;
+    });
+
     const totals = computeInvoiceTotals(
-      quote.lines.map((l) => ({
-        description: l.description,
-        quantity: toNumber(l.quantity),
-        unit_price: toNumber(l.unit_price),
-        vat_rate: toNumber(l.vat_rate),
-        tax_group: l.tax_group,
-        tax_specific: l.tax_specific ? toNumber(l.tax_specific) : undefined,
-        accounting_account: l.accounting_account ?? undefined,
-      })),
+      quote.lines.map((l) => {
+        const unitHt = toNumber(l.unit_price);
+        const vatRate = toNumber(l.vat_rate);
+        return {
+          description: l.description,
+          quantity: toNumber(l.quantity),
+          ...(quoteHasFractionalHt
+            ? { unit_price_ttc: toMecefPrice(unitHt, vatRate) }
+            : { unit_price: unitHt }),
+          vat_rate: vatRate,
+          tax_group: l.tax_group,
+          tax_specific: l.tax_specific ? toNumber(l.tax_specific) : undefined,
+          accounting_account: l.accounting_account ?? undefined,
+        };
+      }),
       isTps,
       quote.aib_rate,
       toNumber(quote.aib_amount),
-      toNumber(quote.tourist_tax_amount)
+      toNumber(quote.tourist_tax_amount),
+      quoteHasFractionalHt ? "tax_inclusive" : "tax_exclusive"
     );
 
     const converted = await prisma.$transaction(async (tx) => {

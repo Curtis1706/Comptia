@@ -23,7 +23,7 @@ export interface CreateThirdPartyInput {
   postal_code?: string;
   city?: string;
   country?: string;
-  email: string;
+  email?: string | null;
   phone?: string;
   payment_terms?: number;
 }
@@ -53,6 +53,7 @@ export class ThirdPartyService {
             OR: [
               { name: { contains: params.search, mode: "insensitive" } },
               { email: { contains: params.search, mode: "insensitive" } },
+              { phone: { contains: params.search } },
               { ifu: { contains: params.search } },
               { external_ref: { contains: params.search, mode: "insensitive" } },
             ],
@@ -142,7 +143,10 @@ export class ThirdPartyService {
             postal_code: input.postal_code ?? existing.postal_code,
             city: input.city ?? existing.city,
             country: input.country ?? existing.country,
-            email: input.email,
+            email:
+              input.email !== undefined
+                ? input.email?.trim() || ""
+                : existing.email,
             phone: input.phone ?? existing.phone,
             payment_terms: input.payment_terms ?? existing.payment_terms,
             is_active: true,
@@ -179,7 +183,7 @@ export class ThirdPartyService {
         postal_code: input.postal_code ?? "",
         city: input.city ?? "",
         country: input.country ?? "Bénin",
-        email: input.email,
+        email: input.email?.trim() || "",
         phone: input.phone ?? null,
         payment_terms: input.payment_terms ?? null,
       },
@@ -268,7 +272,7 @@ export class ThirdPartyService {
         ...(patch.postal_code !== undefined ? { postal_code: patch.postal_code } : {}),
         ...(patch.city !== undefined ? { city: patch.city } : {}),
         ...(patch.country !== undefined ? { country: patch.country } : {}),
-        ...(patch.email !== undefined ? { email: patch.email } : {}),
+        ...(patch.email !== undefined ? { email: patch.email?.trim() || "" } : {}),
         ...(patch.phone !== undefined ? { phone: patch.phone } : {}),
         ...(patch.payment_terms !== undefined ? { payment_terms: patch.payment_terms } : {}),
         ...(patch.is_active !== undefined ? { is_active: patch.is_active } : {}),

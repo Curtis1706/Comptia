@@ -10,7 +10,7 @@ export async function GET(req: Request, context: { params: Promise<{ id: string 
     { requiredScopes: ["third_parties:read"], routeName: "/api/v1/third-parties/[id]" },
     async (ctx) => {
       const tp = await ThirdPartyService.getById(ctx.companyId, id);
-      return apiV1Success(tp, { requestId: ctx.requestId });
+      return apiV1Success({ ...tp, email: tp.email || null }, { requestId: ctx.requestId });
     }
   );
 }
@@ -56,7 +56,10 @@ export async function PATCH(req: Request, context: { params: Promise<{ id: strin
         parsed.data
       );
 
-      return apiV1Success(updated, { requestId: ctx.requestId });
+      return apiV1Success(
+        { ...updated, email: updated.email || null },
+        { requestId: ctx.requestId }
+      );
     }
   );
 }

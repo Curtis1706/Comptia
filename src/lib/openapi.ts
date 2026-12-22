@@ -156,7 +156,7 @@ export function buildOpenApiSpec(serverUrl = "https://ceilow.com") {
         },
         post: {
           tags: ["Tiers"],
-          summary: "Creation ou upsert d'un tiers par external_ref",
+          summary: "Creation ou upsert d'un tiers par external_ref (email optionnel : nom + telephone suffisent)",
           responses: { "201": { description: "Tiers cree" }, "200": { description: "Tiers mis a jour" } },
         },
       },
@@ -178,7 +178,7 @@ export function buildOpenApiSpec(serverUrl = "https://ceilow.com") {
         get: { tags: ["Facturation & e-MECeF"], summary: "Liste paginee des factures, proformas et avoirs", responses: { "200": { description: "Liste" } } },
         post: {
           tags: ["Facturation & e-MECeF"],
-          summary: "Creation de facture, proforma ou avoir avec operator_name, branch_name, normalisation e-MECeF et URLs A4/80mm/58mm/QR brut",
+          summary: "Creation de facture, proforma ou avoir : mode HT (tax_exclusive) ou TTC natif (price_mode=tax_inclusive ou lines[].unit_price_ttc), client.email optionnel, normalisation e-MECeF et URLs A4/80mm/58mm/QR brut",
           parameters: [{ $ref: "#/components/parameters/IdempotencyKey" }],
           responses: {
             "201": { description: "Creee avec issuer, ticket_pdf_url (80 mm), ticket_58mm_pdf_url (58 mm), pdf_url (A4), qrcode_raw_url et mecef.qr_code_raw" },

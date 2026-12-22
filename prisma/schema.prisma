@@ -481,7 +481,7 @@ model ThirdParty {
   postal_code   String         @default("")
   city          String         @default("")
   country       String         @default("Bénin")
-  email         String
+  email         String         @default("")
   phone         String?
   payment_terms Int?
   is_active     Boolean        @default(true)

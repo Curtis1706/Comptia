@@ -113,6 +113,19 @@ export const PaymentMethodV1Enum = z.enum([
 
 export const TaxGroupV1Enum = z.enum(["A", "B", "C", "D", "E", "F"]);
 
+export const PriceModeV1Enum = z.enum(["tax_exclusive", "tax_inclusive"]);
+
+const optionalEmailSchema = z
+  .union([
+    z.string().trim().email("Adresse email invalide"),
+    z.literal(""),
+    z.null(),
+  ])
+  .optional()
+  .transform((v) =>
+    typeof v === "string" && v.trim().length > 0 ? v.trim() : undefined
+  );
+
 // ─── Tiers ────────────────────────────────────────────────────────────────────
 
 export const V1ThirdPartyCreateSchema = z.object({
@@ -130,16 +143,25 @@ export const V1ThirdPartyCreateSchema = z.object({
   postal_code: z.string().trim().max(20).default(""),
   city: z.string().trim().max(100).default(""),
   country: z.string().trim().max(100).default("Bénin"),
-  email: z.string().trim().email("Adresse email invalide"),
+  email: optionalEmailSchema,
   phone: z.string().trim().max(40).optional(),
   payment_terms: z.number().int().nonnegative().max(365).optional(),
 });
 
 export const V1ThirdPartyUpdateSchema = V1ThirdPartyCreateSchema.omit({
   type: true,
-}).partial().extend({
-  is_active: z.boolean().optional(),
-});
+})
+  .partial()
+  .extend({
+    email: z
+      .union([
+        z.string().trim().email("Adresse email invalide"),
+        z.literal(""),
+        z.null(),
+      ])
+      .optional(),
+    is_active: z.boolean().optional(),
+  });
 
 export const V1ThirdPartyBatchSchema = z.object({
   items: z
@@ -150,15 +172,33 @@ export const V1ThirdPartyBatchSchema = z.object({
 
 // ─── Factures, Proformas & Avoirs ─────────────────────────────────────────────
 
-export const V1InvoiceLineSchema = z.object({
-  description: z.string().trim().min(1, "Description de ligne obligatoire").max(300),
-  quantity: positiveDecimal4,
-  unit_price: nonNegDecimal4,
-  vat_rate: z.number().min(0).max(100).optional(),
-  tax_group: TaxGroupV1Enum.default("B"),
-  tax_specific: nonNegDecimal4.optional(),
-  accounting_account: z.string().trim().min(2).max(20).optional(),
-});
+export const V1InvoiceLineSchema = z
+  .object({
+    description: z.string().trim().min(1, "Description de ligne obligatoire").max(300),
+    quantity: positiveDecimal4,
+    unit_price: nonNegDecimal4.optional(),
+    unit_price_ttc: nonNegDecimal4.optional(),
+    vat_rate: z.number().min(0).max(100).optional(),
+    tax_group: TaxGroupV1Enum.default("B"),
+    tax_specific: nonNegDecimal4.optional(),
+    accounting_account: z.string().trim().min(2).max(20).optional(),
+  })
+  .superRefine((line, ctx) => {
+    if (line.unit_price === undefined && line.unit_price_ttc === undefined) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        message: "Fournir unit_price (ou unit_price_ttc pour un prix TTC)",
+        path: ["unit_price"],
+      });
+    }
+    if (line.unit_price !== undefined && line.unit_price_ttc !== undefined) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        message: "Fournir soit unit_price, soit unit_price_ttc, pas les deux sur la meme ligne",
+        path: ["unit_price_ttc"],
+      });
+    }
+  });
 
 const InlineClientSchema = z.object({
   external_ref: z.string().trim().min(1).max(120).optional(),
@@ -172,13 +212,14 @@ const InlineClientSchema = z.object({
   address: z.string().trim().max(300).optional(),
   city: z.string().trim().max(100).optional(),
   country: z.string().trim().max(100).optional(),
-  email: z.string().trim().email("Email client invalide"),
+  email: optionalEmailSchema,
   phone: z.string().trim().max(40).optional(),
 });
 
 export const V1InvoiceCreateSchema = z
   .object({
     type: z.enum(["invoice", "quote", "credit_note"]).default("invoice"),
+    price_mode: PriceModeV1Enum.default("tax_exclusive"),
     external_ref: z.string().trim().min(1).max(120).optional(),
     client_id: z.string().trim().min(1).optional(),
     client: InlineClientSchema.optional(),
@@ -225,6 +266,7 @@ export const V1InvoiceCreateSchema = z
 
 export const V1InvoiceUpdateSchema = z.object({
   client_id: z.string().trim().min(1).optional(),
+  price_mode: PriceModeV1Enum.optional(),
   issue_date: z.coerce.date().optional(),
   due_date: z.coerce.date().optional(),
   lines: z.array(V1InvoiceLineSchema).min(1).max(200).optional(),
@@ -340,6 +382,7 @@ export const V1PublicLinkCreateSchema = z.object({
 });
 
 export const V1InvoiceSendEmailSchema = z.object({
+  to: z.string().trim().email("Adresse e-mail destinataire invalide").optional(),
   subject: z.string().trim().min(1).max(200).optional(),
   message: z.string().trim().min(1).max(4000).optional(),
   format: z.enum(["a4", "ticket", "ticket58"]).default("a4"),

@@ -2783,3 +2783,45 @@ Ce document trace l'historique continu des actions, décisions techniques et ori
     - Coolify PostgreSQL : `npx tsx scripts/apply-004-multientity-ddl.ts` -> `004_MULTIENTITY_DDL_OK` (39 statements DDL, exit 0).
     - Verification E2E `npx tsx --env-file=.env scripts/verify-004-e2e.ts` -> exit 0 (`CHECK_1_SCHEMA_OK`, `CHECK_2_IFU_MISMATCH_OK`, `CHECK_3_SANDBOX_PDFS_OK` 80mm/58mm/A4, `CHECK_4_PUBLIC_LINK_LIFECYCLE_OK`, `CHECK_5_ISOLATION_C1_FR013_OK`, nettoyage DB complet).
   - **Reste a faire** : deployer sur Vercel / pousser la branche `004-api-multientity-and-capabilities` puis tester un appel DGI reel en ligne depuis `/parametres?tab=integrations` sur `ceilow.com`.
+
+---
+
+## 2026-12-13 — Affiches Promotionnelles Ceilow (Campagne Avant-Première A/B)
+- **Ce qui a été fait** :
+  - Génération de 4 photographies documentaires sans texte (scènes de boutique / bureau à Cotonou, grain 35mm, lumière naturelle, coin haut-gauche sombre) adaptées aux ratios 4:3 (A3 + 4:5) et 3:4 (Statut WhatsApp 9:16), stockées dans `marketing/affiches/raw/`.
+  - Incrustation en perspective 3D (`marketing/affiches/composite-phone.cjs`) de l'interface mobile Ceilow sur l'écran du smartphone de la photo Statut WhatsApp Version A.
+  - Téléchargement local des fontes officielles Clash Display (400/500/600/700) et réutilisation locale d'Inter et JetBrains Mono dans `marketing/affiches/fonts/`.
+  - Création du générateur reproductible `marketing/affiches/generate-posters.cjs` assemblant le vrai logo vectoriel `public/logo/ceilow_web_jaune.svg`, le panneau brun `#332E29` (58%/42% arête nette), le surlignage `#FFD946`, l'aperçu fidèle du tableau de bord Ceilow (`4 850 000 FCFA`), les 3 atouts Lucide et des QR codes A/B distincts (`--url-a` / `--url-b`).
+  - Export de 6 PNG haute définition + 2 PDF imprimeur A3 (300 DPI + 3 mm fond perdu) dans `marketing/affiches/output/` pour les versions A (« Combien avez-vous gagné ce mois-ci ? ») et B (« Le 15, c'est demain. Votre TVA est préparée. »).
+- **Décisions & conformité** : Zéro mention interdite (aucun « certifié/agréé DGI », aucun prix/pourcentage, aucun « IPTS/paie », aucun « Mobile Money/espace cabinet »), zéro emoji, zéro dégradé, zéro glassmorphisme.
+- **Reste à faire** : Remplacer éventuellement les URLs QR code par les liens des formulaires de sondage A/B si différents de `ceilow.com/register`, et générer une Version C (« Fini les factures perdues. ») si besoin.
+
+---
+
+## 2026-12-13 — Extension du Kit Visuel Ceilow (Affiches C, D, E + Carrousel 5 slides & Deck 16:9)
+- **Ce qui a été fait** :
+  - Génération de 6 nouvelles photographies documentaires Cotonou (4:3 et 3:4) sans texte pour 3 nouveaux angles : **C** (Factures e-MECeF / commerce), **D** (Compta SYSCOHADA / dirigeant PME) et **E** (API & ERP / boulangerie avec terminal POS + imprimante thermique 80 mm), stockées dans `marketing/affiches/raw/`.
+  - Création de `marketing/affiches/generate-campaign-cde.cjs` produisant 9 PNG haute définition (C, D et E chacun en **4:5 1080×1350**, **Statut WhatsApp 9:16 1080×1920** et **Présentation/LinkedIn 16:9 1920×1080**).
+  - Création de `marketing/affiches/generate-carousel.cjs` produisant le carrousel complet de présentation Ceilow en **5 slides** (Couverture Problème, Solution 3 piliers, Tableau de bord Mode Clair avec `ceilow_web_sombre.svg`, Flux automatisé e-MECeF/SYSCOHADA, CTA & QR code) décliné en **4:5** (`output/carrousel-4x5/` + `ceilow-carrousel-presentation-4x5.pdf`) et en **Deck 16:9** (`output/deck-16x9/` + `ceilow-deck-presentation-16x9.pdf`).
+  - Vérification visuelle de chaque affiche et slide (correction de la césure sur Slide 01 4:5 pour éviter tout point d'interrogation orphelin).
+- **Décisions & conformité** : Respect intégral de la charte Ceilow (tokens stricts, Clash Display / Inter `tnum` / JetBrains Mono, vrais logos SVG, icônes Lucide, zéro emoji, zéro dégradé, zéro mention interdite).
+- **Reste à faire** : Remplacer les URLs par défaut des QR codes via `--url-*` dès que les formulaires définitifs sont choisis.
+
+---
+
+## 2026-12-13 — Refonte Épurée des Visuels Ceilow (Sans captures + 100 % Produit)
+- **Ce qui a été fait** :
+  - Suite au retour utilisateur, création de `marketing/affiches/generate-editorial-posters.cjs` générant 12 affiches épurées sans aucune capture d'interface (`marketing/affiches/output/epurees/`) pour les 4 angles produit (**A : Rentabilité**, **B : TVA du 15**, **C : Factures**, **D : Comptabilité SYSCOHADA**) en 4:5, Statut WhatsApp 9:16 et 16:9.
+  - Refonte complète de `marketing/affiches/generate-carousel.cjs` pour retirer toute référence à l'API/code et toute fausse capture lourde : le carrousel 5 slides (4:5 + 16:9 + 2 PDFs) présente désormais 100 % le produit Ceilow pour dirigeants, commerçants et PME (4 piliers, 3 grands chiffres expliqués sans jargon, 3 étapes simples au quotidien, CTA).
+- **Décisions** : Le visuel API ERP (E) reste archivé à part pour les démarches éditeurs uniquement, sans polluer la communication produit principale.
+
+---
+
+## 2026-12-22 — API v1 : Mode prix TTC natif (`tax_inclusive` / `unit_price_ttc`) & e-mail client optionnel (retour Djolio)
+- **Ce qui a été fait** :
+  - **Mode prix TTC natif (rétrocompatible)** : ajout de `price_mode: "tax_exclusive" | "tax_inclusive"` (défaut `tax_exclusive`) sur `V1InvoiceCreateSchema` / `V1InvoiceUpdateSchema` et de `unit_price_ttc` sur `V1InvoiceLineSchema` dans `src/lib/validators/api-v1.ts`.
+  - **Calcul TTC exact aligné DGI e-MECeF** (`src/lib/services/invoice.service.ts`) : stockage du P.U. HT à 4 décimales (`(unitPriceTtc / 1.18).toFixed(4)`) garantissant `toMecefPrice(unit_price, 18) === unitPriceTtc` pour tout entier FCFA (ex. `1 000 F` TTC → `847 F` HT + `153 F` TVA = `1 000 F` TTC exact, et ventilation par taux alignée avec `InvoicePDF.tsx` et SyGMEF). Sérialisation enrichie (`lines[].unit_price_ttc`, `lines[].amount_ttc`, `client.phone`, `client.email || null`) et préservation lors de `convertQuoteToInvoice`.
+  - **E-mail client optionnel** : `email String @default("")` sur `ThirdParty` (`prisma/schema.prisma`, zéro migration bloquante en base existante), `optionalEmailSchema` sur `V1ThirdPartyCreateSchema`, `V1ThirdPartyUpdateSchema` et `InlineClientSchema`, normalisation `""` → `null` sur les routes `/api/v1/third-parties`, recherche par téléphone dans `ThirdPartyService.list`, et support d'un destinataire explicite `to` sur `POST /api/v1/invoices/[id]/send-email`.
+  - **Documentation & Tests** : mise à jour de `src/lib/openapi.ts`, `src/components/features/developers/DeveloperGuideInteractive.tsx` et ajout des tests exhaustifs (balayage 500..2000 FCFA TTC, multi-lignes TTC, client téléphone seul, payload e-MECeF) dans `src/test/api-v1/us1-invoicing-mecef.test.ts`.
+- **Vérifications** : `npx prisma generate` OK, `npx tsc --noEmit` OK (0 erreur), `npm run test:unit` OK (19/19), `pnpm build` OK (189 pages).
+- **Reste à faire** : `git commit` & `git push` pour déployer sur Vercel puis notifier Djolio.

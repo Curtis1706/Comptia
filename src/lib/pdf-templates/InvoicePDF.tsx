@@ -490,7 +490,7 @@ export const InvoicePDF = ({
     const taxGroup = (line.tax_group || (vatRate === 18 ? "B" : "A")) as MecefTaxGroup;
     const priceTTC = toMecefPrice(unitPriceHT, vatRate);
     const taxSpecific = line.tax_specific ? Number(line.tax_specific) : 0;
-    const lineTotalTTC = priceTTC * qty + taxSpecific;
+    const lineTotalTTC = Math.round(priceTTC * qty + taxSpecific);
 
     return {
       index: idx + 1,

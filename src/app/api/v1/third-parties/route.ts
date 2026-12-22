@@ -31,7 +31,11 @@ export async function GET(req: Request) {
         search,
       });
 
-      return apiV1Paginated(items, { total, page, limit }, { requestId: ctx.requestId });
+      return apiV1Paginated(
+        items.map((tp) => ({ ...tp, email: tp.email || null })),
+        { total, page, limit },
+        { requestId: ctx.requestId }
+      );
     }
   );
 }
@@ -75,10 +79,13 @@ export async function POST(req: Request) {
         parsed.data
       );
 
-      return apiV1Success(res.thirdParty, {
-        status: res.created ? 201 : 200,
-        requestId: ctx.requestId,
-      });
+      return apiV1Success(
+        { ...res.thirdParty, email: res.thirdParty.email || null },
+        {
+          status: res.created ? 201 : 200,
+          requestId: ctx.requestId,
+        }
+      );
     }
   );
 }

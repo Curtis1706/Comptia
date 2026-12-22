@@ -18,7 +18,7 @@ const SCENARIOS: Record<ScenarioKey, ScenarioCode> = {
   invoice: {
     label: "1. Facture + DGI",
     subtitle:
-      "Cree une facture client et la certifie immediatement aupres de la DGI e-MECeF. Retourne le Code MECeF, le NIM et l'URL du QR Code.",
+      "Cree une facture client (en mode HT par defaut ou en mode TTC exact via price_mode='tax_inclusive' / unit_price_ttc, email client optionnel) et la certifie aupres de la DGI e-MECeF. Aucun e-mail n'est envoye automatiquement au client.",
     snippets: {
       curl: `curl -X POST https://ceilow.com/api/v1/invoices \\
   -H "Authorization: Bearer clw_test_VOTRE_CLE" \\
@@ -26,13 +26,13 @@ const SCENARIOS: Record<ScenarioKey, ScenarioCode> = {
   -H "Content-Type: application/json" \\
   -d '{
     "type": "invoice",
+    "price_mode": "tax_inclusive",
     "external_ref": "POS-TICKET-0042",
     "branch_name": "Boutique Akpakpa",
     "operator_name": "Caissier Mireille",
     "client": {
-      "name": "Boulangerie Kilimandjaro",
-      "email": "compta@exemple.bj",
-      "ifu": "3202612345678"
+      "name": "Client Comptoir",
+      "phone": "+2290197112233"
     },
     "issue_date": "2026-12-10",
     "due_date": "2026-12-10",
@@ -41,9 +41,9 @@ const SCENARIOS: Record<ScenarioKey, ScenarioCode> = {
     "auto_normalize": true,
     "lines": [
       {
-        "description": "Assortiment boulangerie",
-        "quantity": 2,
-        "unit_price": 5000,
+        "description": "Frais de livraison (prix TTC fixe)",
+        "quantity": 1,
+        "unit_price": 1000,
         "tax_group": "B"
       }
     ]
@@ -57,20 +57,20 @@ const SCENARIOS: Record<ScenarioKey, ScenarioCode> = {
   },
   body: JSON.stringify({
     type: "invoice",
+    price_mode: "tax_inclusive", // 1 000 F TTC -> 847 F HT + 153 F TVA = 1 000 F TTC exact
     external_ref: "POS-TICKET-0042",
     branch_name: "Boutique Akpakpa",
     operator_name: "Caissier Mireille",
     client: {
-      name: "Boulangerie Kilimandjaro",
-      email: "compta@exemple.bj",
-      ifu: "3202612345678",
+      name: "Client Comptoir",
+      phone: "+2290197112233", // email optionnel
     },
     issue_date: "2026-12-10",
     due_date: "2026-12-10",
     payment_method: "mobile_money_mtn",
     auto_normalize: true,
     lines: [
-      { description: "Assortiment boulangerie", quantity: 2, unit_price: 5000, tax_group: "B" },
+      { description: "Frais de livraison", quantity: 1, unit_price: 1000, tax_group: "B" },
     ],
   }),
 });
@@ -88,20 +88,20 @@ resp = requests.post(
     },
     json={
         "type": "invoice",
+        "price_mode": "tax_inclusive",
         "external_ref": "POS-TICKET-0042",
         "branch_name": "Boutique Akpakpa",
         "operator_name": "Caissier Mireille",
         "client": {
-            "name": "Boulangerie Kilimandjaro",
-            "email": "compta@exemple.bj",
-            "ifu": "3202612345678",
+            "name": "Client Comptoir",
+            "phone": "+2290197112233",
         },
         "issue_date": "2026-12-10",
         "due_date": "2026-12-10",
         "payment_method": "mobile_money_mtn",
         "auto_normalize": True,
         "lines": [
-            {"description": "Assortiment boulangerie", "quantity": 2, "unit_price": 5000, "tax_group": "B"}
+            {"description": "Frais de livraison", "quantity": 1, "unit_price": 1000, "tax_group": "B"}
         ],
     },
     timeout=20,
@@ -112,20 +112,20 @@ print(data["mecef"]["dgi_code"], data["qrcode_url"])`,
     ->withHeaders(['Idempotency-Key' => (string) Str::uuid()])
     ->post('https://ceilow.com/api/v1/invoices', [
         'type' => 'invoice',
+        'price_mode' => 'tax_inclusive',
         'external_ref' => 'POS-TICKET-0042',
         'branch_name' => 'Boutique Akpakpa',
         'operator_name' => 'Caissier Mireille',
         'client' => [
-            'name' => 'Boulangerie Kilimandjaro',
-            'email' => 'compta@exemple.bj',
-            'ifu' => '3202612345678',
+            'name' => 'Client Comptoir',
+            'phone' => '+2290197112233',
         ],
         'issue_date' => '2026-12-10',
         'due_date' => '2026-12-10',
         'payment_method' => 'mobile_money_mtn',
         'auto_normalize' => true,
         'lines' => [
-            ['description' => 'Assortiment boulangerie', 'quantity' => 2, 'unit_price' => 5000, 'tax_group' => 'B'],
+            ['description' => 'Frais de livraison', 'quantity' => 1, 'unit_price' => 1000, 'tax_group' => 'B'],
         ],
     ]);`,
     },
@@ -355,9 +355,9 @@ print(data["mecef"]["dgi_code"], data["qrcode_url"])`,
     "operator_name": "Caissier Mireille",
     "type": "invoice",
     "status": "sent",
-    "total_ht": 10000,
-    "total_vat": 1800,
-    "total_ttc": 11800,
+    "subtotal_ht": 847,
+    "vat_amount": 153,
+    "total_ttc": 1000,
     "issuer": {
       "name": "Boulangerie Kilimandjaro",
       "branch_name": "Boutique Akpakpa",

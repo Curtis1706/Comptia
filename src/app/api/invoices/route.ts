@@ -8,6 +8,7 @@ import {
 } from "@/lib/api-response";
 import { CreateInvoiceSchema } from "@/lib/validators";
 import { InvoiceService } from "@/lib/services/invoice.service";
+import { assertPlanQuotaAvailable } from "@/lib/services/plan-entitlements.service";
 
 export const maxDuration = 60;
 
@@ -68,6 +69,15 @@ export async function POST(req: Request) {
     );
     const shouldNormalize =
       hasMecefToken && (data.type === "invoice" || data.type === "credit_note");
+
+    if (shouldNormalize) {
+      const quotaCheck = await assertPlanQuotaAvailable(
+        user.company_id,
+        "certified_invoices_per_month",
+        { userId: user.id, userRole: user.role, module: "invoices" }
+      );
+      if (!quotaCheck.ok) return quotaCheck.response;
+    }
 
     const result = await InvoiceService.create(
       {

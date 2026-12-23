@@ -176,8 +176,8 @@ function DemoContent() {
           email: formData.email.trim(),
           telephone: formData.telephone.trim(),
           sujet: "Demande de démonstration guidée",
-          secteur: formData.secteur,
-          tailleEquipe: formData.tailleEquipe,
+          secteur: currentSecteurLabel,
+          tailleEquipe: currentTailleLabel,
           message: formData.message.trim(),
         }),
       });
@@ -516,12 +516,13 @@ function DemoContent() {
                       {SECTORS_LIST.map((s) => {
                         const isSelected = s.key === formData.secteur;
                         return (
-                          <div
+                          <button
                             key={s.key}
+                            type="button"
                             role="option"
                             aria-selected={isSelected}
                             onClick={() => selectSecteur(s.key)}
-                            className={`flex items-center justify-between px-3 py-2.5 rounded-lg text-sm transition-colors cursor-pointer ${
+                            className={`w-full min-h-[44px] text-left flex items-center justify-between px-3 py-2.5 rounded-lg text-sm transition-colors cursor-pointer ${
                               isSelected
                                 ? "bg-background-secondary font-semibold text-ink"
                                 : "text-ink hover:bg-background-secondary/70"
@@ -531,7 +532,7 @@ function DemoContent() {
                             {isSelected && (
                               <Check className="w-4 h-4 text-primary shrink-0 ml-2" />
                             )}
-                          </div>
+                          </button>
                         );
                       })}
                     </div>
@@ -571,12 +572,13 @@ function DemoContent() {
                       {TEAM_SIZES.map((t) => {
                         const isSelected = t.value === formData.tailleEquipe;
                         return (
-                          <div
+                          <button
                             key={t.value}
+                            type="button"
                             role="option"
                             aria-selected={isSelected}
                             onClick={() => selectTaille(t.value)}
-                            className={`flex items-center justify-between px-3 py-2.5 rounded-lg text-sm transition-colors cursor-pointer ${
+                            className={`w-full min-h-[44px] text-left flex items-center justify-between px-3 py-2.5 rounded-lg text-sm transition-colors cursor-pointer ${
                               isSelected
                                 ? "bg-background-secondary font-semibold text-ink"
                                 : "text-ink hover:bg-background-secondary/70"
@@ -586,7 +588,7 @@ function DemoContent() {
                             {isSelected && (
                               <Check className="w-4 h-4 text-primary shrink-0 ml-2" />
                             )}
-                          </div>
+                          </button>
                         );
                       })}
                     </div>
@@ -631,9 +633,6 @@ function DemoContent() {
                   <label
                     htmlFor="acceptContact"
                     className="text-sm text-ink leading-5 cursor-pointer select-none"
-                    onClick={() =>
-                      setFormData((p) => ({ ...p, acceptContact: !p.acceptContact }))
-                    }
                   >
                     J'accepte d'être recontacté(e) par l'équipe Ceilow pour organiser cette démonstration.
                   </label>

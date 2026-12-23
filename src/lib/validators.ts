@@ -62,18 +62,43 @@ export const UpdateCompanySchema = CreateCompanySchema.partial();
 
 // ─── Auth ─────────────────────────────────────────────────────────────────────
 
-export const RegisterSchema = z.object({
+export const RegisterBaseSchema = z.object({
   email: z.string({ required_error: "L'adresse email est obligatoire" }).email("Adresse email invalide"),
   password: z
     .string({ required_error: "Le mot de passe est obligatoire" })
     .min(8, "Mot de passe : 8 caractères minimum")
     .regex(/[A-Z]/, "Au moins une majuscule")
     .regex(/[0-9]/, "Au moins un chiffre"),
+  password_confirmation: z
+    .string({ required_error: "Veuillez confirmer votre mot de passe" })
+    .min(1, "Veuillez confirmer votre mot de passe"),
   name: z.string({ required_error: "Le nom complet est obligatoire" }).min(1, "Le nom complet est obligatoire"),
   company: CreateCompanySchema.extend({
     email: z.string().email("Email entreprise invalide").optional(),
   }),
+  onboarding: z
+    .object({
+      team_size_range: z.enum(["1", "2-5", "6-15", "16+"]).default("1"),
+      primary_goal: z
+        .enum(["invoicing", "accounting", "payroll", "all_in_one"])
+        .default("invoicing"),
+    })
+    .optional(),
+  plan_selection: z
+    .object({
+      plan: z.enum(["gratuit", "pro"]).default("gratuit"),
+      billing_frequency: z.enum(["monthly", "yearly"]).default("monthly"),
+    })
+    .optional(),
 });
+
+export const RegisterSchema = RegisterBaseSchema.refine(
+  (d) => d.password === d.password_confirmation,
+  {
+    message: "Les mots de passe ne correspondent pas",
+    path: ["password_confirmation"],
+  }
+);
 
 export const LoginSchema = z.object({
   email: z.string().email(),
@@ -231,6 +256,7 @@ export const BaseInvoiceSchema = z.object({
       "mobile_money_moov",
       "mobile_money_celtiis",
       "credit_card",
+      "credit",
       "western_union",
       "other",
     ])

@@ -46,13 +46,15 @@ import {
   DialogDescription,
 } from "@/components/ui/dialog";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { fetcher } from "@/lib/fetcher";
+import { fetcher, dispatchPlanLimitIfApplicable } from "@/lib/fetcher";
+import { usePlanCapabilities, BILLING_CAPABILITIES_QUERY_KEY } from "@/hooks/usePlanCapabilities";
 import { formatCFA, formatDate } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useDebounce } from "@/hooks/use-debounce";
 import { InvoiceModal } from "@/components/invoices/InvoiceModal";
 import { DownloadPdfButton } from "@/components/invoices/DownloadPdfButton";
+import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { InvoicePdfPreviewModal } from "@/components/invoices/InvoicePdfPreviewModal";
 import { PermissionGate } from "@/components/PermissionGate";
 import { StatsCard } from "@/components/ui/stats-card";
@@ -79,6 +81,10 @@ export const Facturation = () => {
   const pathname = usePathname();
   const searchParams = useSearchParams();
   const tab = (searchParams.get("tab") as Tab) || "factures";
+  const { capabilities, isQuotaReached } = usePlanCapabilities();
+  const invLimit = capabilities?.limits?.max_invoices_per_month ?? null;
+  const invUsed = capabilities?.usage?.certified_invoices_this_month ?? 0;
+  const invQuotaReached = isQuotaReached("certified_invoices_per_month");
 
   const [query, setQuery] = useState("");
   const [currentPage, setCurrentPage] = useState(1);
@@ -102,6 +108,8 @@ export const Facturation = () => {
   const [emailMessage, setEmailMessage] = useState("");
   const [sendingEmail, setSendingEmail] = useState(false);
   const [isCopiedCode, setIsCopiedCode] = useState(false);
+  const [deleteTargetInvoice, setDeleteTargetInvoice] = useState<{ id: string; reference: string } | null>(null);
+  const [isDeletingInvoice, setIsDeletingInvoice] = useState(false);
 
   useEffect(() => {
     setPreferredPrintFormatState(getPreferredPrintFormat());
@@ -341,7 +349,9 @@ export const Facturation = () => {
         toast.success(result.message || "Facture normalisée avec succès");
         queryClient.invalidateQueries({ queryKey: ["invoices"] });
         queryClient.invalidateQueries({ queryKey: ["invoice-stats"] });
+        queryClient.invalidateQueries({ queryKey: BILLING_CAPABILITIES_QUERY_KEY });
       } else {
+        dispatchPlanLimitIfApplicable(result);
         toast.error(result.error || "Échec de la normalisation DGI");
       }
     } catch {
@@ -401,7 +411,9 @@ export const Facturation = () => {
         });
         queryClient.invalidateQueries({ queryKey: ["invoices"] });
         queryClient.invalidateQueries({ queryKey: ["invoice-stats"] });
+        queryClient.invalidateQueries({ queryKey: BILLING_CAPABILITIES_QUERY_KEY });
       } else {
+        dispatchPlanLimitIfApplicable(result);
         toast.error(result.error || "Erreur de validation");
       }
     } catch {
@@ -420,8 +432,10 @@ export const Facturation = () => {
         toast.success(result.message || "Devis converti en facture avec succès");
         queryClient.invalidateQueries({ queryKey: ["invoices"] });
         queryClient.invalidateQueries({ queryKey: ["invoice-stats"] });
+        queryClient.invalidateQueries({ queryKey: BILLING_CAPABILITIES_QUERY_KEY });
         router.push(pathname);
       } else {
+        dispatchPlanLimitIfApplicable(result);
         toast.error(result.error || "Échec de la conversion");
       }
     } catch {
@@ -480,9 +494,24 @@ export const Facturation = () => {
       <section className="flex flex-col sm:flex-row sm:items-center justify-between gap-space-sm">
         <div>
           <h1 className="text-2xl font-bold tracking-tight text-ink">Facturation & e-MECeF</h1>
-          <p className="text-xs text-muted mt-1 font-medium">
-            Émission de factures, devis, avoirs et normalisation certifiée DGI Bénin
-          </p>
+          <div className="flex flex-wrap items-center gap-2 mt-1">
+            <p className="text-xs text-muted font-medium">
+              Émission de factures, devis, avoirs et normalisation certifiée DGI Bénin
+            </p>
+            {invLimit !== null && (
+              <Link
+                href="/parametres?tab=billing"
+                className={cn(
+                  "inline-flex items-center px-2 py-0.5 rounded text-[11px] font-semibold tabular-nums border transition-colors",
+                  invQuotaReached
+                    ? "bg-warning/15 text-ink border-warning/40 hover:bg-warning/25"
+                    : "bg-background text-text-muted border-border hover:text-ink"
+                )}
+              >
+                Factures certifiées ce mois : {invUsed} / {invLimit}
+              </Link>
+            )}
+          </div>
         </div>
         <div>
           <PermissionGate
@@ -1159,19 +1188,12 @@ export const Facturation = () => {
                                 <>
                                   <DropdownMenuSeparator />
                                   <DropdownMenuItem
-                                    onClick={async () => {
-                                      if (confirm(`Supprimer le document ${inv.reference} ?`)) {
-                                        const res = await fetch(`/api/invoices/${inv.id}`, {
-                                          method: "DELETE",
-                                          credentials: "include",
-                                        });
-                                        if (res.ok) {
-                                          toast.success("Document supprimé");
-                                          queryClient.invalidateQueries({ queryKey: ["invoices"] });
-                                          queryClient.invalidateQueries({ queryKey: ["invoice-stats"] });
-                                        }
-                                      }
-                                    }}
+                                    onClick={() =>
+                                      setDeleteTargetInvoice({
+                                        id: inv.id,
+                                        reference: inv.reference,
+                                      })
+                                    }
                                     className="text-xs text-error cursor-pointer"
                                   >
                                     <Trash2 className="w-3.5 h-3.5 mr-2 text-error" />
@@ -1921,6 +1943,41 @@ export const Facturation = () => {
           </form>
         </DialogContent>
       </Dialog>
+
+      <ConfirmDialog
+        open={Boolean(deleteTargetInvoice)}
+        onOpenChange={(open) => {
+          if (!open) setDeleteTargetInvoice(null);
+        }}
+        title="Supprimer ce document brouillon"
+        description={`Le document ${deleteTargetInvoice?.reference || ""} sera supprimé définitivement.`}
+        confirmLabel="Supprimer"
+        variant="destructive"
+        isLoading={isDeletingInvoice}
+        onConfirm={async () => {
+          if (!deleteTargetInvoice) return;
+          setIsDeletingInvoice(true);
+          try {
+            const res = await fetch(`/api/invoices/${deleteTargetInvoice.id}`, {
+              method: "DELETE",
+              credentials: "include",
+            });
+            if (res.ok) {
+              toast.success("Document supprimé");
+              queryClient.invalidateQueries({ queryKey: ["invoices"] });
+              queryClient.invalidateQueries({ queryKey: ["invoice-stats"] });
+              setDeleteTargetInvoice(null);
+            } else {
+              const json = await res.json().catch(() => null);
+              toast.error(json?.error || "Impossible de supprimer ce document");
+            }
+          } catch {
+            toast.error("Erreur réseau lors de la suppression");
+          } finally {
+            setIsDeletingInvoice(false);
+          }
+        }}
+      />
     </div>
   );
 };

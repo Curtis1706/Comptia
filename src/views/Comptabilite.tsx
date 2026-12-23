@@ -29,7 +29,8 @@ import {
   DropdownMenuItem,
   DropdownMenuSeparator,
 } from "@/components/ui/dropdown-menu";
-import { JournalEntryModal } from "@/components/accounting/JournalEntryModal";
+import { JournalEntryModal, type JournalEntryInitialData } from "@/components/accounting/JournalEntryModal";
+import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { PermissionGate } from "@/components/PermissionGate";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useDebounce } from "@/hooks/use-debounce";
@@ -37,6 +38,9 @@ import { formatCFA, formatDate } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import { detectAndParseCSV } from "@/lib/csv-parser";
 import { AccountingNav } from "@/components/accounting/AccountingNav";
+import { usePlanCapabilities } from "@/hooks/usePlanCapabilities";
+import { PlanGateBanner } from "@/components/features/billing/PlanGateBanner";
+import { PlanLockedScreen } from "@/components/features/billing/PlanLockedScreen";
 import { toast } from "sonner";
 
 const JOURNAL_CONFIG: Record<string, { label: string; badge: string }> = {
@@ -57,6 +61,8 @@ const getCleanStatus = (status: string): CleanStatus => {
 };
 
 export const Comptabilite = () => {
+  const { isLockedModule, isReadOnlyModule, canWriteModule } = usePlanCapabilities();
+  const canWriteAccounting = canWriteModule("accounting_entries");
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(10);
   const [query, setQuery] = useState("");
@@ -65,6 +71,15 @@ export const Comptabilite = () => {
   const [journalFilter, setJournalFilter] = useState<string>("all");
   const [periodFilter, setPeriodFilter] = useState<string>("all");
   const [isModalOpen, setIsModalOpen] = useState(false);
+  const [duplicateSource, setDuplicateSource] = useState<JournalEntryInitialData | null>(null);
+  const [confirmState, setConfirmState] = useState<{
+    title: string;
+    description: string;
+    confirmLabel: string;
+    variant: "destructive" | "default";
+    action: () => Promise<void>;
+  } | null>(null);
+  const [isConfirmLoading, setIsConfirmLoading] = useState(false);
   const [selectedEntries, setSelectedEntries] = useState<string[]>([]);
   const [expandedPieces, setExpandedPieces] = useState<Record<string, boolean>>({});
   const [csvErrors, setCsvErrors] = useState<{ message: string; lines?: string[] } | null>(null);
@@ -183,7 +198,7 @@ export const Comptabilite = () => {
   };
 
   // Suppression groupée des brouillons
-  const handleBulkDelete = async () => {
+  const handleBulkDelete = () => {
     const draftIds = entries
       .filter((e) => selectedEntries.includes(e.id) && e.status === "draft")
       .map((e) => e.id);
@@ -193,27 +208,31 @@ export const Comptabilite = () => {
       return;
     }
 
-    if (!confirm(`Supprimer ${draftIds.length} écriture(s) brouillon ? Cette action est irréversible.`)) {
-      return;
-    }
+    setConfirmState({
+      title: `Supprimer ${draftIds.length} écriture(s) brouillon`,
+      description: `Cette action supprimera définitivement ${draftIds.length} brouillon(s) sélectionné(s).`,
+      confirmLabel: "Supprimer",
+      variant: "destructive",
+      action: async () => {
+        try {
+          let deletedCount = 0;
+          for (const id of draftIds) {
+            const res = await fetch(`/api/accounting/entries/${id}`, {
+              method: "DELETE",
+              credentials: "include",
+            });
+            const result = await res.json();
+            if (result.success) deletedCount++;
+          }
 
-    try {
-      let deletedCount = 0;
-      for (const id of draftIds) {
-        const res = await fetch(`/api/accounting/entries/${id}`, {
-          method: "DELETE",
-          credentials: "include",
-        });
-        const result = await res.json();
-        if (result.success) deletedCount++;
-      }
-
-      toast.success(`${deletedCount} écriture(s) supprimée(s)`);
-      setSelectedEntries([]);
-      queryClient.invalidateQueries({ queryKey: ["accounting-entries"] });
-    } catch {
-      toast.error("Erreur réseau lors de la suppression groupée");
-    }
+          toast.success(`${deletedCount} écriture(s) supprimée(s)`);
+          setSelectedEntries([]);
+          queryClient.invalidateQueries({ queryKey: ["accounting-entries"] });
+        } catch {
+          toast.error("Erreur réseau lors de la suppression groupée");
+        }
+      },
+    });
   };
 
   // Validation individuelle
@@ -237,52 +256,83 @@ export const Comptabilite = () => {
   };
 
   // Extourne
-  const handleReverseEntry = async (id: string) => {
-    if (!confirm("Voulez-vous extourner cette écriture ? Une écriture inverse sera créée pour l'annuler comptablement.")) {
-      return;
-    }
-    try {
-      const res = await fetch(`/api/accounting/entries/${id}/reverse`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        credentials: "include",
-      });
-      const result = await res.json();
-      if (result.success) {
-        toast.success(result.message || "Écriture d'extourne créée avec succès");
-        queryClient.invalidateQueries({ queryKey: ["accounting-entries"] });
-      } else {
-        toast.error(result.error || "Impossible d'extourner cette écriture");
-      }
-    } catch {
-      toast.error("Erreur réseau lors de l'extourne");
-    }
+  const handleReverseEntry = (id: string) => {
+    setConfirmState({
+      title: "Extourner cette écriture",
+      description:
+        "Une écriture inverse sera créée pour annuler comptablement cette pièce sans effacer la piste d'audit.",
+      confirmLabel: "Créer l'extourne",
+      variant: "default",
+      action: async () => {
+        try {
+          const res = await fetch(`/api/accounting/entries/${id}/reverse`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            credentials: "include",
+          });
+          const result = await res.json();
+          if (result.success) {
+            toast.success(result.message || "Écriture d'extourne créée avec succès");
+            queryClient.invalidateQueries({ queryKey: ["accounting-entries"] });
+          } else {
+            toast.error(result.error || "Impossible d'extourner cette écriture");
+          }
+        } catch {
+          toast.error("Erreur réseau lors de l'extourne");
+        }
+      },
+    });
   };
 
   // Duplication
   const handleDuplicateEntry = (entry: any) => {
-    toast.info(`Duplication de la pièce ${entry.reference}...`);
+    const validJournals = ["purchases", "sales", "bank", "cash", "payroll", "od"] as const;
+    const journal = validJournals.includes(entry.journal) ? entry.journal : "od";
+    const lines = Array.isArray(entry.lines)
+      ? entry.lines.map((l: any) => ({
+          account_code: l.account_code || l.account?.code || "",
+          description: l.description || "",
+          debit: Number(l.debit || 0),
+          credit: Number(l.credit || 0),
+          third_party: l.third_party || undefined,
+        }))
+      : [];
+
+    setDuplicateSource({
+      date: new Date().toISOString().split("T")[0],
+      journal,
+      description: entry.description ? `Copie - ${entry.description}` : "",
+      lines,
+    });
+    toast.info(`Pièce ${entry.reference} pré-remplie pour duplication`);
     setIsModalOpen(true);
   };
 
   // Suppression d'un brouillon
-  const handleDeleteEntry = async (id: string) => {
-    if (!confirm("Voulez-vous supprimer cette écriture brouillon ?")) return;
-    try {
-      const res = await fetch(`/api/accounting/entries/${id}`, {
-        method: "DELETE",
-        credentials: "include",
-      });
-      const result = await res.json();
-      if (result.success) {
-        toast.success(result.message || "Brouillon supprimé");
-        queryClient.invalidateQueries({ queryKey: ["accounting-entries"] });
-      } else {
-        toast.error(result.error || "Erreur lors de la suppression");
-      }
-    } catch {
-      toast.error("Erreur réseau lors de la suppression");
-    }
+  const handleDeleteEntry = (id: string) => {
+    setConfirmState({
+      title: "Supprimer cette écriture brouillon",
+      description: "Le brouillon sélectionné sera supprimé définitivement.",
+      confirmLabel: "Supprimer",
+      variant: "destructive",
+      action: async () => {
+        try {
+          const res = await fetch(`/api/accounting/entries/${id}`, {
+            method: "DELETE",
+            credentials: "include",
+          });
+          const result = await res.json();
+          if (result.success) {
+            toast.success(result.message || "Brouillon supprimé");
+            queryClient.invalidateQueries({ queryKey: ["accounting-entries"] });
+          } else {
+            toast.error(result.error || "Erreur lors de la suppression");
+          }
+        } catch {
+          toast.error("Erreur réseau lors de la suppression");
+        }
+      },
+    });
   };
 
   // Export CSV
@@ -389,9 +439,21 @@ export const Comptabilite = () => {
   const endIdx = Math.min(page * pageSize, totalEntries);
   const totalPages = Math.ceil(totalEntries / pageSize) || 1;
 
+  if (isLockedModule("accounting_entries")) {
+    return (
+      <div className="space-y-4 max-w-[1600px] mx-auto pb-12 font-sans">
+        <AccountingNav />
+        <PlanLockedScreen module="accounting_entries" />
+      </div>
+    );
+  }
+
   return (
     <div className="space-y-4 max-w-[1600px] mx-auto pb-12 font-sans">
       <AccountingNav />
+      {isReadOnlyModule("accounting_entries") && (
+        <PlanGateBanner module="accounting_entries" />
+      )}
 
       {/* ========================================================================= */}
       {/* 1. EN-TÊTE DE PAGE (FORMAT STRICT DU DESIGN HTML)                         */}
@@ -418,6 +480,7 @@ export const Comptabilite = () => {
             <Button
               variant="outline"
               size="sm"
+              disabled={!canWriteAccounting}
               onClick={() => document.getElementById("csv-import-file")?.click()}
               className="h-9 px-3 rounded bg-background text-ink border border-border hover:bg-background-secondary text-xs font-semibold"
             >
@@ -439,7 +502,11 @@ export const Comptabilite = () => {
           <PermissionGate module="accounting_entries" level="write">
             <Button
               size="sm"
-              onClick={() => setIsModalOpen(true)}
+              disabled={!canWriteAccounting}
+              onClick={() => {
+                setDuplicateSource(null);
+                setIsModalOpen(true);
+              }}
               className="h-9 px-4 rounded bg-primary text-ink border border-ink/20 hover:brightness-95 font-semibold text-xs active:scale-[0.99] transition-all"
             >
               <Plus className="w-4 h-4 mr-1.5 stroke-[2.5]" />
@@ -766,7 +833,10 @@ export const Comptabilite = () => {
             <PermissionGate module="accounting_entries" level="write">
               <Button
                 size="sm"
-                onClick={() => setIsModalOpen(true)}
+                onClick={() => {
+                  setDuplicateSource(null);
+                  setIsModalOpen(true);
+                }}
                 className="bg-primary text-ink hover:brightness-95 font-semibold text-xs h-9 px-4 rounded"
               >
                 <Plus className="w-4 h-4 mr-1.5 stroke-[2.5]" />
@@ -1257,10 +1327,37 @@ export const Comptabilite = () => {
       {/* ========================================================================= */}
       <JournalEntryModal
         isOpen={isModalOpen}
-        onClose={() => setIsModalOpen(false)}
+        initialData={duplicateSource}
+        onClose={() => {
+          setIsModalOpen(false);
+          setDuplicateSource(null);
+        }}
         onSuccess={() => {
           setIsModalOpen(false);
+          setDuplicateSource(null);
           queryClient.invalidateQueries({ queryKey: ["accounting-entries"] });
+        }}
+      />
+
+      <ConfirmDialog
+        open={Boolean(confirmState)}
+        onOpenChange={(open) => {
+          if (!open) setConfirmState(null);
+        }}
+        title={confirmState?.title || ""}
+        description={confirmState?.description || ""}
+        confirmLabel={confirmState?.confirmLabel || "Confirmer"}
+        variant={confirmState?.variant || "destructive"}
+        isLoading={isConfirmLoading}
+        onConfirm={async () => {
+          if (!confirmState) return;
+          setIsConfirmLoading(true);
+          try {
+            await confirmState.action();
+            setConfirmState(null);
+          } finally {
+            setIsConfirmLoading(false);
+          }
         }}
       />
     </div>

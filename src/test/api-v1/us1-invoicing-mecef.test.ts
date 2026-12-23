@@ -132,7 +132,7 @@ export async function testUs1InvoicingMecef(): Promise<boolean> {
     "3202611111111"
   );
   assert.equal(mecefReq.type, "FA");
-  assert.equal(mecefReq.reference, "TEST-1111-2222-3333-4444-5555");
+  assert.equal(mecefReq.reference, "TEST11112222333344445555");
   assert.equal(mecefReq.aib, "A");
   assert.equal(mecefReq.payment?.[0]?.name, "MOBILEMONEY");
 

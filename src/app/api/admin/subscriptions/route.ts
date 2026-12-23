@@ -111,6 +111,10 @@ export const GET = withAdmin("subscriptions:read", async (req: NextRequest) => {
       firstOverdueDate: sub.first_overdue_date?.toISOString() || null,
       overdueDays,
       canceledAt: sub.canceled_at?.toISOString() || null,
+      customMaxInvoicesPerMonth: sub.custom_max_invoices_per_month,
+      customMaxUsers: sub.custom_max_users,
+      customMaxEmployees: sub.custom_max_employees,
+      customMaxOcrPerMonth: sub.custom_max_ocr_per_month,
       createdAt: sub.created_at.toISOString(),
     };
   });

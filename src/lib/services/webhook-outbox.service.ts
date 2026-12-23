@@ -1,4 +1,5 @@
 import crypto from "node:crypto";
+import { after } from "next/server";
 import type { ApiEnvironment, Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { decryptSecret, encryptSecret, generatePrefixedToken } from "@/lib/crypto";
@@ -73,6 +74,33 @@ export async function enqueueWebhookEvent(
   });
 
   return endpoints.length;
+}
+
+/**
+ * Programme l'envoi immediat non bloquant des webhooks Outbox via Next.js after()
+ * juste apres le commit d'une transaction metier. En cas d'appel hors contexte
+ * requete Next.js (ex: script CLI), laisse silencieusement le worker cron reprendre.
+ */
+export function scheduleImmediateWebhookDispatch(limit = 10): void {
+  try {
+    after(async () => {
+      try {
+        await WebhookOutboxService.processPendingDeliveries(limit);
+      } catch (err) {
+        logger.warn("webhook.immediate_dispatch_failed", {
+          reason: err instanceof Error ? err.message : String(err),
+        });
+      }
+    });
+  } catch {
+    // Hors scope requete Next.js (ex: test CLI) : le worker cron assurera la livraison.
+  }
+}
+
+export function triggerWebhookDispatchAfterCommit(enqueuedCount: number, limit = 10): void {
+  if (enqueuedCount > 0) {
+    scheduleImmediateWebhookDispatch(limit);
+  }
 }
 
 export class WebhookOutboxService {

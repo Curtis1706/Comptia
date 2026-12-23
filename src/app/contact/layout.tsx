@@ -5,7 +5,7 @@ import { buildFaqSchema } from "@/lib/seo-schemas";
 export const metadata: Metadata = {
   title: "Contactez l'Équipe Ceilow à Cotonou : WhatsApp",
   description:
-    "Une question sur vos factures DGI ou nos tarifs ? Écrivez directement à notre équipe basée à Cotonou sur WhatsApp (+229 01 97 55 49 53) ou par message.",
+    "Une question sur vos factures DGI ou nos tarifs ? Écrivez directement à notre équipe basée à Cotonou sur WhatsApp (+229 01 62 78 93 05) ou par message.",
   alternates: {
     canonical: "/contact",
   },
@@ -26,7 +26,7 @@ const localBusinessSchema = {
   description:
     "Logiciel de comptabilité SYSCOHADA, facturation normalisée e-MECeF DGI et paie CNSS au Bénin, édité par Digiplex Agency (RCCM RB/PNO/26 B 7147).",
   image: "https://ceilow.com/images/equipe-support-cotonou.jpg",
-  telephone: "+2290197554953",
+  telephone: "+2290162789305",
   email: "contact@ceilow.com",
   url: "https://ceilow.com/contact",
   address: {

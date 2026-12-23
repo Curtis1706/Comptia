@@ -21,6 +21,9 @@ import { Button } from "@/components/ui/button";
 import { FileDropzone } from "@/components/ui/file-dropzone";
 import { cn } from "@/lib/utils";
 import { toast } from "sonner";
+import { dispatchPlanLimitIfApplicable } from "@/lib/fetcher";
+import { usePlanCapabilities, BILLING_CAPABILITIES_QUERY_KEY } from "@/hooks/usePlanCapabilities";
+import { useQueryClient } from "@tanstack/react-query";
 
 export interface UploadQueueItem {
   id: string;
@@ -44,7 +47,14 @@ export function DocumentUploadDrawer({
   onDocumentReady,
   onAllCompleted,
 }: DocumentUploadDrawerProps) {
+  const queryClient = useQueryClient();
+  const { capabilities, isQuotaReached } = usePlanCapabilities();
+  const ocrLimit = capabilities?.limits?.max_ocr_per_month ?? null;
+  const ocrUsed = capabilities?.usage?.ocr_scans_this_month ?? 0;
+  const ocrQuotaReached = isQuotaReached("ocr_scans_per_month");
+
   const [queue, setQueue] = useState<UploadQueueItem[]>([]);
+  const [enableOcr, setEnableOcr] = useState(true);
 
   const formatFileSize = (bytes: number) => {
     if (bytes < 1024 * 1024) {
@@ -53,10 +63,11 @@ export function DocumentUploadDrawer({
     return `${(bytes / (1024 * 1024)).toFixed(2)} Mo`;
   };
 
-  const uploadAndProcessFile = async (item: UploadQueueItem) => {
+  const uploadAndProcessFile = async (item: UploadQueueItem, runOcrFlag: boolean) => {
     const formData = new FormData();
     formData.append("file", item.file);
     formData.append("type", "invoice");
+    formData.append("run_ocr", runOcrFlag ? "true" : "false");
 
     try {
       // Étape 1 : Téléversement
@@ -75,10 +86,24 @@ export function DocumentUploadDrawer({
       const result = await res.json();
 
       if (!result.success || !result.data) {
+        dispatchPlanLimitIfApplicable(result);
         throw new Error(result.error || "Échec du téléversement");
       }
 
       const docId = result.data.id;
+      void queryClient.invalidateQueries({ queryKey: ["documents"] });
+      void queryClient.invalidateQueries({ queryKey: BILLING_CAPABILITIES_QUERY_KEY });
+
+      if (!runOcrFlag) {
+        setQueue((prev) =>
+          prev.map((q) =>
+            q.id === item.id ? { ...q, docId, step: "ready", progress: 100 } : q
+          )
+        );
+        toast.success("Justificatif archivé sans extraction OCR.");
+        if (onDocumentReady) onDocumentReady(docId);
+        return;
+      }
 
       // Étape 2 : Extraction OCR en cours
       setQueue((prev) =>
@@ -175,9 +200,10 @@ export function DocumentUploadDrawer({
 
     setQueue((prev) => [...prev, ...newItems]);
 
+    const runOcrNow = ocrQuotaReached ? false : enableOcr;
     // Démarrage des téléversements
     newItems.forEach((item) => {
-      uploadAndProcessFile(item);
+      void uploadAndProcessFile(item, runOcrNow);
     });
   };
 
@@ -193,7 +219,7 @@ export function DocumentUploadDrawer({
           : q
       )
     );
-    uploadAndProcessFile(item);
+    void uploadAndProcessFile(item, ocrQuotaReached ? false : enableOcr);
   };
 
   const readyItems = queue.filter((q) => q.step === "ready");
@@ -233,7 +259,38 @@ export function DocumentUploadDrawer({
         </div>
 
         {/* Corps défilable */}
-        <div className="flex-1 overflow-y-auto p-6 space-y-6">
+        <div className="flex-1 overflow-y-auto p-6 space-y-5">
+          {/* Option extraction OCR vs dépôt manuel */}
+          <div className="rounded-lg border border-border bg-background-secondary p-3.5 space-y-2">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-xs font-semibold text-ink">
+                Extraction automatique (OCR)
+              </span>
+              {ocrLimit !== null && (
+                <span className="text-[11px] font-semibold tabular-nums text-text-muted">
+                  {ocrUsed} / {ocrLimit} ce mois
+                </span>
+              )}
+            </div>
+            {ocrQuotaReached ? (
+              <p className="text-xs text-ink leading-relaxed">
+                Quota OCR mensuel atteint. Vos fichiers seront archivés manuellement sans extraction OCR automatique (vous pourrez saisir les montants manuellement ou passer au forfait supérieur).
+              </p>
+            ) : (
+              <label className="flex items-center justify-between gap-3 cursor-pointer min-h-[36px]">
+                <span className="text-xs text-text-muted">
+                  Analyser automatiquement les montants et dates (décompte 1 scan OCR)
+                </span>
+                <input
+                  type="checkbox"
+                  checked={enableOcr}
+                  onChange={(e) => setEnableOcr(e.target.checked)}
+                  className="h-4 w-4 accent-ink cursor-pointer"
+                />
+              </label>
+            )}
+          </div>
+
           {/* Zone de dropzone 21st.dev */}
           <FileDropzone
             accept=".pdf,.jpg,.jpeg,.png,.webp"

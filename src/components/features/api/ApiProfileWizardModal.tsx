@@ -419,7 +419,7 @@ export function ApiProfileWizardModal({
                   type="button"
                   variant="outline"
                   onClick={handlePrefillOwnCompany}
-                  className="min-h-[36px] border-border bg-background text-ink text-xs font-semibold shrink-0"
+                  className="min-h-[44px] border-border bg-background text-ink text-xs font-semibold shrink-0"
                 >
                   Pre-remplir avec mon dossier
                 </Button>

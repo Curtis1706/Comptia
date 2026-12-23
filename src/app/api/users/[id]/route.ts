@@ -8,6 +8,7 @@ import {
 } from "@/lib/api-response";
 import { UpdateUserSchema } from "@/lib/validators";
 import { logAction } from "@/lib/audit";
+import { assertPlanQuotaAvailable } from "@/lib/services/plan-entitlements.service";
 
 const USER_SELECT = {
   id: true,
@@ -73,6 +74,15 @@ export async function PUT(req: Request, context: { params: Promise<{ id: string 
 
     if (parsed.data.role === "owner") {
       return errorResponse("Le rôle Propriétaire ne peut pas être attribué directement.", 403);
+    }
+
+    if (parsed.data.is_active === true && !old.is_active) {
+      const quotaCheck = await assertPlanQuotaAvailable(user.company_id, "active_users", {
+        userId: user.id,
+        userRole: user.role,
+        module: "user_management",
+      });
+      if (!quotaCheck.ok) return quotaCheck.response;
     }
 
     const updated = await prisma.user.update({

@@ -4,6 +4,7 @@ import { successResponse, errorResponse, handlePrismaError } from "@/lib/api-res
 import { prisma } from "@/lib/prisma";
 import { calculatePayroll } from "@/lib/payroll";
 import { logAction } from "@/lib/audit";
+import { assertPlanModuleWriteAllowed } from "@/lib/services/plan-entitlements.service";
 
 /**
  * POST /api/payroll/payslips/generate
@@ -15,6 +16,12 @@ export async function POST(req: Request) {
   const { user } = permCheck;
 
   try {
+    const modCheck = await assertPlanModuleWriteAllowed(user.company_id, "payroll", {
+      userId: user.id,
+      userRole: user.role,
+    });
+    if (!modCheck.ok) return modCheck.response;
+
     const body = await req.json();
     const { month, year, employee_ids } = body;
 

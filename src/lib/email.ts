@@ -1,5 +1,27 @@
 import { prisma } from "@/lib/prisma";
 import { logger } from "@/lib/observability/logger";
+import { SECTORS_LIST } from "@/constants/sector-modules";
+
+const TEAM_SIZE_LABELS: Record<string, string> = {
+  "1-5": "1 a 5 personnes",
+  "6-20": "6 a 20 personnes",
+  "21-50": "21 a 50 personnes",
+  "50+": "Plus de 50 personnes",
+};
+
+function resolveSectorLabel(raw?: string): string | undefined {
+  if (!raw) return undefined;
+  const trimmed = raw.trim();
+  if (!trimmed) return undefined;
+  return SECTORS_LIST.find((s) => s.key === trimmed)?.label ?? trimmed;
+}
+
+function resolveTeamSizeLabel(raw?: string): string | undefined {
+  if (!raw) return undefined;
+  const trimmed = raw.trim();
+  if (!trimmed) return undefined;
+  return TEAM_SIZE_LABELS[trimmed] ?? trimmed;
+}
 
 const RESEND_ENDPOINT = "https://api.resend.com/emails";
 const MECEF_ALERT_COOLDOWN_MS = 30 * 60 * 1000;
@@ -119,7 +141,7 @@ function wrapEmailLayout(params: {
                   <td style="font-size:12px;line-height:19px;color:#D8D5D0;">
                     Cotonou, Republique du Benin<br />
                     Support : <a href="mailto:contact@ceilow.com" style="color:#FFD946;text-decoration:none;">contact@ceilow.com</a>
-                    &nbsp;|&nbsp; WhatsApp : +229 01 97 55 49 53
+                    &nbsp;|&nbsp; <a href="https://wa.me/2290162789305" style="color:#FFD946;text-decoration:none;">WhatsApp : +229 01 62 78 93 05</a>
                     &nbsp;|&nbsp; <a href="https://ceilow.com" style="color:#FFD946;text-decoration:none;">ceilow.com</a>
                   </td>
                 </tr>
@@ -467,6 +489,31 @@ export async function sendMecefAlertEmail(params: {
   });
 }
 
+const DEFAULT_ADMIN_TEAM_EMAILS = [
+  "alhtdharry7@gmail.com",
+  "firinzegbenitodossou@gmail.com",
+];
+
+function parseEmailList(raw?: string): string[] {
+  return (raw || "")
+    .split(/[,;]/)
+    .map((s) => s.trim())
+    .filter((s) => Boolean(s) && s.toLowerCase() !== "contact@ceilow.com");
+}
+
+function dedupeEmails(emails: string[]): string[] {
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const raw of emails) {
+    const trimmed = raw.trim();
+    const key = trimmed.toLowerCase();
+    if (!key || key === "contact@ceilow.com" || seen.has(key)) continue;
+    seen.add(key);
+    out.push(trimmed);
+  }
+  return out;
+}
+
 export async function sendContactLeadEmail(params: {
   kind: "contact" | "demo";
   nom: string;
@@ -478,8 +525,15 @@ export async function sendContactLeadEmail(params: {
   tailleEquipe?: string;
   message?: string;
 }): Promise<SendEmailResult> {
-  const dest = process.env.CONTACT_ALERT_EMAIL?.trim() || "contact@ceilow.com";
+  const demoEnv = parseEmailList(process.env.DEMO_ALERT_EMAIL);
+  const contactEnv = parseEmailList(process.env.CONTACT_ALERT_EMAIL);
+  const dest = dedupeEmails([
+    ...DEFAULT_ADMIN_TEAM_EMAILS,
+    ...(params.kind === "demo" ? demoEnv : contactEnv),
+  ]);
   const prefix = params.kind === "demo" ? "[Demande Demo]" : "[Contact Site]";
+  const sectorLabel = resolveSectorLabel(params.secteur);
+  const teamSizeLabel = resolveTeamSizeLabel(params.tailleEquipe);
 
   const html = wrapEmailLayout({
     title: `${prefix} ${params.entreprise}`,
@@ -492,8 +546,8 @@ export async function sendContactLeadEmail(params: {
         <tr><td style="color:#6B655E;border-bottom:1px solid #D8D5D0;">Email</td><td style="color:#332E29;border-bottom:1px solid #D8D5D0;">${escapeHtml(params.email)}</td></tr>
         <tr><td style="color:#6B655E;border-bottom:1px solid #D8D5D0;">Telephone</td><td style="color:#332E29;border-bottom:1px solid #D8D5D0;">${escapeHtml(params.telephone)}</td></tr>
         <tr><td style="color:#6B655E;border-bottom:1px solid #D8D5D0;">Sujet</td><td style="color:#332E29;border-bottom:1px solid #D8D5D0;">${escapeHtml(params.sujet)}</td></tr>
-        ${params.secteur ? `<tr><td style="color:#6B655E;border-bottom:1px solid #D8D5D0;">Secteur</td><td style="color:#332E29;border-bottom:1px solid #D8D5D0;">${escapeHtml(params.secteur)}</td></tr>` : ""}
-        ${params.tailleEquipe ? `<tr><td style="color:#6B655E;border-bottom:1px solid #D8D5D0;">Taille equipe</td><td style="color:#332E29;border-bottom:1px solid #D8D5D0;">${escapeHtml(params.tailleEquipe)}</td></tr>` : ""}
+        ${sectorLabel ? `<tr><td style="color:#6B655E;border-bottom:1px solid #D8D5D0;">Secteur</td><td style="color:#332E29;border-bottom:1px solid #D8D5D0;">${escapeHtml(sectorLabel)}</td></tr>` : ""}
+        ${teamSizeLabel ? `<tr><td style="color:#6B655E;border-bottom:1px solid #D8D5D0;">Taille equipe</td><td style="color:#332E29;border-bottom:1px solid #D8D5D0;">${escapeHtml(teamSizeLabel)}</td></tr>` : ""}
       </table>
       ${
         params.message
@@ -509,8 +563,8 @@ export async function sendContactLeadEmail(params: {
     `Email : ${params.email}`,
     `Telephone : ${params.telephone}`,
     `Sujet : ${params.sujet}`,
-    params.secteur ? `Secteur : ${params.secteur}` : "",
-    params.tailleEquipe ? `Taille : ${params.tailleEquipe}` : "",
+    sectorLabel ? `Secteur : ${sectorLabel}` : "",
+    teamSizeLabel ? `Taille : ${teamSizeLabel}` : "",
     params.message ? `\nMessage :\n${params.message}` : "",
   ]
     .filter(Boolean)
@@ -518,7 +572,7 @@ export async function sendContactLeadEmail(params: {
 
   return sendTransactionalEmail({
     to: dest,
-    subject: `${prefix} ${params.entreprise} — ${params.sujet}`,
+    subject: `${prefix} ${params.entreprise} : ${params.sujet}`,
     html,
     text,
     replyTo: params.email,
@@ -689,22 +743,33 @@ function formatXofEmail(amount: number): string {
 }
 
 export async function getSuperAdminAlertEmails(): Promise<string[]> {
+  const candidates: string[] = [
+    ...DEFAULT_ADMIN_TEAM_EMAILS,
+    ...parseEmailList(process.env.ADMIN_ALERT_EMAIL),
+    ...parseEmailList(process.env.RESEND_FALLBACK_ADMIN_EMAIL),
+  ];
+
   try {
     const admins = await prisma.adminUser.findMany({
       where: { is_active: true, role: "super_admin" },
       select: { email: true },
     });
-    const emails = admins.map((a) => a.email.trim()).filter(Boolean);
-    if (emails.length > 0) return Array.from(new Set(emails));
+    for (const admin of admins) {
+      const em = admin.email.trim().toLowerCase();
+      if (
+        em &&
+        em !== "superadmin@ceilow.com" &&
+        !em.startsWith("immutability_") &&
+        em !== "contact@ceilow.com"
+      ) {
+        candidates.push(admin.email.trim());
+      }
+    }
   } catch {
-    // fallback env ci-dessous
+    // fallback team list deja charge
   }
 
-  const fallback =
-    process.env.ADMIN_ALERT_EMAIL?.trim() ||
-    process.env.RESEND_FALLBACK_ADMIN_EMAIL?.trim() ||
-    "contact@ceilow.com";
-  return [fallback];
+  return dedupeEmails(candidates);
 }
 
 export async function sendApiAccessRequestAdminEmail(params: {
@@ -832,6 +897,7 @@ export async function sendApiAccessDecisionEmail(params: {
 export async function sendApiPaymentProofAdminEmail(params: {
   companyName: string;
   companyIfu: string;
+  profileLabel?: string | null;
   billingFrequency: "monthly" | "yearly";
   expectedAmountXof: number;
   paymentMethod: string;
@@ -849,6 +915,14 @@ export async function sendApiPaymentProofAdminEmail(params: {
         <td style="padding:10px 12px;font-size:13px;color:#8A857D;">Entreprise</td>
         <td style="padding:10px 12px;font-size:13px;font-weight:700;color:#332E29;text-align:right;">${escapeHtml(params.companyName)} (${escapeHtml(params.companyIfu)})</td>
       </tr>
+      ${
+        params.profileLabel
+          ? `<tr>
+        <td style="padding:8px 12px;border-top:1px solid #D8D5D0;font-size:13px;color:#8A857D;">Etablissement / Filiale</td>
+        <td style="padding:8px 12px;border-top:1px solid #D8D5D0;font-size:13px;color:#332E29;text-align:right;">${escapeHtml(params.profileLabel)}</td>
+      </tr>`
+          : ""
+      }
       <tr>
         <td style="padding:8px 12px;border-top:1px solid #D8D5D0;font-size:13px;color:#8A857D;">Montant attendu</td>
         <td style="padding:8px 12px;border-top:1px solid #D8D5D0;font-size:13px;font-weight:700;color:#332E29;text-align:right;">${escapeHtml(formatXofEmail(params.expectedAmountXof))} (${params.billingFrequency === "yearly" ? "Annuel" : "Mensuel"})</td>
@@ -871,7 +945,66 @@ export async function sendApiPaymentProofAdminEmail(params: {
     to: recipients,
     subject: `[Ceilow Admin] Preuve de paiement API : ${params.companyName}`,
     html,
-    text: `Preuve de paiement API soumise par ${params.companyName} (${formatXofEmail(params.expectedAmountXof)}, ref ${params.transactionRef}). Verifier dans ${adminUrl}`,
+    text: `Preuve de paiement API soumise par ${params.companyName}${params.profileLabel ? ` (${params.profileLabel})` : ""} (${formatXofEmail(params.expectedAmountXof)}, ref ${params.transactionRef}). Verifier dans ${adminUrl}`,
+  });
+}
+
+export async function sendApiProfileCreatedAdminEmail(params: {
+  ownerCompanyName: string;
+  ownerCompanyIfu: string;
+  profileName: string;
+  branchName?: string | null;
+  profileIfu: string;
+  billingStatus: string;
+  createdByName: string;
+  createdByEmail: string;
+}): Promise<SendEmailResult> {
+  const recipients = await getSuperAdminAlertEmails();
+  const adminUrl = `${getAppBaseUrl()}/admin/api`;
+  const displayProfile = params.branchName
+    ? `${params.profileName} (${params.branchName})`
+    : params.profileName;
+
+  const bodyHtml = `
+    <p style="margin:0 0 14px 0;color:#332E29;">
+      Un partenaire ou client autorise vient d'ajouter un nouvel etablissement ou filiale sur l'API Production.
+    </p>
+    <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" bgcolor="#F5F4F2" style="background-color:#F5F4F2;border:1px solid #D8D5D0;border-radius:8px;">
+      <tr>
+        <td style="padding:10px 12px;font-size:13px;color:#8A857D;">Compte proprietaire</td>
+        <td style="padding:10px 12px;font-size:13px;font-weight:700;color:#332E29;text-align:right;">${escapeHtml(params.ownerCompanyName)} (${escapeHtml(params.ownerCompanyIfu)})</td>
+      </tr>
+      <tr>
+        <td style="padding:8px 12px;border-top:1px solid #D8D5D0;font-size:13px;color:#8A857D;">Etablissement / Filiale</td>
+        <td style="padding:8px 12px;border-top:1px solid #D8D5D0;font-size:13px;font-weight:700;color:#332E29;text-align:right;">${escapeHtml(displayProfile)}</td>
+      </tr>
+      <tr>
+        <td style="padding:8px 12px;border-top:1px solid #D8D5D0;font-size:13px;color:#8A857D;">IFU du profil</td>
+        <td style="padding:8px 12px;border-top:1px solid #D8D5D0;font-size:13px;font-family:monospace;color:#332E29;text-align:right;">${escapeHtml(params.profileIfu)}</td>
+      </tr>
+      <tr>
+        <td style="padding:8px 12px;border-top:1px solid #D8D5D0;font-size:13px;color:#8A857D;">Statut facturation initial</td>
+        <td style="padding:8px 12px;border-top:1px solid #D8D5D0;font-size:13px;color:#332E29;text-align:right;">${escapeHtml(params.billingStatus)}</td>
+      </tr>
+      <tr>
+        <td style="padding:8px 12px;border-top:1px solid #D8D5D0;font-size:13px;color:#8A857D;">Ajoute par</td>
+        <td style="padding:8px 12px;border-top:1px solid #D8D5D0;font-size:13px;color:#332E29;text-align:right;">${escapeHtml(params.createdByName)} (${escapeHtml(params.createdByEmail)})</td>
+      </tr>
+    </table>`;
+
+  const html = wrapEmailLayout({
+    title: "Nouvel etablissement / filiale API ajoute",
+    preheader: `${displayProfile} ajoute par ${params.ownerCompanyName}`,
+    bodyHtml,
+    ctaLabel: "Superviser dans /admin/api",
+    ctaUrl: adminUrl,
+  });
+
+  return sendTransactionalEmail({
+    to: recipients,
+    subject: `[Ceilow Admin] Nouvel etablissement / filiale API : ${displayProfile}`,
+    html,
+    text: `Nouvel etablissement/filiale API "${displayProfile}" (IFU ${params.profileIfu}, statut ${params.billingStatus}) ajoute par ${params.ownerCompanyName}. Consulter ${adminUrl}`,
   });
 }
 
@@ -997,8 +1130,166 @@ export async function sendApiQuotaAlertEmail(params: {
 
   return sendTransactionalEmail({
     to: params.to,
-    subject: `${title} - ${params.companyName}`,
+    subject: `${title} - ${params.certifiedInvoices}/${params.includedQuota}`,
     html,
     text: `${title} (${params.certifiedInvoices}/${params.includedQuota}). Continuite active sans coupure. ${integrationsUrl}`,
+  });
+}
+
+// =============================================================================
+// E-MAILS ABONNEMENTS SAAS CEILOW (005-onboarding-plan-enforcement)
+// =============================================================================
+
+export async function sendSaasTrialReminderEmail(params: {
+  to: string;
+  companyName: string;
+  stage: "trial_j3" | "trial_j1" | "trial_j0_downgraded" | "renewal_j3";
+  deadline?: Date | null;
+}): Promise<SendEmailResult> {
+  const billingUrl = `${getAppBaseUrl()}/parametres?tab=billing`;
+  const deadlineStr = params.deadline
+    ? new Intl.DateTimeFormat("fr-FR", {
+        day: "2-digit",
+        month: "long",
+        year: "numeric",
+      }).format(params.deadline)
+    : "";
+
+  const copyMap = {
+    trial_j3: {
+      title: "Fin de votre essai gratuit Pro dans 3 jours",
+      body: `Votre essai gratuit de 14 jours du Plan Pro pour <strong>${escapeHtml(params.companyName)}</strong> se termine le <strong>${escapeHtml(deadlineStr)}</strong>. Si vous ne passez pas au Plan Pro avant cette date, votre dossier basculera automatiquement sur le Plan Gratuit en conservant 100 % de vos donnees et exports.`,
+      cta: "Passer au Plan Pro",
+    },
+    trial_j1: {
+      title: "Dernier jour de votre essai gratuit Pro",
+      body: `Votre essai gratuit du Plan Pro pour <strong>${escapeHtml(params.companyName)}</strong> expire demain (${escapeHtml(deadlineStr)}). Reglez votre abonnement (15 000 FCFA/mois ou 150 000 FCFA/an) pour garder l'acces illimite a la facturation DGI, a la paie, a la TVA et a la comptabilite.`,
+      cta: "Activer mon Plan Pro",
+    },
+    trial_j0_downgraded: {
+      title: "Passage automatique sur le Plan Gratuit",
+      body: `Votre periode d'essai gratuit Pro pour <strong>${escapeHtml(params.companyName)}</strong> est terminee. Votre espace est passe sur le <strong>Plan Gratuit</strong> (10 factures DGI/mois, 1 utilisateur) : toutes vos factures, ecritures et exports restent 100 % accessibles.`,
+      cta: "Revenir au Plan Pro",
+    },
+    renewal_j3: {
+      title: "Echeance prochaine de votre abonnement Ceilow",
+      body: `La periode active du forfait de <strong>${escapeHtml(params.companyName)}</strong> arrive a echeance le <strong>${escapeHtml(deadlineStr)}</strong>. Pensez a renouveler votre abonnement pour eviter la bascule vers le Plan Gratuit.`,
+      cta: "Renouveler mon abonnement",
+    },
+  }[params.stage];
+
+  const html = wrapEmailLayout({
+    title: copyMap.title,
+    preheader: `${copyMap.title} - ${params.companyName}`,
+    bodyHtml: `<p style="margin:0;color:#332E29;line-height:22px;">${copyMap.body}</p>`,
+    ctaLabel: copyMap.cta,
+    ctaUrl: billingUrl,
+  });
+
+  return sendTransactionalEmail({
+    to: params.to,
+    subject: `${copyMap.title} - ${params.companyName}`,
+    html,
+    text: `${copyMap.title} pour ${params.companyName}. Rendez-vous sur ${billingUrl}`,
+  });
+}
+
+export async function sendSaasPaymentProofAdminAlertEmail(params: {
+  companyName: string;
+  companyIfu: string;
+  submittedByEmail: string;
+  targetPlanLabel: string;
+  billingFrequency: "monthly" | "yearly";
+  amountXof: number;
+  paymentMethod: string;
+  externalRef: string;
+}): Promise<SendEmailResult> {
+  const recipients = await getSuperAdminAlertEmails();
+  const adminUrl = `${getAppBaseUrl()}/admin/subscriptions`;
+
+  const bodyHtml = `
+    <p style="margin:0 0 14px 0;color:#332E29;">
+      Un client vient de deposer une capture de paiement Mobile Money pour activer ou renouveler son forfait Ceilow.
+    </p>
+    <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" bgcolor="#F5F4F2" style="background-color:#F5F4F2;border:1px solid #D8D5D0;border-radius:8px;">
+      <tr>
+        <td style="padding:10px 12px;font-size:13px;color:#8A857D;">Entreprise</td>
+        <td style="padding:10px 12px;font-size:13px;font-weight:700;color:#332E29;text-align:right;">${escapeHtml(params.companyName)} (${escapeHtml(params.companyIfu)})</td>
+      </tr>
+      <tr>
+        <td style="padding:8px 12px;border-top:1px solid #D8D5D0;font-size:13px;color:#8A857D;">Formule demandee</td>
+        <td style="padding:8px 12px;border-top:1px solid #D8D5D0;font-size:13px;color:#332E29;text-align:right;">${escapeHtml(params.targetPlanLabel)} (${params.billingFrequency === "yearly" ? "Annuel" : "Mensuel"})</td>
+      </tr>
+      <tr>
+        <td style="padding:8px 12px;border-top:1px solid #D8D5D0;font-size:13px;color:#8A857D;">Montant</td>
+        <td style="padding:8px 12px;border-top:1px solid #D8D5D0;font-size:13px;font-weight:700;color:#332E29;text-align:right;">${escapeHtml(formatXofEmail(params.amountXof))}</td>
+      </tr>
+      <tr>
+        <td style="padding:8px 12px;border-top:1px solid #D8D5D0;font-size:13px;color:#8A857D;">Canal / Reference</td>
+        <td style="padding:8px 12px;border-top:1px solid #D8D5D0;font-size:13px;font-family:monospace;color:#332E29;text-align:right;">${escapeHtml(params.paymentMethod)} / ${escapeHtml(params.externalRef)}</td>
+      </tr>
+      <tr>
+        <td style="padding:8px 12px;border-top:1px solid #D8D5D0;font-size:13px;color:#8A857D;">Soumis par</td>
+        <td style="padding:8px 12px;border-top:1px solid #D8D5D0;font-size:13px;color:#332E29;text-align:right;">${escapeHtml(params.submittedByEmail)}</td>
+      </tr>
+    </table>`;
+
+  const html = wrapEmailLayout({
+    title: "Justificatif d'abonnement SaaS a verifier",
+    preheader: `${params.companyName} a soumis un paiement ${params.targetPlanLabel} (${params.externalRef})`,
+    bodyHtml,
+    ctaLabel: "Verifier dans /admin/subscriptions",
+    ctaUrl: adminUrl,
+  });
+
+  return sendTransactionalEmail({
+    to: recipients,
+    subject: `[Ceilow Admin] Paiement SaaS a verifier : ${params.companyName}`,
+    html,
+    text: `Justificatif de paiement SaaS soumis par ${params.companyName} (${params.targetPlanLabel}, ${formatXofEmail(params.amountXof)}, ref ${params.externalRef}). Verifier dans ${adminUrl}`,
+  });
+}
+
+export async function sendSaasPaymentDecisionEmail(params: {
+  to: string;
+  companyName: string;
+  decision: "approved" | "rejected";
+  planLabel: string;
+  amountXof: number;
+  reason?: string | null;
+  periodEnd?: Date | null;
+}): Promise<SendEmailResult> {
+  const billingUrl = `${getAppBaseUrl()}/parametres?tab=billing`;
+  const title =
+    params.decision === "approved"
+      ? `Abonnement ${params.planLabel} active`
+      : "Justificatif de paiement non valide";
+
+  const endStr = params.periodEnd
+    ? new Intl.DateTimeFormat("fr-FR", {
+        day: "2-digit",
+        month: "long",
+        year: "numeric",
+      }).format(params.periodEnd)
+    : null;
+
+  const bodyHtml =
+    params.decision === "approved"
+      ? `<p style="margin:0 0 12px 0;color:#332E29;line-height:22px;">Votre paiement de <strong>${escapeHtml(formatXofEmail(params.amountXof))}</strong> pour <strong>${escapeHtml(params.companyName)}</strong> a ete valide. Votre forfait <strong>${escapeHtml(params.planLabel)}</strong> est actif${endStr ? ` jusqu'au <strong>${escapeHtml(endStr)}</strong>` : ""}.</p>`
+      : `<p style="margin:0 0 12px 0;color:#332E29;line-height:22px;">Votre justificatif de paiement pour <strong>${escapeHtml(params.companyName)}</strong> (${escapeHtml(params.planLabel)}) n'a pas pu etre valide.</p><p style="margin:0;padding:12px;background-color:#F5F4F2;border:1px solid #D8D5D0;border-radius:8px;font-size:13px;color:#332E29;"><strong>Motif :</strong> ${escapeHtml(params.reason || "Reference ou capture non confirmee.")}</p>`;
+
+  const html = wrapEmailLayout({
+    title,
+    preheader: `${title} - ${params.companyName}`,
+    bodyHtml,
+    ctaLabel: "Consulter mon abonnement",
+    ctaUrl: billingUrl,
+  });
+
+  return sendTransactionalEmail({
+    to: params.to,
+    subject: `${title} - ${params.companyName}`,
+    html,
+    text: `${title} pour ${params.companyName}. ${params.reason || ""} Rendez-vous sur ${billingUrl}`,
   });
 }

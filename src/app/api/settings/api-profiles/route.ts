@@ -1,3 +1,4 @@
+import { after } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { requireSettingsOwnerOrAdmin } from "@/lib/require-settings-admin";
 import {
@@ -9,6 +10,8 @@ import {
 import { ApiV1DomainError } from "@/lib/api-v1-auth";
 import { ApiProfileCreateSchema } from "@/lib/validators/api-profiles";
 import { ApiFiscalProfileService } from "@/lib/services/api-fiscal-profile.service";
+import { sendApiProfileCreatedAdminEmail } from "@/lib/email";
+import { logger } from "@/lib/observability/logger";
 
 /**
  * GET /api/settings/api-profiles
@@ -47,7 +50,7 @@ export async function POST(req: Request) {
 
     const company = await prisma.company.findUnique({
       where: { id: user.company_id },
-      select: { is_sandbox_tenant: true },
+      select: { name: true, ifu: true, is_sandbox_tenant: true },
     });
     if (!company || company.is_sandbox_tenant) {
       return errorResponse("Entreprise principale introuvable", 404);
@@ -58,6 +61,39 @@ export async function POST(req: Request) {
       userId: user.id,
       input: parsed.data,
     });
+
+    const notifyAdmin = async () => {
+      try {
+        const emailRes = await sendApiProfileCreatedAdminEmail({
+          ownerCompanyName: company.name,
+          ownerCompanyIfu: company.ifu,
+          profileName: created.name,
+          branchName: created.branch_name,
+          profileIfu: created.ifu,
+          billingStatus: created.billing_status,
+          createdByName: user.name,
+          createdByEmail: user.email,
+        });
+        if (!emailRes.ok) {
+          logger.error("admin_alert.api_profile_created_failed", {
+            company_id: user.company_id,
+            profile_id: created.id,
+            reason: emailRes.error,
+          });
+        }
+      } catch (err) {
+        logger.error("admin_alert.api_profile_created_exception", {
+          company_id: user.company_id,
+          profile_id: created.id,
+          reason: err instanceof Error ? err.message : String(err),
+        });
+      }
+    };
+    try {
+      after(notifyAdmin);
+    } catch {
+      void notifyAdmin();
+    }
 
     return successJson(
       { profile: created },

@@ -1287,7 +1287,7 @@ export default function AccompagnementPage() {
                       required
                       value={formData.phone}
                       onChange={(e) => setFormData({ ...formData, phone: e.target.value })}
-                      placeholder="Ex. : +229 01 97 55 49 53"
+                      placeholder="Ex. : +229 01 62 78 93 05"
                       className="h-11 min-h-[44px] px-4 rounded-xl border border-border bg-background text-sm text-ink focus:outline-none focus:ring-2 focus:ring-primary"
                     />
                   </div>

@@ -57,6 +57,12 @@ function normalizeReactPdfTree(
   return node;
 }
 
+export async function renderReactPdfToBuffer(rawElement: unknown): Promise<Buffer> {
+  const normalizedElement = normalizeReactPdfTree(rawElement, LEGACY_ELEMENT_SYMBOL);
+  const rawBuffer = await renderToBuffer(normalizedElement as React.ReactElement<any>);
+  return Buffer.isBuffer(rawBuffer) ? rawBuffer : Buffer.from(rawBuffer);
+}
+
 export type InvoicePdfFormat = "a4" | "ticket" | "ticket58";
 
 export function parsePdfFormat(raw: string | null | undefined): InvoicePdfFormat {
@@ -156,9 +162,7 @@ export class PdfService {
       isSandbox,
       format,
     });
-    const normalizedElement = normalizeReactPdfTree(rawElement, LEGACY_ELEMENT_SYMBOL);
-    const rawBuffer = await renderToBuffer(normalizedElement as React.ReactElement<any>);
-    const buffer = Buffer.isBuffer(rawBuffer) ? rawBuffer : Buffer.from(rawBuffer);
+    const buffer = await renderReactPdfToBuffer(rawElement);
     const sha256 = sha256Hex(buffer);
 
     if (format === "a4" && isConfirmed && !invoice.pdf_storage_key) {

@@ -9,7 +9,7 @@ import { getSandboxDailyLimit } from "@/lib/services/api-access.service";
 import { countSandboxInvoicesToday } from "@/lib/services/api-usage.service";
 import { AccountingService } from "@/lib/services/accounting.service";
 import { MecefStateMachineService } from "@/lib/services/mecef-state-machine.service";
-import { enqueueWebhookEvent } from "@/lib/services/webhook-outbox.service";
+import { enqueueWebhookEvent, triggerWebhookDispatchAfterCommit } from "@/lib/services/webhook-outbox.service";
 import { redactSecrets } from "@/lib/crypto";
 import { toMecefPrice } from "@/lib/mecef-mapping";
 
@@ -181,15 +181,20 @@ export function computeInvoiceTotals(
     vat_amount = Math.round(processedLines.reduce((s, l) => s + l.vat, 0));
   }
 
+  const specific_tax_total = Math.round(
+    processedLines.reduce((s, l) => s + (l.tax_specific || 0), 0)
+  );
   const aib_amount =
-    explicitAibAmount !== undefined
+    explicitAibAmount !== undefined && explicitAibAmount > 0
       ? Math.round(explicitAibAmount)
       : aibRate === "rate_1"
       ? Math.round(subtotal_ht * 0.01)
       : aibRate === "rate_5"
       ? Math.round(subtotal_ht * 0.05)
       : 0;
-  const total_ttc = Math.round(subtotal_ht + vat_amount + (touristTaxAmount || 0));
+  const total_ttc = Math.round(
+    subtotal_ht + vat_amount + specific_tax_total + aib_amount + (touristTaxAmount || 0)
+  );
 
   return {
     processedLines,
@@ -824,21 +829,24 @@ export class InvoiceService {
             journal: "sales",
             reference: `${invoice.type === "invoice" ? "VTE" : "AVO"}-${invoice.reference}`,
             description: `${invoice.type === "invoice" ? "Vente" : "Avoir"} - ${invoice.reference} - ${client.name}`,
-            lines: [
-              ...(invoice.type === "invoice"
+            lines: (() => {
+              const otherTaxes = Math.max(0, Math.round(total_ttc - (subtotal_ht + vat_amount + aib_amount)));
+              return invoice.type === "invoice"
                 ? [
-                    { account_code: "411", debit: total_ttc + aib_amount, credit: 0, third_party: client.id, description: "Créance client" },
+                    { account_code: "411", debit: total_ttc, credit: 0, third_party: client.id, description: "Créance client" },
                     { account_code: processedLines[0]?.accounting_account || "706", debit: 0, credit: subtotal_ht, description: "Chiffre d'affaires" },
                     ...(vat_amount > 0 ? [{ account_code: "4431", debit: 0, credit: vat_amount, description: "TVA facturée sur ventes" }] : []),
                     ...(aib_amount > 0 ? [{ account_code: "4471", debit: 0, credit: aib_amount, description: "AIB collecté à reverser" }] : []),
+                    ...(otherTaxes > 0 ? [{ account_code: "446", debit: 0, credit: otherTaxes, description: "Autres taxes sur le chiffre d'affaires" }] : []),
                   ]
                 : [
-                    { account_code: "411", debit: 0, credit: total_ttc + aib_amount, third_party: client.id, description: "Avoir client" },
+                    { account_code: "411", debit: 0, credit: total_ttc, third_party: client.id, description: "Avoir client" },
                     { account_code: processedLines[0]?.accounting_account || "706", debit: subtotal_ht, credit: 0, description: "Réduction CA" },
                     ...(vat_amount > 0 ? [{ account_code: "4431", debit: vat_amount, credit: 0, description: "Régularisation TVA" }] : []),
                     ...(aib_amount > 0 ? [{ account_code: "4471", debit: aib_amount, credit: 0, description: "Régularisation AIB" }] : []),
-                  ]),
-            ],
+                    ...(otherTaxes > 0 ? [{ account_code: "446", debit: otherTaxes, credit: 0, description: "Régularisation autres taxes" }] : []),
+                  ];
+            })(),
             auto_validate: false,
           },
           tx
@@ -1085,7 +1093,7 @@ export class InvoiceService {
       quoteHasFractionalHt ? "tax_inclusive" : "tax_exclusive"
     );
 
-    const converted = await prisma.$transaction(async (tx) => {
+    const convertedTx = await prisma.$transaction(async (tx) => {
       const reference = await nextFormattedReference(tx, ctx.companyId, "FAC", issueDate);
 
       const newInv = await tx.invoice.create({
@@ -1144,7 +1152,7 @@ export class InvoiceService {
         data: { status: "sent" },
       });
 
-      await enqueueWebhookEvent(tx, {
+      const enqueued = await enqueueWebhookEvent(tx, {
         companyId: ctx.companyId,
         environment: ctx.environment,
         event: "invoice.converted",
@@ -1158,8 +1166,11 @@ export class InvoiceService {
         },
       });
 
-      return newInv;
+      return { newInv, enqueued };
     });
+
+    const converted = convertedTx.newInv;
+    triggerWebhookDispatchAfterCommit(convertedTx.enqueued);
 
     await logAction({
       company_id: ctx.companyId,
@@ -1278,7 +1289,7 @@ export class InvoiceService {
       );
     }
 
-    const payment = await prisma.$transaction(async (tx) => {
+    const paymentTx = await prisma.$transaction(async (tx) => {
       if (input.external_ref) {
         const dup = await tx.invoicePayment.findUnique({
           where: {
@@ -1331,7 +1342,7 @@ export class InvoiceService {
         });
       }
 
-      await enqueueWebhookEvent(tx, {
+      const enqueued = await enqueueWebhookEvent(tx, {
         companyId: ctx.companyId,
         environment: ctx.environment,
         event: "invoice.paid",
@@ -1346,8 +1357,11 @@ export class InvoiceService {
         },
       });
 
-      return createdPayment;
+      return { createdPayment, enqueued };
     });
+
+    const payment = paymentTx.createdPayment;
+    triggerWebhookDispatchAfterCommit(paymentTx.enqueued);
 
     await logAction({
       company_id: ctx.companyId,

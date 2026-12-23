@@ -259,7 +259,7 @@ export function ApiKeysManager({
               href="/developers"
               target="_blank"
               rel="noopener noreferrer"
-              className="min-h-[36px] px-3 inline-flex items-center gap-1.5 rounded border border-border bg-background text-xs font-semibold text-ink hover:bg-background-secondary transition-colors"
+              className="min-h-[44px] px-3 inline-flex items-center gap-1.5 rounded border border-border bg-background text-xs font-semibold text-ink hover:bg-background-secondary transition-colors"
             >
               <span>Guide API &amp; exemples</span>
               <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
@@ -268,7 +268,7 @@ export function ApiKeysManager({
               href="/api/v1/openapi.json?download=1"
               download="ceilow-api-v1-openapi.json"
               title="Telecharge le plan complet des routes API a importer en 1 clic dans Postman ou Insomnia"
-              className="min-h-[36px] px-3 inline-flex items-center gap-1.5 rounded border border-border bg-background text-xs font-medium text-muted hover:text-ink transition-colors"
+              className="min-h-[44px] px-3 inline-flex items-center gap-1.5 rounded border border-border bg-background text-xs font-medium text-muted hover:text-ink transition-colors"
             >
               <span>Importer dans Postman (OpenAPI)</span>
               <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />

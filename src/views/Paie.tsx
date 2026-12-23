@@ -26,6 +26,9 @@ import { DownloadPayslipButton } from "@/components/payroll/DownloadPayslipButto
 import { EditPayslipModal } from "@/components/payroll/EditPayslipModal";
 import { PermissionGate } from "@/components/PermissionGate";
 import { usePermissions } from "@/hooks/usePermissions";
+import { usePlanCapabilities } from "@/hooks/usePlanCapabilities";
+import { PlanGateBanner } from "@/components/features/billing/PlanGateBanner";
+import { PlanLockedScreen } from "@/components/features/billing/PlanLockedScreen";
 import { DataTablePagination } from "@/components/ui/data-table-pagination";
 import { UserAvatar } from "@/components/ui/user-avatar";
 
@@ -40,6 +43,8 @@ export const Paie = () => {
   const searchParams = useSearchParams();
   const queryClient = useQueryClient();
   const { canRead } = usePermissions();
+  const { isLockedModule, isReadOnlyModule, canWriteModule } = usePlanCapabilities();
+  const canWritePayroll = canWriteModule("payroll");
 
   const accessibleTabs = allTabs.filter((t) => canRead(t.module as any));
   const requestedTab = searchParams.get("tab") || "bulletins";
@@ -56,7 +61,40 @@ export const Paie = () => {
   const [isEmployeeModalOpen, setIsEmployeeModalOpen] = useState(false);
   const [selectedEmployee, setSelectedEmployee] = useState<any>(null);
   const [isGenerating, setIsGenerating] = useState(false);
+  const [exportingType, setExportingType] = useState<"cnss" | "ipts" | null>(null);
   const [editPayslipId, setEditPayslipId] = useState<string | null>(null);
+
+  const handleExportPayroll = async (type: "cnss" | "ipts") => {
+    if (exportingType) return;
+    setExportingType(type);
+    try {
+      const url = `/api/payroll/exports?month=${selectedPeriod.month}&year=${selectedPeriod.year}&type=${type}&format=xlsx`;
+      const res = await fetch(url, { credentials: "include" });
+      if (!res.ok) {
+        const json = await res.json().catch(() => null);
+        throw new Error(json?.error || "Export impossible sur cette période.");
+      }
+      const blob = await res.blob();
+      const dlUrl = URL.createObjectURL(blob);
+      const periodSlug = `${selectedPeriod.year}-${String(selectedPeriod.month).padStart(2, "0")}`;
+      const a = document.createElement("a");
+      a.href = dlUrl;
+      a.download = `declaration-${type}-${periodSlug}.xlsx`;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      setTimeout(() => URL.revokeObjectURL(dlUrl), 100);
+      toast.success(
+        type === "cnss"
+          ? "État déclaratif CNSS (.xlsx) téléchargé."
+          : "État mensuel IPTS / VPS (.xlsx) téléchargé."
+      );
+    } catch (err: any) {
+      toast.error(err?.message || "Erreur lors de l'export paie.");
+    } finally {
+      setExportingType(null);
+    }
+  };
 
   // Filtres et pagination pour la Data Table des Salariés
   const [employeeSearch, setEmployeeSearch] = useState("");
@@ -237,8 +275,13 @@ export const Paie = () => {
     return filteredEmployees.slice(start, start + employeePageSize);
   }, [filteredEmployees, employeePage, employeePageSize]);
 
+  if (isLockedModule("payroll")) {
+    return <PlanLockedScreen module="payroll" />;
+  }
+
   return (
     <div className="flex flex-col w-full space-y-6">
+      {isReadOnlyModule("payroll") && <PlanGateBanner module="payroll" />}
       {/* ========================================================================= */}
       {/* 1. EN-TÊTE DE PAGE (DESIGN STRICT CONFORME À LA MAQUETTE HTML)            */}
       {/* ========================================================================= */}
@@ -252,7 +295,7 @@ export const Paie = () => {
           </p>
         </div>
 
-        <div className="flex items-center gap-3">
+        <div className="flex flex-wrap items-center gap-2 sm:gap-3">
           {tab === "bulletins" ? (
             <>
               {/* Sélecteur de période de paie */}
@@ -265,7 +308,7 @@ export const Paie = () => {
                     setSelectedPeriod({ month: m, year: y });
                     setBulletinPage(1);
                   }}
-                  className="h-9 pl-3.5 pr-9 bg-background border border-border rounded text-xs font-medium text-ink focus:outline-none focus:border-ink appearance-none cursor-pointer outline-none transition-colors"
+                  className="min-h-[44px] pl-3.5 pr-9 bg-background border border-border rounded text-xs font-medium text-ink focus:outline-none focus:border-ink appearance-none cursor-pointer outline-none transition-colors"
                 >
                   {periodOptions.map((opt) => (
                     <option key={opt.value} value={opt.value}>
@@ -276,13 +319,43 @@ export const Paie = () => {
                 <ChevronDown className="pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2 w-4 h-4 text-muted" />
               </div>
 
+              <button
+                type="button"
+                disabled={exportingType !== null || payslips.length === 0}
+                onClick={() => void handleExportPayroll("cnss")}
+                className="min-h-[44px] px-3.5 bg-background border border-border hover:bg-background-secondary text-ink font-semibold text-xs rounded flex items-center gap-1.5 transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+                title="Télécharger l'état CNSS de la période"
+              >
+                {exportingType === "cnss" ? (
+                  <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />
+                ) : (
+                  <Download className="w-3.5 h-3.5 text-muted" aria-hidden="true" />
+                )}
+                <span>Export CNSS</span>
+              </button>
+
+              <button
+                type="button"
+                disabled={exportingType !== null || payslips.length === 0}
+                onClick={() => void handleExportPayroll("ipts")}
+                className="min-h-[44px] px-3.5 bg-background border border-border hover:bg-background-secondary text-ink font-semibold text-xs rounded flex items-center gap-1.5 transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+                title="Télécharger l'état IPTS et VPS de la période"
+              >
+                {exportingType === "ipts" ? (
+                  <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />
+                ) : (
+                  <Download className="w-3.5 h-3.5 text-muted" aria-hidden="true" />
+                )}
+                <span>Export IPTS / VPS</span>
+              </button>
+
               {/* Bouton CTA Principal : Générer les bulletins */}
               <PermissionGate module="payroll" level="write">
                 <button
                   type="button"
                   onClick={handleGenerate}
-                  disabled={isGenerating || activeEmployeesCount === 0}
-                  className="h-9 px-4 bg-primary hover:bg-primary-hover active:scale-[0.99] text-ink font-semibold text-xs rounded border border-ink/20 flex items-center gap-2 transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+                  disabled={isGenerating || activeEmployeesCount === 0 || !canWritePayroll}
+                  className="min-h-[44px] px-4 bg-primary hover:bg-primary-hover active:scale-[0.99] text-ink font-semibold text-xs rounded border border-ink/20 flex items-center gap-2 transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
                 >
                   {isGenerating ? (
                     <Loader2 className="w-4 h-4 animate-spin text-ink" />
@@ -300,11 +373,12 @@ export const Paie = () => {
             <PermissionGate module="employees" level="write">
               <button
                 type="button"
+                disabled={!canWritePayroll}
                 onClick={() => {
                   setSelectedEmployee(null);
                   setIsEmployeeModalOpen(true);
                 }}
-                className="h-9 px-4 bg-primary hover:bg-primary-hover active:scale-[0.99] text-ink font-semibold text-xs rounded border border-ink/20 flex items-center gap-2 transition-colors cursor-pointer"
+                className="h-9 px-4 bg-primary hover:bg-primary-hover active:scale-[0.99] text-ink font-semibold text-xs rounded border border-ink/20 flex items-center gap-2 transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
               >
                 <Plus className="w-4 h-4 text-ink stroke-[2.5]" />
                 <span>Nouveau salarié</span>

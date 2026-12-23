@@ -6,7 +6,14 @@ import { toast } from "sonner";
 import { cn } from "@/lib/utils";
 
 type LangKey = "curl" | "node" | "python" | "php";
-type ScenarioKey = "invoice" | "payment" | "credit_note" | "accounting" | "response";
+type ScenarioKey =
+  | "invoice"
+  | "ticket_share"
+  | "payment"
+  | "credit_note"
+  | "mecef_usage"
+  | "accounting"
+  | "response";
 
 interface ScenarioCode {
   label: string;
@@ -130,8 +137,79 @@ print(data["mecef"]["dgi_code"], data["qrcode_url"])`,
     ]);`,
     },
   },
+  ticket_share: {
+    label: "2. Ticket, QR & Partage",
+    subtitle:
+      "Recupere le PDF 80 mm / 58 mm ou A4, la chaine QR brute ESC/POS pour imprimante thermique, un lien public temporaire (7 j) ou envoie le PDF par e-mail.",
+    snippets: {
+      curl: `# A) Chaine QR brute pour imprimante thermique ESC/POS
+curl -H "Authorization: Bearer clw_test_VOTRE_CLE" \\
+  "https://ceilow.com/api/v1/invoices/INV_ID/qrcode?format=raw"
+
+# B) Telecharger le ticket 80 mm (ou ticket58 / a4)
+curl -H "Authorization: Bearer clw_test_VOTRE_CLE" \\
+  -o ticket.pdf "https://ceilow.com/api/v1/invoices/INV_ID/pdf?format=ticket"
+
+# C) Generer un lien web public temporaire (7 jours par defaut, revocable)
+curl -X POST https://ceilow.com/api/v1/invoices/INV_ID/public-link \\
+  -H "Authorization: Bearer clw_test_VOTRE_CLE" \\
+  -H "Content-Type: application/json" \\
+  -d '{ "format": "ticket", "expires_in_minutes": 10080 }'
+
+# D) Envoyer la facture PDF par e-mail au client
+curl -X POST https://ceilow.com/api/v1/invoices/INV_ID/send-email \\
+  -H "Authorization: Bearer clw_test_VOTRE_CLE" \\
+  -H "Content-Type: application/json" \\
+  -d '{ "format": "a4", "subject": "Votre facture certifiee" }'`,
+      node: `// 1. Chaine QR brute pour imprimante thermique (text/plain)
+const qrRaw = await fetch(
+  "https://ceilow.com/api/v1/invoices/INV_ID/qrcode?format=raw",
+  { headers: { Authorization: \`Bearer \${process.env.CEILOW_API_KEY}\` } }
+).then((r) => r.text());
+
+// 2. Creer un lien client public temporaire (sans login requis)
+const linkRes = await fetch(
+  "https://ceilow.com/api/v1/invoices/INV_ID/public-link",
+  {
+    method: "POST",
+    headers: {
+      Authorization: \`Bearer \${process.env.CEILOW_API_KEY}\`,
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify({ format: "ticket58", expires_in_minutes: 10080 }),
+  }
+).then((r) => r.json());
+// -> linkRes.data.url et linkRes.data.pdf_url`,
+      python: `# 1. Chaine QR brute ESC/POS
+qr_raw = requests.get(
+    "https://ceilow.com/api/v1/invoices/INV_ID/qrcode",
+    params={"format": "raw"},
+    headers={"Authorization": f"Bearer {os.environ['CEILOW_API_KEY']}"},
+    timeout=15,
+).text
+
+# 2. Envoi direct de la facture PDF par e-mail
+mail_resp = requests.post(
+    "https://ceilow.com/api/v1/invoices/INV_ID/send-email",
+    headers={"Authorization": f"Bearer {os.environ['CEILOW_API_KEY']}"},
+    json={"format": "ticket", "to": "client@exemple.bj"},
+    timeout=20,
+).json()`,
+      php: `// 1. Chaine QR brute pour caisse thermique
+$qrRaw = Http::withToken(config('services.ceilow.key'))
+    ->get('https://ceilow.com/api/v1/invoices/INV_ID/qrcode', ['format' => 'raw'])
+    ->body();
+
+// 2. Lien web temporaire partageable par SMS ou WhatsApp
+$link = Http::withToken(config('services.ceilow.key'))
+    ->post('https://ceilow.com/api/v1/invoices/INV_ID/public-link', [
+        'format' => 'ticket',
+        'expires_in_minutes' => 10080,
+    ])->json('data.url');`,
+    },
+  },
   payment: {
-    label: "2. Paiement MoMo / Cash",
+    label: "3. Paiement MoMo / Cash",
     subtitle:
       "Enregistre un encaissement partiel ou total en FCFA (montant entier). Met a jour le solde client et genere l'ecriture de tresorerie SYSCOHADA.",
     snippets: {
@@ -188,7 +266,7 @@ print(data["mecef"]["dgi_code"], data["qrcode_url"])`,
     },
   },
   credit_note: {
-    label: "3. Avoir (Annulation)",
+    label: "4. Avoir (Annulation)",
     subtitle:
       "Au Benin, une facture certifiee ne peut jamais etre supprimee ni modifiee. Pour annuler ou rembourser, emettez une facture d'avoir liee a la facture d'origine.",
     snippets: {
@@ -267,8 +345,58 @@ print(data["mecef"]["dgi_code"], data["qrcode_url"])`,
     ]);`,
     },
   },
+  mecef_usage: {
+    label: "5. Jeton e-MECeF & Quota",
+    subtitle:
+      "Configure ou renouvelle par API le jeton SyGMEF d'un etablissement (avec verification stricte d'IFU) et consulte le quota mensuel de la filiale.",
+    snippets: {
+      curl: `# 1. Mettre a jour le jeton e-MECeF de l'etablissement (scope company:mecef_write)
+curl -X PUT https://ceilow.com/api/v1/company/mecef \\
+  -H "Authorization: Bearer clw_live_VOTRE_CLE" \\
+  -H "Content-Type: application/json" \\
+  -d '{ "token": "VOTRE_JETON_SYGMEF_DGI", "mode": "production" }'
+
+# 2. Consulter la consommation mensuelle et le statut de facturation
+curl -H "Authorization: Bearer clw_live_VOTRE_CLE" \\
+  https://ceilow.com/api/v1/usage`,
+      node: `// 1. Enregistrer le jeton SyGMEF de la filiale (verifie que l'IFU correspond)
+const mecefRes = await fetch("https://ceilow.com/api/v1/company/mecef", {
+  method: "PUT",
+  headers: {
+    Authorization: \`Bearer \${process.env.CEILOW_API_KEY}\`,
+    "Content-Type": "application/json",
+  },
+  body: JSON.stringify({
+    token: process.env.DGI_SYGMEF_TOKEN,
+    mode: "production",
+  }),
+}).then((r) => r.json());
+
+// 2. Lire le quota et le surplus estime du mois
+const usage = await fetch("https://ceilow.com/api/v1/usage", {
+  headers: { Authorization: \`Bearer \${process.env.CEILOW_API_KEY}\` },
+}).then((r) => r.json());`,
+      python: `# Enregistrer un jeton SyGMEF + verifier la concordance IFU
+res = requests.put(
+    "https://ceilow.com/api/v1/company/mecef",
+    headers={"Authorization": f"Bearer {os.environ['CEILOW_API_KEY']}"},
+    json={"token": os.environ["DGI_SYGMEF_TOKEN"], "mode": "production"},
+    timeout=20,
+).json()
+
+# Suivre la consommation du mois en cours
+usage = requests.get(
+    "https://ceilow.com/api/v1/usage",
+    headers={"Authorization": f"Bearer {os.environ['CEILOW_API_KEY']}"},
+    timeout=15,
+).json()`,
+      php: `$usage = Http::withToken(config('services.ceilow.key'))
+    ->get('https://ceilow.com/api/v1/usage')
+    ->json('data');`,
+    },
+  },
   accounting: {
-    label: "4. Ecriture SYSCOHADA",
+    label: "6. Ecriture SYSCOHADA",
     subtitle:
       "Pour envoyer manuellement une charge ou operation diverse depuis votre ERP. Regle d'or : total des debits strictement egal au total des credits.",
     snippets: {
@@ -341,7 +469,7 @@ print(data["mecef"]["dgi_code"], data["qrcode_url"])`,
     },
   },
   response: {
-    label: "5. Reponse JSON type",
+    label: "7. Reponse JSON & En-tetes",
     subtitle:
       "Toutes les reponses suivent toujours la meme enveloppe { success, data, error, request_id }. Voici ce que retourne une facture certifiee DGI.",
     snippets: {
@@ -444,7 +572,7 @@ function CopyButton({ text, label = "Copier" }: { text: string; label?: string }
     <button
       type="button"
       onClick={handleCopy}
-      className="min-h-[34px] px-2.5 inline-flex items-center gap-1.5 rounded border border-border bg-background text-xs font-medium text-ink hover:bg-background-secondary transition-colors cursor-pointer"
+      className="min-h-[44px] px-3 inline-flex items-center gap-1.5 rounded border border-border bg-background text-xs font-medium text-ink hover:bg-background-secondary transition-colors cursor-pointer"
     >
       {copied ? (
         <Check className="h-3.5 w-3.5 text-ink" aria-hidden="true" />
@@ -487,7 +615,7 @@ export function ScenarioCodeExplorer() {
             type="button"
             onClick={() => setScenario(key)}
             className={cn(
-              "min-h-[40px] px-3 rounded text-xs font-semibold transition-colors cursor-pointer",
+              "min-h-[44px] px-3 rounded text-xs font-semibold transition-colors cursor-pointer",
               scenario === key
                 ? "bg-primary text-ink"
                 : "bg-background text-muted hover:text-ink border border-border"
@@ -510,7 +638,7 @@ export function ScenarioCodeExplorer() {
               type="button"
               onClick={() => setLang(item.key)}
               className={cn(
-                "min-h-[34px] px-2.5 rounded text-xs font-medium transition-colors cursor-pointer",
+                "min-h-[44px] px-3 rounded text-xs font-medium transition-colors cursor-pointer",
                 lang === item.key
                   ? "bg-primary/20 text-ink font-semibold"
                   : "text-muted hover:text-ink"
@@ -624,7 +752,7 @@ export function OpenApiExplorer({ items }: { items: OpenApiPathItem[] }) {
             type="button"
             onClick={() => setSelectedTag("ALL")}
             className={cn(
-              "min-h-[36px] px-3 rounded text-xs font-medium transition-colors cursor-pointer",
+              "min-h-[44px] px-3 rounded text-xs font-medium transition-colors cursor-pointer",
               selectedTag === "ALL"
                 ? "bg-primary text-ink font-semibold"
                 : "border border-border bg-background text-muted hover:text-ink"
@@ -638,7 +766,7 @@ export function OpenApiExplorer({ items }: { items: OpenApiPathItem[] }) {
               type="button"
               onClick={() => setSelectedTag(tag)}
               className={cn(
-                "min-h-[36px] px-3 rounded text-xs font-medium transition-colors cursor-pointer",
+                "min-h-[44px] px-3 rounded text-xs font-medium transition-colors cursor-pointer",
                 selectedTag === tag
                   ? "bg-primary text-ink font-semibold"
                   : "border border-border bg-background text-muted hover:text-ink"

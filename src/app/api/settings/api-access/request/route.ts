@@ -1,3 +1,4 @@
+import { after } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { requireSettingsOwnerOrAdmin } from "@/lib/require-settings-admin";
 import {
@@ -10,6 +11,7 @@ import { ApiAccessRequestCreateSchema } from "@/lib/validators/api-access";
 import { getOrCreateApiSubscription } from "@/lib/services/api-access.service";
 import { sendApiAccessRequestAdminEmail } from "@/lib/email";
 import { logAction } from "@/lib/audit";
+import { logger } from "@/lib/observability/logger";
 
 /**
  * POST /api/settings/api-access/request
@@ -95,17 +97,39 @@ export async function POST(req: Request) {
       },
     });
 
-    void sendApiAccessRequestAdminEmail({
-      companyName: company.name,
-      companyIfu: company.ifu,
-      requesterName: user.name,
-      requesterEmail: user.email,
-      useCase: createdRequest.use_case,
-      estimatedVolume: createdRequest.estimated_monthly_volume,
-      preferredMode: createdRequest.preferred_billing_mode,
-      preferredFrequency: createdRequest.preferred_frequency,
-      notes: createdRequest.notes,
-    }).catch(() => {});
+    const notifyAdmin = async () => {
+      try {
+        const emailRes = await sendApiAccessRequestAdminEmail({
+          companyName: company.name,
+          companyIfu: company.ifu,
+          requesterName: user.name,
+          requesterEmail: user.email,
+          useCase: createdRequest.use_case,
+          estimatedVolume: createdRequest.estimated_monthly_volume,
+          preferredMode: createdRequest.preferred_billing_mode,
+          preferredFrequency: createdRequest.preferred_frequency,
+          notes: createdRequest.notes,
+        });
+        if (!emailRes.ok) {
+          logger.error("admin_alert.api_access_request_failed", {
+            company_id: companyId,
+            request_id: createdRequest.id,
+            reason: emailRes.error,
+          });
+        }
+      } catch (err) {
+        logger.error("admin_alert.api_access_request_exception", {
+          company_id: companyId,
+          request_id: createdRequest.id,
+          reason: err instanceof Error ? err.message : String(err),
+        });
+      }
+    };
+    try {
+      after(notifyAdmin);
+    } catch {
+      void notifyAdmin();
+    }
 
     return successJson(
       { request: createdRequest },

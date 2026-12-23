@@ -3,6 +3,7 @@ import { successJson, errorResponse, handlePrismaError } from "@/lib/api-respons
 import { prisma } from "@/lib/prisma";
 import { logAction } from "@/lib/audit";
 import { processOCR } from "@/lib/ocr";
+import { assertPlanQuotaAvailable } from "@/lib/services/plan-entitlements.service";
 import { after } from "next/server";
 
 export const dynamic = "force-dynamic";
@@ -32,10 +33,17 @@ export async function POST(
       return errorResponse("Document introuvable", 404);
     }
 
+    const ocrQuotaCheck = await assertPlanQuotaAvailable(
+      user.company_id,
+      "ocr_scans_per_month",
+      { userId: user.id, userRole: user.role, module: "documents" }
+    );
+    if (!ocrQuotaCheck.ok) return ocrQuotaCheck.response;
+
     // Mise à jour de l'état en 'processing'
     const updated = await prisma.document.update({
       where: { id },
-      data: { status: "processing" },
+      data: { status: "processing", ocr_triggered_at: new Date() },
     });
 
     // Déclenchement OCR asynchrone

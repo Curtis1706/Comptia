@@ -44,9 +44,11 @@ export function MecefDiagnostic({ canManage = true }: MecefDiagnosticProps) {
   const [testResult, setTestResult] = useState<any>(null);
 
   const [tokenInput, setTokenInput] = useState("");
-  const [modeInput, setModeInput] = useState<"sandbox" | "production">("sandbox");
+  const [modeInput, setModeInput] = useState<"sandbox" | "production">("production");
   const [currentPassword, setCurrentPassword] = useState("");
   const [showConfigForm, setShowConfigForm] = useState(false);
+  const [saveError, setSaveError] = useState<string | null>(null);
+  const [saveRemediation, setSaveRemediation] = useState<string[]>([]);
 
   const { data: settingsRes, isLoading: loadingSettings } = useQuery<any>({
     queryKey: ["settings-mecef"],
@@ -70,6 +72,8 @@ export function MecefDiagnostic({ canManage = true }: MecefDiagnosticProps) {
     }
 
     setSaving(true);
+    setSaveError(null);
+    setSaveRemediation([]);
     try {
       const resp = await fetch("/api/settings/mecef", {
         method: "PUT",
@@ -83,14 +87,25 @@ export function MecefDiagnostic({ canManage = true }: MecefDiagnosticProps) {
       });
       const result = await resp.json();
       if (resp.ok && result.success) {
-        toast.success("Jeton e-MECeF chiffre et enregistre avec succes.");
+        toast.success(
+          result.message || "Jeton e-MECeF verifie, chiffre et enregistre avec succes."
+        );
         setTokenInput("");
         setCurrentPassword("");
+        setSaveError(null);
+        setSaveRemediation([]);
         setShowConfigForm(false);
         queryClient.invalidateQueries({ queryKey: ["settings-mecef"] });
         queryClient.invalidateQueries({ queryKey: ["mecef-diagnostic"] });
       } else {
-        toast.error(result.error || "Impossible d'enregistrer le jeton e-MECeF.");
+        const msg = result.error || "Impossible d'enregistrer le jeton e-MECeF.";
+        setSaveError(msg);
+        setSaveRemediation(
+          Array.isArray(result.details?.remediation_steps)
+            ? result.details.remediation_steps
+            : []
+        );
+        toast.error(msg);
       }
     } catch {
       toast.error("Erreur reseau lors de l'enregistrement du jeton.");
@@ -160,9 +175,10 @@ export function MecefDiagnostic({ canManage = true }: MecefDiagnosticProps) {
     );
   }
 
-  const effectiveMode = settings?.mode_override || diag?.mode || "sandbox";
-  const effectiveNim = settings?.nim || diag?.nim || "Non synchronise";
   const isConfigured = Boolean(settings?.configured);
+  const effectiveMode =
+    settings?.mode_override || (isConfigured ? diag?.mode : "production") || "production";
+  const effectiveNim = settings?.nim || diag?.nim || "Non synchronise";
 
   return (
     <div className="space-y-6 font-sans tabular-nums">
@@ -182,7 +198,24 @@ export function MecefDiagnostic({ canManage = true }: MecefDiagnosticProps) {
             <Button
               type="button"
               variant="outline"
-              onClick={() => setShowConfigForm((v) => !v)}
+              onClick={() => {
+                setShowConfigForm((v) => {
+                  const next = !v;
+                  if (next) {
+                    setSaveError(null);
+                    setSaveRemediation([]);
+                    if (
+                      settings?.mode_override === "sandbox" ||
+                      settings?.mode_override === "production"
+                    ) {
+                      setModeInput(settings.mode_override);
+                    } else {
+                      setModeInput("production");
+                    }
+                  }
+                  return next;
+                });
+              }}
               className="min-h-[44px] border-border text-ink hover:bg-background-secondary text-xs font-semibold"
             >
               <KeyRound className="mr-2 h-4 w-4" aria-hidden="true" />
@@ -268,11 +301,24 @@ export function MecefDiagnostic({ canManage = true }: MecefDiagnosticProps) {
                 onChange={(e) => setModeInput(e.target.value as "sandbox" | "production")}
                 className="w-full min-h-[44px] px-3 bg-background border border-border rounded text-xs text-ink focus:outline-none focus:ring-2 focus:ring-primary"
               >
-                <option value="sandbox">Bac a sable DGI (developper.impots.bj)</option>
                 <option value="production">Production DGI (sygmef.impots.bj)</option>
+                <option value="sandbox">Bac a sable DGI (developper.impots.bj)</option>
               </select>
             </div>
           </div>
+
+          {saveError && (
+            <div className="rounded border border-error/30 bg-error/10 p-3.5 text-xs text-ink space-y-2">
+              <p className="font-semibold text-error-deep">{saveError}</p>
+              {saveRemediation.length > 0 && (
+                <ul className="list-disc pl-4 space-y-1 text-ink">
+                  {saveRemediation.map((step, idx) => (
+                    <li key={idx}>{step}</li>
+                  ))}
+                </ul>
+              )}
+            </div>
+          )}
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 items-end">
             <div className="space-y-1.5">

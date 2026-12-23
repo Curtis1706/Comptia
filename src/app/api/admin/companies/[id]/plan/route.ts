@@ -6,11 +6,11 @@ import { runAdminMutation } from "@/lib/admin/audit";
 import { PlanOverrideSchema } from "@/lib/admin/company-validators";
 import { AdminAuditAction, SubscriptionPlan, BillingFrequency } from "@prisma/client";
 
-const DEFAULT_PLAN_PRICES: Record<SubscriptionPlan, number> = {
-  gratuit: 0,
-  pro: 15000,
-  entreprise: 35000,
-  cabinet: 75000,
+const DEFAULT_PLAN_PRICES: Record<SubscriptionPlan, { monthly: number; yearly: number }> = {
+  gratuit: { monthly: 0, yearly: 0 },
+  pro: { monthly: 15000, yearly: 150000 },
+  entreprise: { monthly: 45000, yearly: 450000 },
+  cabinet: { monthly: 45000, yearly: 450000 },
 };
 
 /**
@@ -60,7 +60,11 @@ export const POST = withAdmin(
     }
 
     const isCustom = customAmountXof !== undefined;
-    const finalAmount = isCustom ? customAmountXof : DEFAULT_PLAN_PRICES[plan];
+    const finalAmount = isCustom
+      ? customAmountXof
+      : billingFrequency === "yearly"
+      ? DEFAULT_PLAN_PRICES[plan].yearly
+      : DEFAULT_PLAN_PRICES[plan].monthly;
     const now = new Date();
     const periodEnd = new Date(now);
     if (billingFrequency === "yearly") {

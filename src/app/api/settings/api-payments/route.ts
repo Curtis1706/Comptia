@@ -1,4 +1,5 @@
 import crypto from "node:crypto";
+import { after } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { requireSettingsOwnerOrAdmin } from "@/lib/require-settings-admin";
 import {
@@ -16,6 +17,7 @@ import {
 import { storage } from "@/lib/storage";
 import { logAction } from "@/lib/audit";
 import { sendApiPaymentProofAdminEmail } from "@/lib/email";
+import { logger } from "@/lib/observability/logger";
 
 const MAX_PROOF_BYTES = 5 * 1024 * 1024; // 5 Mo
 const ALLOWED_MIME_EXT: Record<string, string> = {
@@ -290,14 +292,42 @@ export async function POST(req: Request) {
     });
 
     if (company) {
-      void sendApiPaymentProofAdminEmail({
-        companyName: company.name,
-        companyIfu: company.ifu,
-        billingFrequency: created.billing_frequency,
-        expectedAmountXof: Math.round(Number(created.expected_amount_xof)),
-        paymentMethod: created.payment_method,
-        transactionRef: created.transaction_ref,
-      }).catch(() => {});
+      const profileLabel = targetProfile
+        ? targetProfile.branch_name
+          ? `${targetProfile.name} (${targetProfile.branch_name})`
+          : targetProfile.name
+        : null;
+      const notifyAdmin = async () => {
+        try {
+          const emailRes = await sendApiPaymentProofAdminEmail({
+            companyName: company.name,
+            companyIfu: company.ifu,
+            profileLabel,
+            billingFrequency: created.billing_frequency,
+            expectedAmountXof: Math.round(Number(created.expected_amount_xof)),
+            paymentMethod: created.payment_method,
+            transactionRef: created.transaction_ref,
+          });
+          if (!emailRes.ok) {
+            logger.error("admin_alert.api_payment_proof_failed", {
+              company_id: companyId,
+              proof_id: created.id,
+              reason: emailRes.error,
+            });
+          }
+        } catch (err) {
+          logger.error("admin_alert.api_payment_proof_exception", {
+            company_id: companyId,
+            proof_id: created.id,
+            reason: err instanceof Error ? err.message : String(err),
+          });
+        }
+      };
+      try {
+        after(notifyAdmin);
+      } catch {
+        void notifyAdmin();
+      }
     }
 
     return successJson(

@@ -6,6 +6,7 @@ import { MecefStateMachineService } from "@/lib/services/mecef-state-machine.ser
 import { WebhookOutboxService } from "@/lib/services/webhook-outbox.service";
 import { purgeInactiveSandboxes } from "@/lib/services/sandbox-provisioner.service";
 import { processApiBillingCron } from "@/lib/services/api-billing-cron.service";
+import { processSaasBillingCron } from "@/lib/services/saas-billing-cron.service";
 
 export const maxDuration = 60;
 
@@ -35,6 +36,7 @@ export async function GET(req: Request) {
       mecefStats,
       webhookStats,
       apiBillingStats,
+      saasBillingStats,
       delIdempotency,
       delAuthCodes,
       delApiLogs,
@@ -44,6 +46,7 @@ export async function GET(req: Request) {
       MecefStateMachineService.reconcilePendingInvoices(20),
       WebhookOutboxService.processPendingDeliveries(30),
       processApiBillingCron(now),
+      processSaasBillingCron(now),
       prisma.idempotencyRecord.deleteMany({
         where: { expires_at: { lt: now } },
       }),
@@ -65,6 +68,7 @@ export async function GET(req: Request) {
       mecef: mecefStats,
       webhooks: webhookStats,
       api_billing: apiBillingStats,
+      saas_billing: saasBillingStats,
       purged_idempotency: delIdempotency.count,
       purged_auth_codes: delAuthCodes.count,
       purged_api_logs: delApiLogs.count,
@@ -78,6 +82,7 @@ export async function GET(req: Request) {
         mecef: mecefStats,
         webhooks: webhookStats,
         api_billing: apiBillingStats,
+        saas_billing: saasBillingStats,
         purges: {
           idempotency_records: delIdempotency.count,
           partner_auth_codes: delAuthCodes.count,

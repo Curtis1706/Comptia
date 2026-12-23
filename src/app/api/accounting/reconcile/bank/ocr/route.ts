@@ -1,6 +1,11 @@
 import { requirePermission } from "@/lib/require-permission";
 import { successJson, errorResponse } from "@/lib/api-response";
 import { analyzeBankDocumentText } from "@/lib/bank-ocr-parser";
+import { logAction } from "@/lib/audit";
+import {
+  assertPlanModuleWriteAllowed,
+  assertPlanQuotaAvailable,
+} from "@/lib/services/plan-entitlements.service";
 import Tesseract from "tesseract.js";
 import os from "os";
 
@@ -20,8 +25,23 @@ export async function POST(req: Request) {
   // Permission 'read' sur bank_reconciliation suffit pour analyser un document en aperçu
   const permCheck = await requirePermission(req, "bank_reconciliation", "read");
   if (!permCheck.ok) return permCheck.response;
+  const { user } = permCheck;
 
   try {
+    const modCheck = await assertPlanModuleWriteAllowed(
+      user.company_id,
+      "bank_reconciliation",
+      { userId: user.id, userRole: user.role }
+    );
+    if (!modCheck.ok) return modCheck.response;
+
+    const ocrQuotaCheck = await assertPlanQuotaAvailable(
+      user.company_id,
+      "ocr_scans_per_month",
+      { userId: user.id, userRole: user.role, module: "bank_reconciliation" }
+    );
+    if (!ocrQuotaCheck.ok) return ocrQuotaCheck.response;
+
     const formData = await req.formData();
     const file = formData.get("file") as File | null;
 
@@ -120,6 +140,15 @@ export async function POST(req: Request) {
     }
 
     const analysis = analyzeBankDocumentText(extractedText);
+
+    await logAction({
+      company_id: user.company_id,
+      user_id: user.id,
+      action: "CREATE",
+      entity: "BankOcrScan",
+      entity_id: file.name,
+      details: { filename: file.name, operations_count: analysis.operations.length },
+    });
 
     return successJson({
       operations: analysis.operations,

@@ -12,6 +12,7 @@ import { InviteUserSchema, PaginationSchema } from "@/lib/validators";
 import { ROLE_LABELS, type UserRole } from "@/lib/permissions";
 import { sendUserInvitationEmail } from "@/lib/email";
 import { logAction } from "@/lib/audit";
+import { assertPlanQuotaAvailable } from "@/lib/services/plan-entitlements.service";
 import bcrypt from "bcryptjs";
 
 const USER_SELECT = {
@@ -86,6 +87,13 @@ export async function POST(req: Request) {
 
     const existing = await prisma.user.findUnique({ where: { email } });
     if (existing) return errorResponse("Cet email est déjà utilisé", 409);
+
+    const quotaCheck = await assertPlanQuotaAvailable(user.company_id, "active_users", {
+      userId: user.id,
+      userRole: user.role,
+      module: "user_management",
+    });
+    if (!quotaCheck.ok) return quotaCheck.response;
 
     const hashed = await bcrypt.hash(password, 12);
     const newUser = await prisma.user.create({

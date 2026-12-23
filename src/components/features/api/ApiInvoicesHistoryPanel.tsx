@@ -163,7 +163,7 @@ export function ApiInvoicesHistoryPanel({
       ) : isError ? (
         <div className="rounded border border-destructive/40 bg-destructive/10 p-4 flex items-center justify-between text-xs">
           <span>Erreur lors du chargement de l&apos;historique API.</span>
-          <Button type="button" variant="outline" onClick={() => void refetch()} className="min-h-[40px] border-border">
+          <Button type="button" variant="outline" onClick={() => void refetch()} className="min-h-[44px] border-border">
             Reessayer
           </Button>
         </div>
@@ -193,7 +193,7 @@ export function ApiInvoicesHistoryPanel({
                     type="button"
                     variant="outline"
                     onClick={() => handleCopyQrRaw(inv.mecef?.qr_code_raw)}
-                    className="min-h-[40px] border-border text-xs"
+                    className="min-h-[44px] border-border text-xs"
                   >
                     <Copy className="mr-1 h-3.5 w-3.5" aria-hidden="true" />
                     QR brut
@@ -203,7 +203,7 @@ export function ApiInvoicesHistoryPanel({
                     variant="outline"
                     disabled={creatingLinkId === inv.id}
                     onClick={() => handleCreatePublicLink(inv.id, "ticket")}
-                    className="min-h-[40px] border-border text-xs"
+                    className="min-h-[44px] border-border text-xs"
                   >
                     {creatingLinkId === inv.id ? (
                       <Loader2 className="mr-1 h-3.5 w-3.5 animate-spin" aria-hidden="true" />
@@ -289,7 +289,7 @@ export function ApiInvoicesHistoryPanel({
                               variant="outline"
                               onClick={() => handleCopyQrRaw(inv.mecef?.qr_code_raw)}
                               title="Copier le contenu texte brut du QR Code ESC/POS"
-                              className="min-h-[36px] border-border text-xs px-2.5"
+                              className="min-h-[44px] border-border text-xs px-2.5"
                             >
                               <Copy className="mr-1 h-3.5 w-3.5" aria-hidden="true" />
                               QR brut
@@ -300,7 +300,7 @@ export function ApiInvoicesHistoryPanel({
                               disabled={creatingLinkId === inv.id}
                               onClick={() => handleCreatePublicLink(inv.id, "ticket")}
                               title="Generer un lien d'aperçu public valable 7 jours"
-                              className="min-h-[36px] border-border text-xs px-2.5"
+                              className="min-h-[44px] border-border text-xs px-2.5"
                             >
                               {creatingLinkId === inv.id ? (
                                 <Loader2 className="mr-1 h-3.5 w-3.5 animate-spin" aria-hidden="true" />
@@ -366,7 +366,7 @@ export function ApiInvoicesHistoryPanel({
                   variant="outline"
                   disabled={page <= 1}
                   onClick={() => setPage((p) => Math.max(1, p - 1))}
-                  className="min-h-[36px] border-border text-xs"
+                  className="min-h-[44px] border-border text-xs"
                 >
                   Precedent
                 </Button>
@@ -375,7 +375,7 @@ export function ApiInvoicesHistoryPanel({
                   variant="outline"
                   disabled={page >= totalPages}
                   onClick={() => setPage((p) => p + 1)}
-                  className="min-h-[36px] border-border text-xs"
+                  className="min-h-[44px] border-border text-xs"
                 >
                   Suivant
                 </Button>

@@ -27,11 +27,13 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { fetcher } from "@/lib/fetcher";
+import { fetcher, dispatchPlanLimitIfApplicable } from "@/lib/fetcher";
+import { usePlanCapabilities, BILLING_CAPABILITIES_QUERY_KEY } from "@/hooks/usePlanCapabilities";
 import { formatCFA, formatDate } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import { toast } from "sonner";
 import { DataTablePagination } from "@/components/ui/data-table-pagination";
+import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { DocumentUploadDrawer } from "@/components/documents/DocumentUploadDrawer";
 import { DocumentVerificationView } from "@/components/documents/DocumentVerificationView";
 import { SYSCOHADA_EXPENSE_ACCOUNTS } from "@/lib/syscohada-accounts";
@@ -40,6 +42,10 @@ type FilterStatus = "all" | "processing" | "to_verify" | "processed" | "error";
 
 export function Documents() {
   const queryClient = useQueryClient();
+  const { capabilities, isQuotaReached } = usePlanCapabilities();
+  const ocrLimit = capabilities?.limits?.max_ocr_per_month ?? null;
+  const ocrUsed = capabilities?.usage?.ocr_scans_this_month ?? 0;
+  const ocrQuotaReached = isQuotaReached("ocr_scans_per_month");
 
   // Navigation entre la vue liste et la vue vérification
   const [currentView, setCurrentView] = useState<"list" | "verify">("list");
@@ -57,6 +63,12 @@ export function Documents() {
   // Sélection multiple
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [isBulkProcessing, setIsBulkProcessing] = useState(false);
+  const [deleteConfirm, setDeleteConfirm] = useState<{
+    title: string;
+    description: string;
+    onRun: () => Promise<void>;
+  } | null>(null);
+  const [isDeleteLoading, setIsDeleteLoading] = useState(false);
 
   // Pagination
   const [currentPage, setCurrentPage] = useState(1);
@@ -236,7 +248,9 @@ export function Documents() {
       if (data.success) {
         toast.success("Traitement OCR relancé");
         queryClient.invalidateQueries({ queryKey: ["documents"] });
+        queryClient.invalidateQueries({ queryKey: BILLING_CAPABILITIES_QUERY_KEY });
       } else {
+        dispatchPlanLimitIfApplicable(data);
         toast.error(data.error || "Impossible de relancer l'OCR");
       }
     } catch {
@@ -244,50 +258,55 @@ export function Documents() {
     }
   };
 
-  const handleDeleteOne = async (doc: any, e?: React.MouseEvent) => {
+  const handleDeleteOne = (doc: any, e?: React.MouseEvent) => {
     if (e) e.stopPropagation();
     const docName = doc.original_filename || doc.filename || "ce document";
-    if (confirm(`Supprimer le document "${docName}" ?`)) {
-      try {
-        const res = await fetch(`/api/documents/${doc.id}`, {
-          method: "DELETE",
-          credentials: "include",
-        });
-        if (res.ok) {
-          toast.success("Document supprimé");
-          setSelectedIds((prev) => prev.filter((id) => id !== doc.id));
-          queryClient.invalidateQueries({ queryKey: ["documents"] });
+    setDeleteConfirm({
+      title: "Supprimer ce justificatif",
+      description: `Le document "${docName}" sera supprimé définitivement.`,
+      onRun: async () => {
+        try {
+          const res = await fetch(`/api/documents/${doc.id}`, {
+            method: "DELETE",
+            credentials: "include",
+          });
+          if (res.ok) {
+            toast.success("Document supprimé");
+            setSelectedIds((prev) => prev.filter((id) => id !== doc.id));
+            queryClient.invalidateQueries({ queryKey: ["documents"] });
+          } else {
+            toast.error("Impossible de supprimer ce document");
+          }
+        } catch {
+          toast.error("Erreur lors de la suppression");
         }
-      } catch {
-        toast.error("Erreur lors de la suppression");
-      }
-    }
+      },
+    });
   };
 
   // Actions groupées
-  const handleBulkDelete = async () => {
-    if (
-      !confirm(
-        `Êtes-vous sûr de vouloir supprimer les ${selectedIds.length} justificatif(s) sélectionné(s) ?`
-      )
-    )
-      return;
-
-    setIsBulkProcessing(true);
-    let successCount = 0;
-    for (const id of selectedIds) {
-      try {
-        const res = await fetch(`/api/documents/${id}`, {
-          method: "DELETE",
-          credentials: "include",
-        });
-        if (res.ok) successCount++;
-      } catch {}
-    }
-    toast.success(`${successCount} document(s) supprimé(s)`);
-    setSelectedIds([]);
-    setIsBulkProcessing(false);
-    queryClient.invalidateQueries({ queryKey: ["documents"] });
+  const handleBulkDelete = () => {
+    setDeleteConfirm({
+      title: `Supprimer ${selectedIds.length} justificatif(s)`,
+      description: `Êtes-vous sûr de vouloir supprimer les ${selectedIds.length} justificatif(s) sélectionné(s) ?`,
+      onRun: async () => {
+        setIsBulkProcessing(true);
+        let successCount = 0;
+        for (const id of selectedIds) {
+          try {
+            const res = await fetch(`/api/documents/${id}`, {
+              method: "DELETE",
+              credentials: "include",
+            });
+            if (res.ok) successCount++;
+          } catch {}
+        }
+        toast.success(`${successCount} document(s) supprimé(s)`);
+        setSelectedIds([]);
+        setIsBulkProcessing(false);
+        queryClient.invalidateQueries({ queryKey: ["documents"] });
+      },
+    });
   };
 
   const handleBulkValidate = async () => {
@@ -406,9 +425,23 @@ export function Documents() {
           <h1 className="text-2xl font-bold tracking-tight text-ink">
             Documents & Justificatifs
           </h1>
-          <p className="text-xs text-muted mt-1 font-medium">
-            Centralisez vos justificatifs et validez les données extraites automatiquement (OCR).
-          </p>
+          <div className="flex flex-wrap items-center gap-2 mt-1">
+            <p className="text-xs text-muted font-medium">
+              Centralisez vos justificatifs et validez les données extraites automatiquement (OCR).
+            </p>
+            {ocrLimit !== null && (
+              <span
+                className={cn(
+                  "inline-flex items-center px-2 py-0.5 rounded text-[11px] font-semibold tabular-nums border",
+                  ocrQuotaReached
+                    ? "bg-warning/15 text-ink border-warning/40"
+                    : "bg-background text-text-muted border-border"
+                )}
+              >
+                Scans OCR ce mois : {ocrUsed} / {ocrLimit}
+              </span>
+            )}
+          </div>
         </div>
 
         <div className="flex items-center gap-2">
@@ -1000,6 +1033,27 @@ export function Documents() {
             const index = documents.findIndex((d) => d.id === docIds[0]);
             setActiveVerificationIndex(index >= 0 ? index : 0);
             setCurrentView("verify");
+          }
+        }}
+      />
+      <ConfirmDialog
+        open={Boolean(deleteConfirm)}
+        onOpenChange={(open) => {
+          if (!open) setDeleteConfirm(null);
+        }}
+        title={deleteConfirm?.title || ""}
+        description={deleteConfirm?.description || ""}
+        confirmLabel="Supprimer"
+        variant="destructive"
+        isLoading={isDeleteLoading}
+        onConfirm={async () => {
+          if (!deleteConfirm) return;
+          setIsDeleteLoading(true);
+          try {
+            await deleteConfirm.onRun();
+            setDeleteConfirm(null);
+          } finally {
+            setIsDeleteLoading(false);
           }
         }}
       />

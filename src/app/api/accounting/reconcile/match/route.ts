@@ -2,6 +2,7 @@ import { prisma } from "@/lib/prisma";
 import { requirePermission } from "@/lib/require-permission";
 import { successJson, errorResponse, handlePrismaError } from "@/lib/api-response";
 import { logAction } from "@/lib/audit";
+import { assertPlanModuleWriteAllowed } from "@/lib/services/plan-entitlements.service";
 
 export async function POST(req: Request) {
   const permCheck = await requirePermission(req, "bank_reconciliation", "write");
@@ -9,6 +10,13 @@ export async function POST(req: Request) {
   const { user } = permCheck;
 
   try {
+    const modCheck = await assertPlanModuleWriteAllowed(
+      user.company_id,
+      "bank_reconciliation",
+      { userId: user.id, userRole: user.role }
+    );
+    if (!modCheck.ok) return modCheck.response;
+
     const { bank_ids, ledger_ids } = await req.json();
 
     if (!bank_ids?.length || !ledger_ids?.length) {

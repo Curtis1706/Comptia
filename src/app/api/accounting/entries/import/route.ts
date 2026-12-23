@@ -2,6 +2,7 @@ import { prisma } from "@/lib/prisma";
 import { requirePermission } from "@/lib/require-permission";
 import { successJson, errorResponse, handlePrismaError } from "@/lib/api-response";
 import { logAction } from "@/lib/audit";
+import { assertPlanModuleWriteAllowed } from "@/lib/services/plan-entitlements.service";
 
 /**
  * POST /api/accounting/entries/import
@@ -13,6 +14,13 @@ export async function POST(req: Request) {
   const { user } = permCheck;
 
   try {
+    const modCheck = await assertPlanModuleWriteAllowed(
+      user.company_id,
+      "accounting_entries",
+      { userId: user.id, userRole: user.role }
+    );
+    if (!modCheck.ok) return modCheck.response;
+
     const { entries } = await req.json();
 
     if (!entries || !Array.isArray(entries)) {

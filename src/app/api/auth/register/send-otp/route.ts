@@ -6,6 +6,7 @@ import { distributedRateLimit, RATE_LIMITS, getClientIp } from "@/lib/rate-limit
 import { createSignupOtpChallenge } from "@/lib/otp";
 import { sendSignupOtpEmail } from "@/lib/email";
 import { logger } from "@/lib/observability/logger";
+import { isSaasTrialEligibleByIfu } from "@/lib/services/plan-entitlements.service";
 
 const SendSignupOtpSchema = z.object({
   email: z.string({ required_error: "L'adresse email est obligatoire" }).trim().email("Adresse email invalide"),
@@ -40,6 +41,7 @@ export async function POST(req: NextRequest) {
       return errorResponse("Cet email est déjà utilisé", 409);
     }
 
+    let trialEligible = true;
     if (parsed.data.ifu) {
       const existingCompany = await prisma.company.findFirst({
         where: { ifu: parsed.data.ifu, is_sandbox_tenant: false },
@@ -48,6 +50,7 @@ export async function POST(req: NextRequest) {
       if (existingCompany) {
         return errorResponse("Cet IFU est déjà enregistré", 409);
       }
+      trialEligible = await isSaasTrialEligibleByIfu(parsed.data.ifu);
     }
 
     const challenge = createSignupOtpChallenge(normalizedEmail);
@@ -72,6 +75,7 @@ export async function POST(req: NextRequest) {
       {
         otp_token: challenge.otpToken,
         expires_in_seconds: challenge.expiresInSeconds,
+        trial_eligible: trialEligible,
       },
       "Code de verification envoye par e-mail."
     );

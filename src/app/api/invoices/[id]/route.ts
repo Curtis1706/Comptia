@@ -79,19 +79,34 @@ export async function PUT(req: Request, context: { params: Promise<{ id: string 
       // If lines are updated, recalculate totals
       let subtotal_ht = toNumber(existing.subtotal_ht);
       let vat_amount = toNumber(existing.vat_amount);
+      let aib_amount = toNumber(existing.aib_amount);
+      const effectiveAibRate = data.aib_rate ?? existing.aib_rate;
+      const effectiveTouristTax = data.tourist_tax_amount ?? toNumber(existing.tourist_tax_amount);
       let total_ttc = toNumber(existing.total_ttc);
 
       if (data.lines) {
         subtotal_ht = 0;
         vat_amount = 0;
+        let specific_tax_total = 0;
         const linesData = data.lines.map((l) => {
           const amount = Math.round(l.quantity * l.unit_price * 100) / 100;
           const vat = Math.round(amount * (l.vat_rate / 100) * 100) / 100;
+          const taxSpecific = l.tax_specific ? Math.round(l.tax_specific) : null;
           subtotal_ht += amount;
           vat_amount += vat;
-          return { ...l, amount };
+          specific_tax_total += taxSpecific || 0;
+          return { ...l, amount, taxSpecific };
         });
-        total_ttc = subtotal_ht + vat_amount;
+
+        aib_amount =
+          data.aib_amount !== undefined && data.aib_amount > 0
+            ? Math.round(data.aib_amount)
+            : effectiveAibRate === "rate_1"
+            ? Math.round(subtotal_ht * 0.01)
+            : effectiveAibRate === "rate_5"
+            ? Math.round(subtotal_ht * 0.05)
+            : 0;
+        total_ttc = subtotal_ht + vat_amount + specific_tax_total + aib_amount + effectiveTouristTax;
 
         // Delete old lines and create new ones
         await tx.invoiceLine.deleteMany({ where: { invoice_id: id } });
@@ -103,6 +118,8 @@ export async function PUT(req: Request, context: { params: Promise<{ id: string 
             unit_price: l.unit_price,
             vat_rate: l.vat_rate,
             amount: l.amount,
+            tax_group: l.tax_group,
+            tax_specific: l.taxSpecific,
             accounting_account: l.accounting_account,
           })),
         });
@@ -114,11 +131,14 @@ export async function PUT(req: Request, context: { params: Promise<{ id: string 
           ...(data.client_id && { client_id: data.client_id }),
           ...(data.issue_date && { issue_date: data.issue_date }),
           ...(data.due_date && { due_date: data.due_date }),
-          ...(data.notes && { notes: data.notes }),
+          ...(data.notes !== undefined && { notes: data.notes }),
           ...(data.payment_method && { payment_method: data.payment_method }),
           ...(data.tax_regime && { tax_regime: data.tax_regime }),
+          ...(data.aib_rate && { aib_rate: data.aib_rate }),
+          ...(data.tourist_tax_amount !== undefined && { tourist_tax_amount: effectiveTouristTax }),
           subtotal_ht: Math.round(subtotal_ht * 100) / 100,
           vat_amount: Math.round(vat_amount * 100) / 100,
+          aib_amount: Math.round(aib_amount * 100) / 100,
           total_ttc: Math.round(total_ttc * 100) / 100,
         },
         include: INVOICE_INCLUDE,

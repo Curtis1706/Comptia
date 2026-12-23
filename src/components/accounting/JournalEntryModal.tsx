@@ -38,7 +38,7 @@ import { AccountCombobox } from "./AccountCombobox";
 
 const CreateJournalEntrySchema = z.object({
   date: z.string().min(1, "Date obligatoire"),
-  journal: z.enum(["purchases", "sales", "bank", "cash", "payroll"]),
+  journal: z.enum(["purchases", "sales", "bank", "cash", "payroll", "od"]),
   description: z.string().min(3, "Description minimum 3 caractères"),
   lines: z.array(z.object({
     account_code: z.string().min(1, "Compte obligatoire"),
@@ -60,13 +60,31 @@ const CreateJournalEntrySchema = z.object({
 
 type FormValues = z.infer<typeof CreateJournalEntrySchema>;
 
+type JournalCode = "purchases" | "sales" | "bank" | "cash" | "payroll" | "od";
+
+export interface JournalEntryInitialData {
+  date?: string;
+  journal?: JournalCode;
+  description?: string;
+  lines?: Array<{
+    account_code: string;
+    description?: string;
+    debit: number;
+    credit: number;
+    third_party?: string;
+  }>;
+}
+
 interface JournalEntryModalProps {
   isOpen: boolean;
   onClose: () => void;
   onSuccess: (entry: any) => void;
+  initialData?: JournalEntryInitialData | null;
 }
 
-export const JournalEntryModal = ({ isOpen, onClose, onSuccess }: JournalEntryModalProps) => {
+const VALID_JOURNALS: JournalCode[] = ["purchases", "sales", "bank", "cash", "payroll", "od"];
+
+export const JournalEntryModal = ({ isOpen, onClose, onSuccess, initialData }: JournalEntryModalProps) => {
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [accounts, setAccounts] = useState<any[]>([]);
 
@@ -98,6 +116,46 @@ export const JournalEntryModal = ({ isOpen, onClose, onSuccess }: JournalEntryMo
         .catch(() => toast.error("Erreur lors du chargement du plan comptable"));
     }
   }, [isOpen]);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    const today = new Date().toISOString().split("T")[0];
+    if (initialData) {
+      const safeJournal: JournalCode =
+        initialData.journal && VALID_JOURNALS.includes(initialData.journal)
+          ? initialData.journal
+          : "od";
+      const safeLines =
+        initialData.lines && initialData.lines.length >= 2
+          ? initialData.lines.map((l) => ({
+              account_code: l.account_code || "",
+              description: l.description || "",
+              debit: Number(l.debit || 0),
+              credit: Number(l.credit || 0),
+              third_party: l.third_party || undefined,
+            }))
+          : [
+              { account_code: "", debit: 0, credit: 0, description: "" },
+              { account_code: "", debit: 0, credit: 0, description: "" },
+            ];
+      form.reset({
+        date: initialData.date || today,
+        journal: safeJournal,
+        description: initialData.description || "",
+        lines: safeLines,
+      });
+    } else {
+      form.reset({
+        date: today,
+        journal: "bank",
+        description: "",
+        lines: [
+          { account_code: "", debit: 0, credit: 0, description: "" },
+          { account_code: "", debit: 0, credit: 0, description: "" },
+        ],
+      });
+    }
+  }, [isOpen, initialData, form]);
 
   const watchLines = form.watch("lines");
   const totalDebit = watchLines.reduce((acc, line) => acc + (line.debit || 0), 0);
@@ -135,8 +193,12 @@ export const JournalEntryModal = ({ isOpen, onClose, onSuccess }: JournalEntryMo
     <Dialog open={isOpen} onOpenChange={onClose}>
       <DialogContent className="max-w-5xl max-h-[90vh] overflow-y-auto">
         <DialogHeader>
-          <DialogTitle>Nouvelle écriture comptable</DialogTitle>
-          <DialogDescription className="sr-only">Création d'une nouvelle écriture comptable</DialogDescription>
+          <DialogTitle>
+            {initialData ? "Dupliquer l'écriture comptable" : "Nouvelle écriture comptable"}
+          </DialogTitle>
+          <DialogDescription className="sr-only">
+            {initialData ? "Duplication d'une écriture comptable existante" : "Création d'une nouvelle écriture comptable"}
+          </DialogDescription>
         </DialogHeader>
 
         <Form {...form}>
@@ -162,7 +224,7 @@ export const JournalEntryModal = ({ isOpen, onClose, onSuccess }: JournalEntryMo
                 render={({ field }) => (
                   <FormItem>
                     <FormLabel>Journal</FormLabel>
-                    <Select onValueChange={field.onChange} defaultValue={field.value}>
+                    <Select onValueChange={field.onChange} value={field.value}>
                       <FormControl>
                         <SelectTrigger>
                           <SelectValue placeholder="Journal" />
@@ -174,6 +236,7 @@ export const JournalEntryModal = ({ isOpen, onClose, onSuccess }: JournalEntryMo
                         <SelectItem value="purchases">Achats</SelectItem>
                         <SelectItem value="sales">Ventes</SelectItem>
                         <SelectItem value="payroll">Paie</SelectItem>
+                        <SelectItem value="od">Opérations diverses (OD)</SelectItem>
                       </SelectContent>
                     </Select>
                     <FormMessage />

@@ -12,8 +12,8 @@ const ContactLeadSchema = z.object({
   email: z.string().trim().email("Adresse email invalide"),
   telephone: z.string().trim().min(4, "Numero de telephone obligatoire").max(40),
   sujet: z.string().trim().min(1).max(100).default("demo"),
-  secteur: z.string().trim().max(80).optional(),
-  tailleEquipe: z.string().trim().max(40).optional(),
+  secteur: z.string().trim().max(120).optional(),
+  tailleEquipe: z.string().trim().max(60).optional(),
   message: z.string().trim().max(4000).optional(),
 });
 

@@ -13,7 +13,7 @@ import {
 import { nextFormattedReference } from "@/lib/sequence";
 import { logAction } from "@/lib/audit";
 import { ApiV1DomainError } from "@/lib/api-v1-auth";
-import { enqueueWebhookEvent } from "@/lib/services/webhook-outbox.service";
+import { enqueueWebhookEvent, triggerWebhookDispatchAfterCommit } from "@/lib/services/webhook-outbox.service";
 
 export interface AccountingActorContext {
   companyId: string;
@@ -37,6 +37,7 @@ const DEFAULT_SYSTEM_ACCOUNTS: Record<
   "707": { name: "Produits accessoires", type: "revenue" },
   "4431": { name: "TVA facturée sur ventes", type: "liability" },
   "4452": { name: "TVA récupérable sur achats", type: "asset" },
+  "446": { name: "Autres taxes sur le chiffre d'affaires", type: "liability" },
   "4471": { name: "AIB collecté à reverser", type: "liability" },
   "511": { name: "Effets à encaisser", type: "asset" },
   "521": { name: "Banques locales en monnaie nationale", type: "asset" },
@@ -230,6 +231,10 @@ export class AccountingService {
       ? await execute(txOverride)
       : await prisma.$transaction(execute);
 
+    if (!txOverride && input.auto_validate && ctx.environment) {
+      triggerWebhookDispatchAfterCommit(1);
+    }
+
     await logAction({
       company_id: ctx.companyId,
       actor_type: ctx.actorType,
@@ -258,7 +263,7 @@ export class AccountingService {
       return entry;
     }
 
-    const updated = await prisma.$transaction(async (tx) => {
+    const validatedTx = await prisma.$transaction(async (tx) => {
       await this.assertFiscalPeriodOpen(tx, ctx.companyId, entry.date);
       const upd = await tx.journalEntry.update({
         where: { id: entry.id },
@@ -266,9 +271,10 @@ export class AccountingService {
         include: { lines: { include: { account: true } } },
       });
 
+      let enqueued = 0;
       if (ctx.environment) {
         const total = entry.lines.reduce((s, l) => s + toNumber(l.debit), 0);
-        await enqueueWebhookEvent(tx, {
+        enqueued = await enqueueWebhookEvent(tx, {
           companyId: ctx.companyId,
           environment: ctx.environment,
           event: "accounting_entry.validated",
@@ -282,8 +288,11 @@ export class AccountingService {
         });
       }
 
-      return upd;
+      return { upd, enqueued };
     });
+
+    const updated = validatedTx.upd;
+    triggerWebhookDispatchAfterCommit(validatedTx.enqueued);
 
     await logAction({
       company_id: ctx.companyId,

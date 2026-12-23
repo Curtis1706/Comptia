@@ -96,14 +96,20 @@ export const POST = withAdmin(
         },
       });
 
-      // b) Mise à jour de la souscription
-      const wasPastDue = subscription.status === SubscriptionStatus.past_due;
+      // b) Mise à jour de la souscription (active aussi une periode en essai 'trialing')
+      const wasPastDueOrTrial =
+        subscription.status === SubscriptionStatus.past_due ||
+        subscription.status === SubscriptionStatus.trialing;
       const updatedSub = await tx.subscription.update({
         where: { id: subscription.id },
         data: {
-          status: wasPastDue ? SubscriptionStatus.active : subscription.status,
-          first_overdue_date: wasPastDue ? null : subscription.first_overdue_date,
+          status: wasPastDueOrTrial ? SubscriptionStatus.active : subscription.status,
+          first_overdue_date: null,
           current_period_end: newPeriodEnd,
+          trial_reminder_j3_sent_at: null,
+          trial_reminder_j1_sent_at: null,
+          trial_expired_notified_at: null,
+          renewal_reminder_sent_at: null,
         },
       });
 

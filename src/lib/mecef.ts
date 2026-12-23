@@ -43,8 +43,6 @@ export interface MecefInvoiceRequest {
   reference?: string;
   aib?: "A" | "B";
   payment?: Array<{ name: string; amount: number }>;
-  additionalDescription?: string[];
-  commercialMessage?: string;
 }
 
 export interface MecefPostResponse {
@@ -104,7 +102,7 @@ export function normalizeMecefBaseUrl(url: string): string {
   return clean;
 }
 
-function getUrlsForMode(mode: MecefMode): { baseUrl: string; verificationUrl: string } {
+export function getUrlsForMode(mode: MecefMode): { baseUrl: string; verificationUrl: string } {
   const sandboxUrl = normalizeMecefBaseUrl(
     process.env.MECEF_SANDBOX_URL || "https://developper.impots.bj/sygmef-emcf/api"
   );
@@ -112,10 +110,11 @@ function getUrlsForMode(mode: MecefMode): { baseUrl: string; verificationUrl: st
     process.env.MECEF_PRODUCTION_URL || "https://sygmef.impots.bj/emcf/api"
   );
   const verificationUrl =
-    process.env.MECEF_VERIFICATION_URL ||
-    (mode === "production"
-      ? "https://mecef.impots.bj/verify"
-      : "https://developper.impots.bj/sygmef-test/verification");
+    mode === "production"
+      ? process.env.MECEF_PRODUCTION_VERIFICATION_URL || "https://mecef.impots.bj/verify"
+      : process.env.MECEF_SANDBOX_VERIFICATION_URL ||
+        process.env.MECEF_VERIFICATION_URL ||
+        "https://developper.impots.bj/sygmef-test/verification";
 
   return {
     baseUrl: mode === "production" ? productionUrl : sandboxUrl,
@@ -259,13 +258,25 @@ export async function resolveCompanyMecefConfig(
 export type MecefErrorCodeType =
   | "MECEF_IFU_MISMATCH"
   | "MECEF_TOKEN_INVALID"
+  | "MECEF_EMCF_INACTIVE"
   | "MECEF_DGI_UNREACHABLE"
   | "MECEF_NOT_CONFIGURED";
 
 export function buildMecefRemediationSteps(
   code: MecefErrorCodeType,
-  details?: { expectedIfu?: string; tokenIfu?: string | null; mode?: string }
+  details?: { expectedIfu?: string; tokenIfu?: string | null; mode?: string; emcfStatus?: string | null }
 ): string[] {
+  if (code === "MECEF_EMCF_INACTIVE") {
+    const portal =
+      details?.mode === "sandbox"
+        ? "https://developper.impots.bj/sygmef-test"
+        : "https://sygmef.impots.bj";
+    return [
+      `Connectez-vous sur votre portail SyGMEF DGI (${portal}) avec votre identifiant IFU.`,
+      `Votre machine virtuelle e-MCF affiche actuellement le statut "${details?.emcfStatus || "Enregistre / Desactive"}" au lieu de "Actif".`,
+      "Si son statut est 'Enregistre', attendez l'activation par la DGI ou contactez votre centre des impots. S'il est 'Desactive', utilisez un jeton d'un e-MCF actif ou demandez sa reactivation aupres de la DGI.",
+    ];
+  }
   if (code === "MECEF_IFU_MISMATCH") {
     return [
       `Verifiez que le jeton e-MECeF colle appartient bien a l'IFU ${details?.expectedIfu || "declare"}${details?.tokenIfu ? ` (le jeton saisi appartient actuellement a l'IFU ${details.tokenIfu})` : ""}.`,
@@ -368,6 +379,39 @@ export async function verifyDgiTokenAgainstIfu(params: {
       }),
     };
     throw err;
+  }
+
+  const emcfList = Array.isArray(statusData?.emcfList) ? statusData.emcfList : [];
+  if (emcfList.length > 0) {
+    const matchedEmcf = detectedNim
+      ? emcfList.find(
+          (item: any) =>
+            String(item?.nim || "").trim().toUpperCase() ===
+            String(detectedNim).trim().toUpperCase()
+        ) || emcfList[0]
+      : emcfList[0];
+    const emcfStatus = String(matchedEmcf?.status || "").trim();
+    const isNormalizedActive =
+      emcfStatus.toLowerCase() === "actif" || emcfStatus.toLowerCase() === "active";
+    if (emcfStatus && !isNormalizedActive) {
+      const err: any = new Error(
+        `Votre machine virtuelle e-MCF (${matchedEmcf?.nim || detectedNim || "NIM"}) est actuellement en statut "${emcfStatus}" sur SyGMEF et ne peut pas encore emettre de factures normalisees.`
+      );
+      err.code = "MECEF_EMCF_INACTIVE";
+      err.httpStatus = 422;
+      err.details = {
+        expected_ifu: cleanExpectedIfu,
+        nim: matchedEmcf?.nim || detectedNim,
+        emcf_status: emcfStatus,
+        mode: params.mode,
+        remediation_steps: buildMecefRemediationSteps("MECEF_EMCF_INACTIVE", {
+          expectedIfu: cleanExpectedIfu,
+          mode: params.mode,
+          emcfStatus,
+        }),
+      };
+      throw err;
+    }
   }
 
   return {
@@ -611,6 +655,22 @@ export async function confirmInvoice(
   return data;
 }
 
+export async function cancelInvoice(
+  uid: string,
+  options?: { company_id?: string; invoice_id?: string; config?: ResolvedMecefConfig; timeoutMs?: number }
+): Promise<MecefSecurityElements> {
+  const { data } = await callDgiApi<MecefSecurityElements>(`/invoice/${uid}/cancel`, "PUT", null, options);
+  return data;
+}
+
+export async function getInvoiceStatus(
+  company_id?: string,
+  config?: ResolvedMecefConfig
+): Promise<any> {
+  const { data } = await callDgiApi("/invoice", "GET", null, { company_id, config });
+  return data;
+}
+
 export async function getInvoiceDetails(
   uid: string,
   options?: { company_id?: string; invoice_id?: string; config?: ResolvedMecefConfig; timeoutMs?: number }
@@ -728,14 +788,6 @@ export function buildMecefInvoicePayload(
   if (invoice.aib_rate === "rate_1") aibVal = "A";
   else if (invoice.aib_rate === "rate_5") aibVal = "B";
 
-  const additionalDescription = invoice.additional_description
-    ? invoice.additional_description
-        .split("\n")
-        .map((s) => s.trim())
-        .filter(Boolean)
-        .slice(0, 3)
-    : undefined;
-
   const paymentMap: Record<string, string> = {
     cash: "ESPECES",
     bank_transfer: "VIREMENT",
@@ -745,6 +797,7 @@ export function buildMecefInvoicePayload(
     mobile_money_mtn: "MOBILEMONEY",
     mobile_money_moov: "MOBILEMONEY",
     mobile_money_celtiis: "MOBILEMONEY",
+    credit: "CREDIT",
     western_union: "AUTRE",
     other: "AUTRE",
   };
@@ -769,17 +822,26 @@ export function buildMecefInvoicePayload(
     ifu: issuerIfu,
     type: mecefType,
     items,
-    client: clientPayload,
+    ...(clientPayload ? { client: clientPayload } : {}),
     operator: {
       name: operatorName,
     },
     payment: [{ name: payType, amount: totalCalc }],
-    additionalDescription,
-    commercialMessage: invoice.commercial_message || undefined,
   };
 
-  if ((mecefType === "FA" || mecefType === "EA") && invoice.mecef_original_ref) {
-    payload.reference = invoice.mecef_original_ref;
+  if (mecefType === "FA" || mecefType === "EA") {
+    const cleanRef = String(invoice.mecef_original_ref || "")
+      .replace(/[^A-Za-z0-9]/g, "")
+      .toUpperCase();
+    if (cleanRef.length !== 24) {
+      const err: any = new Error(
+        `Reference e-MECeF de la facture d'origine invalide pour l'avoir (${cleanRef.length}/24 caracteres alphanumeriques sans tirets).`
+      );
+      err.code = "VALIDATION_ERROR";
+      err.status = 422;
+      throw err;
+    }
+    payload.reference = cleanRef;
   }
   if (aibVal) {
     payload.aib = aibVal;
@@ -845,16 +907,20 @@ export async function generateSimulatedSecurityElements(params: {
   ifu: string;
   verificationUrl: string;
   sequenceNumber?: number;
+  totalCounter?: number;
 }): Promise<MecefSecurityElements> {
   const generateGroup = () =>
     Math.random().toString(36).substring(2, 6).toUpperCase().padEnd(4, "0").substring(0, 4);
   const rawCode = `SIM1-${generateGroup()}-${generateGroup()}-${generateGroup()}-${generateGroup()}-${generateGroup()}`;
   const now = new Date();
-  const formattedDate = `${String(now.getDate()).padStart(2, "0")}/${String(
-    now.getMonth() + 1
-  ).padStart(2, "0")}/${now.getFullYear()} ${String(now.getHours()).padStart(2, "0")}:${String(
-    now.getMinutes()
-  ).padStart(2, "0")}:${String(now.getSeconds()).padStart(2, "0")}`;
+  // Heure officielle du Benin (WAT = UTC+1), independante du fuseau du serveur
+  const beninNow = new Date(now.getTime() + 60 * 60 * 1000);
+  const pad2 = (n: number) => String(n).padStart(2, "0");
+  const formattedDate = `${pad2(beninNow.getUTCDate())}/${pad2(
+    beninNow.getUTCMonth() + 1
+  )}/${beninNow.getUTCFullYear()} ${pad2(beninNow.getUTCHours())}:${pad2(
+    beninNow.getUTCMinutes()
+  )}:${pad2(beninNow.getUTCSeconds())}`;
 
   const verifyBaseUrl = params.verificationUrl || "https://mecef.impots.bj/verify";
   const qrPayload = `${verifyBaseUrl}?code=${encodeURIComponent(rawCode)}&nim=${encodeURIComponent(
@@ -866,11 +932,13 @@ export async function generateSimulatedSecurityElements(params: {
     errorCorrectionLevel: "M",
   });
   const docCode = params.invoice.type === "credit_note" ? "FA" : "FV";
-  const seq = params.sequenceNumber ?? 1;
-  const pad2 = (n: number) => String(n).padStart(2, "0");
-  const compactDt = `${now.getFullYear()}${pad2(now.getMonth() + 1)}${pad2(now.getDate())}${pad2(
-    now.getHours()
-  )}${pad2(now.getMinutes())}${pad2(now.getSeconds())}`;
+  const seq = Math.max(1, params.sequenceNumber ?? 1);
+  const total = Math.max(seq, params.totalCounter ?? seq);
+  const compactDt = `${beninNow.getUTCFullYear()}${pad2(beninNow.getUTCMonth() + 1)}${pad2(
+    beninNow.getUTCDate()
+  )}${pad2(beninNow.getUTCHours())}${pad2(beninNow.getUTCMinutes())}${pad2(
+    beninNow.getUTCSeconds()
+  )}`;
   const qrCodeRaw = `SIM1;${params.nim};${rawCode.replace(/-/g, "")};${params.ifu};${compactDt}`;
 
   return {
@@ -878,7 +946,7 @@ export async function generateSimulatedSecurityElements(params: {
     qrCode: qrCodeDataUrl,
     qrCodeRaw,
     nim: params.nim,
-    counters: `${seq}/${seq} ${docCode}`,
+    counters: `${seq}/${total} ${docCode}`,
     dateTime: formattedDate,
     uid: `sim-uid-${Date.now()}`,
     totalTTC: Math.round(Number(params.invoice.total_ttc || 0)),
@@ -915,11 +983,39 @@ export async function normalizeInvoice(invoice: {
   if (config.mode === "simulation") {
     const nim = config.nim || "TS01000001";
     const ifu = invoice.company?.ifu || config.ifu || "3202687290154";
+    let sequenceNumber = 1;
+    let totalCounter = 1;
+    if (invoice.id && !isMockTestId) {
+      const targetType = invoice.type === "credit_note" ? "credit_note" : "invoice";
+      const [sameTypeConfirmed, totalConfirmed] = await Promise.all([
+        prisma.invoice.count({
+          where: {
+            company_id: invoice.company_id,
+            id: { not: invoice.id },
+            type: targetType,
+            mecef_state: "confirmed",
+          },
+        }),
+        prisma.invoice.count({
+          where: {
+            company_id: invoice.company_id,
+            id: { not: invoice.id },
+            type: { in: ["invoice", "credit_note"] },
+            mecef_state: "confirmed",
+          },
+        }),
+      ]);
+      sequenceNumber = sameTypeConfirmed + 1;
+      totalCounter = totalConfirmed + 1;
+    }
+
     const simSecurity = await generateSimulatedSecurityElements({
       invoice,
       nim,
       ifu,
       verificationUrl: config.verificationUrl,
+      sequenceNumber,
+      totalCounter,
     });
 
     if (invoice.id && !isMockTestId) {
@@ -931,9 +1027,10 @@ export async function normalizeInvoice(invoice: {
             mecef_state: "confirmed",
             mecef_dgi_code: simSecurity.codeMECeFDGI,
             mecef_qr_code: simSecurity.qrCode,
+            mecef_qr_raw: simSecurity.qrCodeRaw || null,
             mecef_nim: simSecurity.nim,
             mecef_counters: simSecurity.counters,
-            mecef_datetime: new Date(),
+            mecef_datetime: parseMecefDateTime(simSecurity.dateTime),
             mecef_confirmed_at: new Date(),
           },
         })
@@ -1002,6 +1099,7 @@ export async function normalizeInvoice(invoice: {
           mecef_state: "confirmed",
           mecef_dgi_code: normalizedResult.codeMECeFDGI,
           mecef_qr_code: normalizedResult.qrCode,
+          mecef_qr_raw: typeof confirmData.qrCode === "string" ? confirmData.qrCode : null,
           mecef_nim: normalizedResult.nim,
           mecef_counters: normalizedResult.counters,
           mecef_datetime: parseMecefDateTime(normalizedResult.dateTime),
